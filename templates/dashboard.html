@@ -4,6 +4,42 @@
 <div class="flash flash-{{.Category}}">{{.Message}}</div>
 {{end}}
 
+<!-- Header: headline, lede and key figures (see buildDashboardSummary) -->
+<section class="dash-head">
+    <div class="dash-head-text">
+        <p class="eyebrow">Admin · dashboard</p>
+        <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
+        <p class="dash-lede">{{.Summary.Lede}}</p>
+    </div>
+    <div class="dash-head-actions">
+        <a href="#register-client" class="btn btn-primary">Register client</a>
+        <a href="/admin/logs" class="btn btn-ghost">Open logs</a>
+    </div>
+</section>
+
+<section class="kpi-grid" aria-label="Key figures">
+    <div class="kpi">
+        <span class="kpi-label">Requests{{if .Summary.HasUsage}}, {{.Summary.WindowLabel}}{{end}}</span>
+        <span class="kpi-value">{{if .Summary.HasUsage}}{{.Summary.Requests}}{{else}}—{{end}}</span>
+        <span class="kpi-note">{{if .Summary.HasUsage}}All chat endpoints{{else}}Usage could not be read{{end}}</span>
+    </div>
+    <div class="kpi">
+        <span class="kpi-label">Tokens{{if .Summary.HasUsage}}, {{.Summary.WindowLabel}}{{end}}</span>
+        <span class="kpi-value">{{if .Summary.HasUsage}}{{.Summary.Tokens}}{{else}}—{{end}}</span>
+        <span class="kpi-note">{{if .Summary.HasUsage}}{{.Summary.InTokens}} in · {{.Summary.OutTokens}} out{{else}}Usage could not be read{{end}}</span>
+    </div>
+    <div class="kpi{{if .Summary.EnginesDown}} is-alert{{end}}">
+        <span class="kpi-label">Engines online</span>
+        <span class="kpi-value">{{.Summary.EnginesOnline}} of {{.Summary.EnginesTotal}}</span>
+        <span class="kpi-note">{{if eq .Summary.EnginesTotal 0}}Add one in Settings{{else if .Summary.EnginesDown}}{{.Summary.EnginesDown}} not answering{{else}}All answering{{end}}</span>
+    </div>
+    <div class="kpi">
+        <span class="kpi-label">Active clients</span>
+        <span class="kpi-value">{{.Summary.ActiveClients}} of {{.Summary.TotalClients}}</span>
+        <span class="kpi-note">New clients start disabled</span>
+    </div>
+</section>
+
 <!-- Engine Status -->
 <div id="engine-status" class="card">
     <h2>Inference Engine Status</h2>
@@ -247,7 +283,7 @@
 <!-- Small cards share a row on wide screens -->
 <div class="card-row">
 <!-- Register New Client -->
-<div class="card">
+<div id="register-client" class="card">
   <h2>Register New Client</h2>
   <form action="/register" method="post" class="space-y-3">
       <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">

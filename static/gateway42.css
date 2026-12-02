@@ -788,6 +788,61 @@ body.login-page {
 .text-hint.wraps { white-space: normal; }
 
 /* ── Dashboard ── */
+/* Header: the org42.net hero pattern (eyebrow, light display headline with one
+   emphasised word, lede) with the page's two main actions beside it. */
+.dash-head {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 24px 40px;
+    margin: 8px 0 28px;
+}
+.dash-head-text { flex: 1 1 520px; min-width: 0; }
+.dash-head-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.eyebrow {
+    margin: 0 0 16px;
+    font-size: .75rem; font-weight: 500; letter-spacing: .3em; text-transform: uppercase;
+    color: var(--md-secondary);
+}
+.page-title { margin: 0; text-wrap: balance; }
+.page-title em { font-style: normal; color: var(--md-secondary); }
+.dash-lede {
+    margin: 16px 0 0;
+    max-width: 62ch;
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    color: var(--md-on-surface-variant);
+}
+html { scroll-padding-top: 24px; }
+
+/* Key figures: the highest tonal tier, so they sit forward of the cards. */
+.kpi-grid {
+    display: grid;
+    /* Four tiles: 4 across, else 2 × 2, never 3 + 1. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+@media (min-width: 1280px) { .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 520px)  { .kpi-grid { grid-template-columns: minmax(0, 1fr); } }
+.kpi {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 22px 24px;
+    background: var(--md-surface-container-highest);
+    border-radius: var(--shape-xl);
+    min-width: 0;
+}
+.kpi-label { font-size: .8125rem; color: var(--md-on-surface-variant); }
+.kpi-value {
+    font-size: clamp(2rem, 3vw, 2.5rem);
+    font-weight: 300;
+    letter-spacing: -.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--md-on-surface);
+}
+.kpi-note { font-size: .8125rem; color: var(--md-on-primary-container); }
+.kpi.is-alert .kpi-note { color: var(--md-error); }
+
 .data-table .empty-row { text-align: center; padding: 20px; }
 .data-table input.rate-input { width: 72px; min-height: 34px; padding: 4px 8px; }
 .flex-row.row-actions { gap: 6px; }

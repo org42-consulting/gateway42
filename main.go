@@ -295,6 +295,9 @@ type DashboardData struct {
 	// still renders: a usage query failing should not blank a dashboard whose
 	// only other job is telling the operator whether engines are up.
 	Usage *UsagePanel
+	// Summary feeds the header: the lede and the key-figure tiles. Built from
+	// the fields above by buildDashboardSummary (dashboard_summary.go).
+	Summary DashboardSummary
 }
 
 // SettingsData holds data for the settings page
