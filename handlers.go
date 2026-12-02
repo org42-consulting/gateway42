@@ -198,6 +198,53 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAdminPanelEngines serves the dashboard's engine-status card as JSON.
+// The dashboard polls it on a timer so the status stays accurate without a
+// full page reload; the same peek-first policy as the page itself applies —
+// answer from the probe cache, warm behind the response.
+func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
+	if !isAdminSession(r) {
+		jsonResponse(w, 401, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	engines := cachedEngines()
+	snap, stale := cachedProbeSnapshot()
+	if len(snap) == 0 {
+		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
+		warmProbeCache(warmCtx)
+		warmCancel()
+		snap, stale = cachedProbeSnapshot()
+	}
+	if stale {
+		go warmProbeCache(context.Background())
+	}
+	type engineStatus struct {
+		ID     int      `json:"id"`
+		Name   string   `json:"name"`
+		Type   string   `json:"type"`
+		URL    string   `json:"url"`
+		Status bool     `json:"status"`
+		Models []string `json:"models"`
+	}
+	out := make([]engineStatus, 0, len(engines))
+	for _, e := range engines {
+		pd := snap[e.ID]
+		models := pd.models
+		if models == nil {
+			models = []string{}
+		}
+		out = append(out, engineStatus{
+			ID:     e.ID,
+			Name:   e.Name,
+			Type:   e.Type,
+			URL:    engineEndpoint(e),
+			Status: pd.status,
+			Models: models,
+		})
+	}
+	jsonResponse(w, 200, map[string]interface{}{"engines": out})
+}
+
 // ─────────────────────────────── Settings page ────────────────────────────────
 
 func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {

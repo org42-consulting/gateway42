@@ -1068,6 +1068,7 @@ func setupRouter() *mux.Router {
 
 	// Admin UI
 	r.HandleFunc("/admin/panel", handleAdminPanel).Methods("GET")
+	r.HandleFunc("/admin/panel/engines", handleAdminPanelEngines).Methods("GET")
 	r.HandleFunc("/admin/settings-page", handleAdminSettingsPage).Methods("GET")
 	r.HandleFunc("/admin/engine-test", handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", handleEngineTestDraft).Methods("POST")

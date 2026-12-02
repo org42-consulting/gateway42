@@ -927,6 +927,7 @@ label.search-label     { margin-top: 16px; }
 /* ── Logs ── */
 .search-input   { max-width: 400px; }
 .logs-search    { margin-bottom: 20px; }
+.engine-status-toolbar { margin-bottom: 14px; }
 .toolbar-row    { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 /* Also the token-usage window switcher (see .usage-toolbar). */

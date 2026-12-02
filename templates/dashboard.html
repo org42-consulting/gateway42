@@ -43,6 +43,17 @@
 <!-- Engine Status -->
 <div id="engine-status" class="card">
     <h2>Inference Engine Status</h2>
+    <div class="toolbar-row engine-status-toolbar">
+        <label class="inline" for="engine-refresh-interval">Auto-refresh:</label>
+        <select id="engine-refresh-interval" class="select-sm">
+            <option value="0">Off</option>
+            <option value="5000">5s</option>
+            <option value="10000" selected>10s</option>
+            <option value="30000">30s</option>
+            <option value="60000">60s</option>
+        </select>
+        <span id="engine-refresh-indicator" class="text-hint"></span>
+    </div>
     <div class="table-wrap">
         <div class="scroll-x">
             <table class="data-table">
@@ -55,20 +66,20 @@
                         <th>Models</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="engine-status-body">
                     {{range .Engines}}
-                    <tr>
+                    <tr data-engine-id="{{.ID}}">
                         <td><span class="model-tag">{{.Type}}</span></td>
                         <td>{{.Name}}</td>
                         <td class="text-hint wraps">{{index $.EngineURLs (printf "%d" .ID)}}</td>
-                        <td>
+                        <td class="engine-status-cell">
                             {{if index $.EngineStatus (printf "%d" .ID)}}
                                 <span class="badge badge-active">ACTIVE</span>
                             {{else}}
                                 <span class="badge badge-disabled">INACTIVE</span>
                             {{end}}
                         </td>
-                        <td>
+                        <td class="engine-models-cell">
                             {{range index $.EngineModels (printf "%d" .ID)}}
                             <span class="model-tag">{{.}}</span>
                             {{end}}
@@ -78,7 +89,7 @@
                         </td>
                     </tr>
                     {{else}}
-                    <tr>
+                    <tr class="engine-empty-row">
                         <td colspan="5" class="text-hint empty-row">No engines configured. Add one in Settings.</td>
                     </tr>
                     {{end}}
@@ -308,4 +319,70 @@
 </div>
 </div>
 
+{{end}}
+
+{{define "scripts"}}
+<script>
+// ── Engine status auto-refresh ─────────────────────────────────────────────
+// Polls /admin/panel/engines and rebuilds the status table in place, so a
+// long-lived dashboard tab keeps showing current engine state without a full
+// page reload. The server answers from the probe cache (warming behind the
+// response), so a poll never blocks on an upstream.
+(function () {
+    const body      = document.getElementById('engine-status-body');
+    const select    = document.getElementById('engine-refresh-interval');
+    const indicator = document.getElementById('engine-refresh-indicator');
+    if (!body || !select || !indicator) return;
+
+    let timerId = null;
+
+    function esc(str) {
+        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                          .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function rowHtml(e) {
+        const status = e.status
+            ? '<span class="badge badge-active">ACTIVE</span>'
+            : '<span class="badge badge-disabled">INACTIVE</span>';
+        const models = (e.models || []).length
+            ? e.models.map(m => `<span class="model-tag">${esc(m)}</span>`).join('')
+            : '<span class="text-hint">No models</span>';
+        return `<tr data-engine-id="${esc(e.id)}">
+            <td><span class="model-tag">${esc(e.type)}</span></td>
+            <td>${esc(e.name)}</td>
+            <td class="text-hint wraps">${esc(e.url)}</td>
+            <td class="engine-status-cell">${status}</td>
+            <td class="engine-models-cell">${models}</td>
+        </tr>`;
+    }
+
+    function buildBody(engines) {
+        if (!engines.length) {
+            return '<tr class="engine-empty-row"><td colspan="5" class="text-hint empty-row">No engines configured. Add one in Settings.</td></tr>';
+        }
+        return engines.map(rowHtml).join('');
+    }
+
+    async function refresh() {
+        try {
+            const resp = await fetch('/admin/panel/engines');
+            if (!resp.ok) { indicator.textContent = 'Refresh failed'; return; }
+            const data = await resp.json();
+            body.innerHTML = buildBody(data.engines || []);
+            indicator.textContent = 'Updated ' + new Date().toLocaleTimeString();
+        } catch (_) { indicator.textContent = 'Refresh failed'; }
+    }
+
+    function applyInterval(ms) {
+        clearInterval(timerId); timerId = null;
+        if (ms > 0) { timerId = setInterval(refresh, ms); indicator.textContent = 'Auto-refresh on'; }
+        else indicator.textContent = '';
+    }
+
+    select.addEventListener('change', () => applyInterval(parseInt(select.value, 10)));
+    refresh();
+    applyInterval(parseInt(select.value, 10));
+})();
+</script>
 {{end}}
