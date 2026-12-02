@@ -702,13 +702,16 @@ body.login-page {
     display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
     gap: 24px 40px;
     margin: 8px 0 28px;
-    /* Holds the hero-net canvas (the site's .hero-net: absolute, inset 0,
-       hidden below 920px); padding gives the network room around the text. */
-    position: relative;
-    padding: 32px 0;
 }
-/* The header's text and buttons sit above the animation. */
-.dash-head > :not(.hero-net) { position: relative; z-index: 1; }
+
+/* The dashboard's hero-net animation (dashboard.html "backdrop" block): a
+   fixed, screen-sized layer, so the script centres the network in the lower
+   right of the screen as on the login page, and it stays put while the page
+   scrolls. The canvas inside is the site's .hero-net (absolute, inset 0,
+   20% opacity, hidden below 920px). Layers: body::before's colour fields
+   (-1), this (0), the page (1). */
+.hero-backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.app-shell { position: relative; z-index: 1; }
 .dash-head-text { flex: 1 1 520px; min-width: 0; }
 .dash-head-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .dash-eyebrow { margin: 0 0 16px; }

@@ -28,8 +28,10 @@ func TestLoginPageHasHeroNet(t *testing.T) {
 	assertHeroNetEmbedded(t)
 }
 
-// The dashboard carries the same animation behind its header band: the
-// canvas must sit inside .dash-head, since hero-net.js sizes it to its parent.
+// The dashboard carries the same animation as the login page, in the lower
+// right of the screen. hero-net.js sizes the canvas to its parent and centres
+// the network low and right within it, so the parent must be the fixed,
+// screen-sized .hero-backdrop — outside .app-shell, not inside the header.
 func TestDashboardHasHeroNet(t *testing.T) {
 	initTemplates()
 	var sb strings.Builder
@@ -38,13 +40,13 @@ func TestDashboardHasHeroNet(t *testing.T) {
 		t.Fatalf("render dashboard: %v", err)
 	}
 	out := sb.String()
-	head := strings.Index(out, `class="dash-head"`)
-	canvas := strings.Index(out, `id="heroNet"`)
-	if head < 0 || canvas < 0 {
-		t.Fatalf("dashboard missing dash-head (%d) or heroNet canvas (%d)", head, canvas)
+	backdrop := strings.Index(out, `<div class="hero-backdrop" aria-hidden="true"><canvas class="hero-net" id="heroNet"></canvas></div>`)
+	shell := strings.Index(out, `class="app-shell"`)
+	if backdrop < 0 {
+		t.Fatal("dashboard missing the heroNet canvas as the only child of .hero-backdrop")
 	}
-	if end := strings.Index(out[head:], "</section>"); canvas > head+end {
-		t.Error("heroNet canvas is not inside the dash-head section")
+	if shell < 0 || backdrop > shell {
+		t.Error(".hero-backdrop must come before .app-shell, directly in body")
 	}
 	if strings.Count(out, `id="heroNet"`) != 1 {
 		t.Error("dashboard must have exactly one heroNet canvas")
