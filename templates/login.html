@@ -1,5 +1,5 @@
 {{define "login.html"}}<!doctype html>
-<html>
+<html data-theme="dark">
 <head>
     <script src="https://cdn.tailwindcss.com"></script>
     <title>Gateway42 — Login</title>
@@ -9,6 +9,9 @@
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 <body class="login-page">
+    <!-- The org42.net hero animation (static/js/hero-net.js): a canvas behind the
+         whole page. The script sizes it to its parent, so it stays a child of body. -->
+    <canvas class="hero-net" id="heroNet" aria-hidden="true"></canvas>
     <header class="login-bar">
         <img src="/images/gw42.png" alt="Gateway42." class="brand-logo">
         <span class="login-wordmark">Local LLM gateway</span>
@@ -38,5 +41,6 @@
             </form>
         </div>
     </main>
+    <script src="/static/js/hero-net.js" defer></script>
 </body>
 </html>{{end}}

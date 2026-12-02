@@ -605,6 +605,22 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
 body.login-page {
     display: flex;
     flex-direction: column;
+    position: relative;
+}
+
+/* The org42.net hero network (static/js/hero-net.js), same treatment as the
+   site: fills the page behind everything, faint, never takes a click. */
+.hero-net {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0.2;
+}
+.login-bar, .login-stack { position: relative; z-index: 1; }
+@media (max-width: 920px) {
+    .hero-net { display: none; }
 }
 
 .login-bar {
