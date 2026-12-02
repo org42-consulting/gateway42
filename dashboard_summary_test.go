@@ -92,7 +92,7 @@ func TestDashboardRendersSummary(t *testing.T) {
 	out := sb.String()
 	for _, want := range []string{
 		`class="dash-head"`,
-		`<h1 class="page-title">`,
+		`Admin · dashboard`,
 		`class="kpi-grid"`,
 		`1 of 1`,
 		`1,200`,
@@ -100,6 +100,14 @@ func TestDashboardRendersSummary(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	// The header shows only the eyebrow and actions: the headline and lede are
+	// commented out in dashboard.html, and html/template strips comments, so
+	// neither reaches the page.
+	for _, unwanted := range []string{`class="page-title"`, `class="dash-lede"`} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("dashboard renders %q; the header headline and lede are hidden", unwanted)
 		}
 	}
 }

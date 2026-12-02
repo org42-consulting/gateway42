@@ -4,22 +4,28 @@
 <div class="flash flash-{{.Category}}">{{.Message}}</div>
 {{end}}
 
+<section class="dash-head">
+    <div class="dash-head-text">
+        <p class="eyebrow dash-eyebrow">Admin · Request & System Logs</p>
+    </div>
+</section>
+
 <div class="card card-mt">
     <h2>Request Logs</h2>
     <!-- Search + refresh control -->
     <form method="get" action="/admin/logs" class="logs-search">
         <div class="toolbar-row">
             <input type="text" name="q" id="search-input" value="{{.Search}}" placeholder="Search client, path, IP, model or engine…" class="search-input">
-            <button class="btn btn-accent" type="submit">Search</button>
+            <button class="btn" type="submit">Search</button>
             {{if .Search}}
                 <a href="/admin/logs" class="btn btn-outline">Clear</a>
             {{end}}
-            <a href="/admin/export-logs" class="btn btn-accent">Export CSV</a>
+            <a href="/admin/export-logs" class="btn">Export CSV</a>
             <button type="submit" form="reset-system-form" class="btn btn-danger"
                     onclick="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?')">Reset System</button>
             <div class="toolbar-right">
                 <label class="inline">Auto-refresh:</label>
-                <select id="refresh-interval" class="select-sm">
+                <select id="refresh-interval" class="select-md">
                     <option value="0">Off</option>
                     <option value="5000">5s</option>
                     <option value="10000" selected>10s</option>
@@ -47,13 +53,13 @@
     <h2>System Logs</h2>
     <div class="toolbar">
         <input type="text" id="syslog-search" placeholder="Search message…" class="search-input">
-        <button class="btn btn-accent" id="syslog-search-btn">Search</button>
+        <button class="btn" id="syslog-search-btn">Search</button>
         <button class="btn btn-outline is-hidden" id="syslog-clear-btn">Clear</button>
-        <a href="/admin/logs/system/export" id="syslog-export-btn" class="btn btn-accent">Export CSV</a>
+        <a href="/admin/logs/system/export" id="syslog-export-btn" class="btn">Export CSV</a>
         <button class="btn btn-danger" id="syslog-reset-btn">Reset Logs</button>
         <div class="toolbar-right">
             <label class="inline">Auto-refresh:</label>
-            <select id="syslog-refresh-interval" class="select-sm">
+            <select id="syslog-refresh-interval" class="select-md">
                 <option value="0">Off</option>
                 <option value="5000">5s</option>
                 <option value="10000" selected>10s</option>

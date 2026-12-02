@@ -102,8 +102,8 @@ body { min-height: 100vh; }
     fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
 }
 .sidebar-nav a:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
-.sidebar-nav a.active { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
-.sidebar-nav a.active svg { color: var(--md-secondary); }
+.sidebar-nav a.active { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.sidebar-nav a.active svg { color: var(--md-primary); }
 
 /* Engine status from the probe cache (see navEngines). */
 .engine-box {
@@ -258,8 +258,8 @@ label {
    The site's variants only set --btn-bg, --btn-fg and --btn-ring; the console
    adds two more the same way, and a compact size for table rows. */
 .btn-danger {
-    --btn-bg: var(--md-error-container);
-    --btn-fg: var(--md-on-error-container);
+	--btn-bg: var(--md-secondary);
+	--btn-fg: var(--md-on-secondary);
 }
 .btn-warning {
     --btn-bg: var(--md-secondary-container);
@@ -389,7 +389,21 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     min-height: 36px;
     background: var(--md-surface-container-low);
     border: 1px solid var(--md-outline);
-    border-radius: var(--shape-full);
+    border-radius: var(--shape-sm);
+    padding: 6px 14px;
+    color: var(--md-on-surface);
+    font-family: var(--font-sans);
+    font-size: .84375rem;
+    cursor: pointer;
+    outline: none;
+
+}
+
+.select-md {
+    min-height: 36px;
+    background: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline);
+    border-radius: var(--shape-md);
     padding: 6px 14px;
     color: var(--md-on-surface);
     font-family: var(--font-sans);
@@ -397,6 +411,8 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     cursor: pointer;
     outline: none;
 }
+
+
 .form-inline { display: inline; }
 /* A classic form: one field per row, at a width that suits typed values rather than the card's. */
 .form-stack { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin-bottom: 20px; }
@@ -704,6 +720,7 @@ body.login-page {
     font-size: 1.0625rem;
     line-height: 1.7;
     color: var(--md-on-surface-variant);
+    font-style: italic;
 }
 html { scroll-padding-top: 24px; }
 
@@ -720,21 +737,28 @@ html { scroll-padding-top: 24px; }
 .kpi {
     display: flex; flex-direction: column; gap: 6px;
     padding: 22px 24px;
-    background: var(--md-surface-container-highest);
     border-radius: var(--shape-xl);
     min-width: 0;
+    background: var(--md-surface-container-highest);
+    /*
+    */
 }
-.kpi-label { font-size: .8125rem; color: var(--md-on-surface-variant); }
+.kpi-label { 
+    font-size: .8125rem; 
+    color: var(--md-primary); 
+    font-weight: 500;
+}
+
 .kpi-value {
     font-size: clamp(2rem, 3vw, 2.5rem);
-    font-weight: 300;
+    font-weight: 400;
     letter-spacing: -.02em;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    color: var(--md-on-surface);
+    color: var(--md-primary);
 }
-.kpi-note { font-size: .8125rem; color: var(--md-on-primary-container); }
+.kpi-note { font-size: .8125rem; color: var(--md-primary); }
 .kpi.is-alert .kpi-note { color: var(--md-error); }
 
 .data-table .empty-row { text-align: center; padding: 20px; }
