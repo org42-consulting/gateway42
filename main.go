@@ -183,7 +183,7 @@ type User struct {
 	Status    string
 	RateLimit int
 	CreatedAt string
-	// KeyExpiresAt is the rotation grace-period deadline for the current key
+	// KeyExpiresAt is an optional expiry for the current key
 	// (RFC3339 UTC, "" = no expiry). auth.go/db.go check it on every lookup
 	// via keyIsExpired, so it has to reach the handlers in the struct, not
 	// just be scanned into a throwaway row.

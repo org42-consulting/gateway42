@@ -270,14 +270,7 @@
                     <div class="flex-row row-actions">
                         <form action="/admin/reset/{{.ID}}" method="post" class="form-inline">
                             <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                            <!-- How long the old key stays valid after the rotation. 0 (the
-                                 default) revokes it immediately — the pre-grace behavior. -->
-                            <select name="grace_hours" class="select-sm" title="Keep the old key valid for">
-                                <option value="0" selected>immediate</option>
-                                <option value="1">1 hour</option>
-                                <option value="6">6 hours</option>
-                                <option value="24">24 hours</option>
-                            </select>
+                            <!-- The new key takes effect at once; the old key stops working. -->
                             <button type="submit" class="btn btn-small btn-warning">New API Key</button>
                         </form>
                         <a href="/export/{{.ID}}" class="btn btn-small btn-accent">Export CSV</a>

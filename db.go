@@ -217,11 +217,10 @@ func createSchema() error {
 			upstream_error  TEXT NOT NULL DEFAULT '',
 			user_agent      TEXT NOT NULL DEFAULT ''
 		)`,
-		// Old API keys being rotated out. A rotation replaces users.api_key
-		// immediately, so the old key would stop working at once; this table
-		// keeps its hash alive until expires_at so a client mid-deployment
-		// has a grace period to switch to the new key. See RotateAPIKey in
-		// auth.go.
+		// Legacy: held old key hashes during a rotation grace period. Grace
+		// periods are gone (a new key is effective at once) and nothing reads
+		// or writes this table any more; it stays so existing databases need
+		// no migration.
 		`CREATE TABLE IF NOT EXISTS api_key_rotations(
 			id         INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id    INTEGER NOT NULL,
@@ -601,9 +600,8 @@ func invalidateUserCache(userID int) {
 // ── User queries ──────────────────────────────────────────────────────────────
 
 // getUserByAPIKey looks up a user by raw API key, hashing it before querying.
-// A miss on the current key falls back to api_key_rotations: during a
-// rotation's grace period the old key's hash lives there, so it keeps working
-// until that row's expiry.
+// Only the user's current key matches: a rotated-out key stops working at
+// once (legacy api_key_rotations rows are ignored).
 func getUserByAPIKey(rawKey string) (*User, error) {
 	hash := sha256Hex(rawKey)
 	cacheKey := "api:" + hash
@@ -617,51 +615,17 @@ func getUserByAPIKey(rawKey string) (*User, error) {
 	)
 	u, err := scanUser(row)
 	if err == nil {
-		// If the key is past its rotation grace period, reject it.
+		// A key with an explicit expiry in the past is rejected.
 		if keyIsExpired(u.KeyExpiresAt) {
 			return nil, errors.New("api key expired")
 		}
 		userCacheSet(cacheKey, u)
 		return u, nil
 	}
-	if err != sql.ErrNoRows {
-		return nil, err
-	}
-
-	// Not the current key: check whether it is an old key still inside its
-	// rotation grace period. This path also hits for every unknown key, so
-	// the lookup is an indexed point query on key_hash; RFC3339 UTC is
-	// fixed-width, so expires_at > now compared as text is chronological.
-	var rotatingID int
-	now := time.Now().UTC().Format(time.RFC3339)
-	err = dbRead.QueryRow(
-		"SELECT user_id FROM api_key_rotations WHERE key_hash = ? AND expires_at > ? LIMIT 1",
-		hash, now,
-	).Scan(&rotatingID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	u, err = getUserByID(rotatingID)
-	if err != nil {
-		return nil, err
-	}
-	if u == nil {
-		return nil, nil
-	}
-	// Same expiry rule as the fast path: an explicit expiry on the user row
-	// (e.g. RevokeOldKey cutting short the grace period) beats the rotation
-	// row.
-	if keyIsExpired(u.KeyExpiresAt) {
-		return nil, errors.New("api key expired")
-	}
-	// Deliberately not cached: the user cache TTL (5 minutes) could outlive
-	// the grace window, keeping a revoked old key valid. The cost is one
-	// indexed query per request during the short rotation window.
-	return u, nil
+	return nil, err
 }
 
 func getUserByID(id int) (*User, error) {
