@@ -1,5 +1,5 @@
 {{define "base.html"}}<!doctype html>
-<html>
+<html data-theme="dark">
 <head>
     <script src="https://cdn.tailwindcss.com"></script>
     <title>Gateway42.</title>
@@ -8,8 +8,10 @@
     <meta name="csrf-token" content="{{$.CSRFToken}}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
-    <!-- Keep this link above the point where Tailwind's Play CDN appends its own
-         stylesheet (the end of head): the cascade depends on that order. -->
+    <!-- Keep these links above the point where Tailwind's Play CDN appends its own
+         stylesheet (the end of head): the cascade depends on that order.
+         org42.css is the org42.net stylesheet verbatim; gateway42.css builds on it. -->
+    <link rel="stylesheet" href="/static/org42.css">
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 

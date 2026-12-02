@@ -1,88 +1,47 @@
 /* ════════════════════════════════════════════════════════════════════════════
-   Gateway42. — Org42. dark theme
-   Tokens are the Org42. design system's dark theme (the org42.net site's
-   [data-theme="dark"] block), so the console reads as part of the same family:
-   navy tonal surfaces, ice-blue primary, one dusty-rose accent, Poppins.
-   Mockup: https://claude.ai/artifact/5A9GVeGGrjpcn4vtLbR2GF (docs/design/org42-dark.md)
+   Gateway42. — console rules on top of the org42.net stylesheet
+   static/org42.css is org42.net's assets/css/styles.css, byte for byte (copy
+   it again to sync; never edit it here). It supplies the tokens (light :root,
+   [data-theme="dark"]), reset and base, the colour fields, focus ring,
+   typography, .eyebrow, .btn, .chip, .card, form fields and .hero-net. Every
+   page sets <html data-theme="dark">, so the site's dark theme applies.
+   This file holds only what the site has no rule for: the console's own
+   components, and the few overrides it needs, each marked "Override".
    ════════════════════════════════════════════════════════════════════════════ */
+
+/* Tokens the site does not define, from the Org42. design system (tokens.json) */
 :root {
-    color-scheme: dark;
+    --md-tertiary: #5F8C96;
+    --md-tertiary-container: #CFE3E9;
+    --md-on-tertiary-container: #133038;
+    --md-error-container: #FFDAD6;
+    --md-on-error-container: #410002;
 
-    /* Org42. dark tokens (names follow the design system's tokens.json) */
-    --md-primary:                 #85BDCF;
-    --md-on-primary:              #0A1E2E;
-    --md-primary-container:       #0D3254;
-    --md-on-primary-container:    #B9D9E0;
-    --md-secondary:               #D4818B;
-    --md-secondary-container:     #5C0D1B;
-    --md-on-secondary-container:  #F4D7DA;
-    --md-tertiary:                #5DCEC7;
-    --md-tertiary-container:      #1E4552;
-    --md-on-tertiary-container:   #B8E8E4;
-    --md-error:                   #FFB4AB;
-    --md-error-container:         #93000A;
-    --md-on-error-container:      #FFDAD6;
-    --md-surface:                 #0B1622;
-    --md-on-surface:              #D8E4EC;
-    --md-on-surface-variant:      #7A9EB0;
-    --md-surface-container-lowest:  #060E18;
-    --md-surface-container-low:     #0F1C2B;
-    --md-surface-container:         #152433;
-    --md-surface-container-high:    #1C2E3E;
-    --md-surface-container-highest: #243848;
-    --md-outline:                 #4A6070;
-    --md-outline-variant:         #1E3044;
-
-    /* Gateway42. extension: the design system has no amber, but logs need a
-       warning tone that 5xx red can be told apart from by lightness. */
-    --gw-warn: #E6C07B;
-
-    --elevation-1: 0 1px 2px rgba(0,0,0,.5), 0 1px 3px 1px rgba(0,0,0,.3);
-    --elevation-4: 0 2px 3px rgba(0,0,0,.5), 0 6px 10px 4px rgba(0,0,0,.3);
-
-    --shape-sm:   8px;
-    --shape-md:   12px;
-    --shape-lg:   20px;
-    --shape-xl:   28px;
-    --shape-full: 9999px;
-
-    --ease: cubic-bezier(0.2, 0, 0, 1);
-    --font-sans: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    /* Logs need a warning tone that 5xx red can be told apart from by lightness. */
+    --gw-warn: #8A5A00;
     --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
-
     --sidebar-w: 264px;
 }
 
-*, *::before, *::after { box-sizing: border-box; }
+[data-theme="dark"] {
+    --md-tertiary: #5DCEC7;
+    --md-tertiary-container: #1E4552;
+    --md-on-tertiary-container: #B8E8E4;
+    --md-error-container: #93000A;
+    --md-on-error-container: #FFDAD6;
 
-body {
-    margin: 0;
-    font-family: var(--font-sans);
-    font-weight: 400;
-    font-size: 15px;
-    line-height: 1.6;
-    min-height: 100vh;
-    color: var(--md-on-surface);
-    background: var(--md-surface);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-}
-/* The site's colour fields: a rose glow top right, navy on the left, on a fixed
-   layer so long pages don't stretch them. */
-body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-        radial-gradient(130% 50% at 100% 0%,  color-mix(in srgb, var(--md-secondary) 14%, transparent), transparent 70%),
-        radial-gradient(150% 60% at 0% 45%,   color-mix(in srgb, var(--md-primary-container) 55%, transparent), transparent 70%),
-        radial-gradient(130% 50% at 85% 100%, color-mix(in srgb, var(--md-primary) 11%, transparent), transparent 70%),
-        linear-gradient(180deg, var(--md-surface), color-mix(in srgb, var(--md-primary-container) 22%, var(--md-surface)));
+    --gw-warn: #E6C07B;
 }
 
-:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+/* Additions to the site's body: the login page centres its content in a
+   full-height flex column, and hero-net.js sizes its canvas to the body. */
+body { min-height: 100vh; }
+
+/* Override: the site pads the body on phones for its bottom navigation bar,
+   which the console does not have. */
+@media (max-width: 920px) {
+    body { padding-bottom: 0; }
+}
 
 /* ── App shell: sidebar + main content ── */
 .app-shell { display: flex; min-height: 100vh; }
@@ -129,7 +88,7 @@ body::before {
     color: var(--md-on-surface-variant);
     text-decoration: none;
     font-size: .9375rem;
-    transition: color .2s var(--ease), background-color .2s var(--ease);
+    transition: color .2s var(--ease-standard), background-color .2s var(--ease-standard);
 }
 .sidebar-nav svg {
     width: 18px; height: 18px; flex: none;
@@ -213,12 +172,7 @@ body::before {
 .site-footer strong { font-weight: 500; }
 .site-footer .muted { color: var(--md-on-surface-variant); }
 
-/* ── Cards: flat tonal panels, no blur, border or glow ── */
-.card {
-    background: var(--md-surface-container);
-    border-radius: var(--shape-xl);
-    padding: 28px;
-}
+/* ── Cards: org42.net's .card (flat, shape-xl, surface-container-highest in dark) ── */
 .card-light { padding: 28px; }
 
 .link {
@@ -264,7 +218,7 @@ input[type="email"] {
     font-size: .9375rem;
     color: var(--md-on-surface);
     outline: none;
-    transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
+    transition: border-color .2s var(--ease-standard), box-shadow .2s var(--ease-standard);
 }
 
 input[type="text"]::placeholder,
@@ -290,92 +244,22 @@ label {
     margin-bottom: 6px;
 }
 
-/* ── Buttons: pills, as on org42.net ── */
-.btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 40px;
-    font-family: var(--font-sans);
-    font-size: .875rem;
-    font-weight: 500;
-    letter-spacing: .01em;
-    line-height: 1.2;
-    border: 1px solid transparent;
-    cursor: pointer;
-    border-radius: var(--shape-full);
-    padding: 9px 22px;
-    text-decoration: none;
-    white-space: nowrap;
-    background: var(--md-surface-container-high);
-    color: var(--md-on-surface);
-    transition: background-color .2s var(--ease), box-shadow .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease);
-}
-.btn:active { transform: scale(.98); }
-
-.btn-small {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 32px;
-    font-family: var(--font-sans);
-    font-size: .8125rem;
-    font-weight: 500;
-    border: 1px solid transparent;
-    cursor: pointer;
-    border-radius: var(--shape-full);
-    padding: 4px 14px;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background-color .2s var(--ease), box-shadow .2s var(--ease), border-color .2s var(--ease);
-}
-
-.btn-primary {
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-}
-.btn-primary:hover {
-    background: color-mix(in srgb, var(--md-primary-container) 80%, var(--md-primary));
-    box-shadow: var(--elevation-1);
-}
-
+/* ── Buttons: org42.net's .btn, .btn-accent, .btn-outline and .btn-text ──
+   The site's variants only set --btn-bg, --btn-fg and --btn-ring; the console
+   adds two more the same way, and a compact size for table rows. */
 .btn-danger {
-    background: var(--md-error-container);
-    color: var(--md-on-error-container);
+    --btn-bg: var(--md-error-container);
+    --btn-fg: var(--md-on-error-container);
 }
-.btn-danger:hover {
-    background: color-mix(in srgb, var(--md-error-container) 85%, var(--md-error));
-    box-shadow: var(--elevation-1);
-}
-
 .btn-warning {
-    background: var(--md-secondary-container);
-    color: var(--md-on-secondary-container);
+    --btn-bg: var(--md-secondary-container);
+    --btn-fg: var(--md-on-secondary-container);
 }
-.btn-warning:hover {
-    background: color-mix(in srgb, var(--md-secondary-container) 80%, var(--md-secondary));
-    box-shadow: var(--elevation-1);
+.btn-small {
+    min-height: 32px;
+    padding: 4px 14px;
+    font-size: .8125rem;
 }
-
-.btn-ghost {
-    background: transparent;
-    border: 1px solid var(--md-outline);
-    color: var(--md-primary);
-}
-.btn-ghost:hover {
-    background: var(--md-surface-container-high);
-    border-color: var(--md-primary);
-}
-
-/* A borderless text button, e.g. Log out in the sidebar. */
-.btn-text {
-    background: transparent;
-    color: var(--md-primary);
-    padding-inline: 12px;
-    min-height: 36px;
-}
-.btn-text:hover { background: var(--md-surface-container-high); }
 
 /* ── Table ── */
 .data-table {
@@ -608,20 +492,9 @@ body.login-page {
     position: relative;
 }
 
-/* The org42.net hero network (static/js/hero-net.js), same treatment as the
-   site: fills the page behind everything, faint, never takes a click. */
-.hero-net {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    opacity: 0.2;
-}
+/* The org42.net hero network (static/js/hero-net.js) is styled by the site's
+   .hero-net; the page content just has to sit above it. */
 .login-bar, .login-stack { position: relative; z-index: 1; }
-@media (max-width: 920px) {
-    .hero-net { display: none; }
-}
 
 .login-bar {
     height: 64px;
@@ -651,11 +524,8 @@ body.login-page {
     gap: clamp(40px, 7vw, 96px);
     align-items: center;
 }
-.login-eyebrow {
-    font-size: .75rem; font-weight: 500; letter-spacing: .3em; text-transform: uppercase;
-    color: var(--md-secondary);
-    margin: 0 0 24px;
-}
+/* The site's .eyebrow, spaced like its .hero-copy .eyebrow. */
+.login-eyebrow { margin: 0 0 var(--sp-6); }
 .login-hero {
     font-size: clamp(2.5rem, 4.6vw, 3.75rem);
     font-weight: 300;
@@ -679,20 +549,14 @@ body.login-page {
     width: 100%;
     max-width: 460px;
     justify-self: end;
-    box-shadow: var(--elevation-4);
+    box-shadow: var(--md-elevation-4);
 }
 
 .login-page .btn {
     display: flex;
     width: 100%;
     min-height: 48px;
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
     font-size: .9375rem;
-}
-.login-page .btn:hover {
-    background: color-mix(in srgb, var(--md-primary-container) 80%, var(--md-primary));
-    box-shadow: var(--elevation-1);
 }
 .login-title   { font-size: 1.375rem; font-weight: 500; color: var(--md-on-surface); margin: 0; }
 .login-warning { font-size: .875rem; color: var(--md-on-surface-variant); margin: 4px 0 24px; }
@@ -813,11 +677,7 @@ body.login-page {
 }
 .dash-head-text { flex: 1 1 520px; min-width: 0; }
 .dash-head-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.eyebrow {
-    margin: 0 0 16px;
-    font-size: .75rem; font-weight: 500; letter-spacing: .3em; text-transform: uppercase;
-    color: var(--md-secondary);
-}
+.dash-eyebrow { margin: 0 0 16px; }
 .page-title { margin: 0; text-wrap: balance; }
 .page-title em { font-style: normal; color: var(--md-secondary); }
 .dash-lede {
@@ -959,7 +819,7 @@ label.search-label     { margin-top: 16px; }
     background: var(--md-surface-container-low);
     color: var(--md-on-surface-variant);
     text-decoration: none;
-    transition: background-color .2s var(--ease), color .2s var(--ease);
+    transition: background-color .2s var(--ease-standard), color .2s var(--ease-standard);
 }
 .pagination .page-btn:hover { background: var(--md-surface-container-high); color: var(--md-on-surface); }
 .pagination .page-btn.is-current {

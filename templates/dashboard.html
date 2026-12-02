@@ -7,13 +7,13 @@
 <!-- Header: headline, lede and key figures (see buildDashboardSummary) -->
 <section class="dash-head">
     <div class="dash-head-text">
-        <p class="eyebrow">Admin · dashboard</p>
+        <p class="eyebrow dash-eyebrow">Admin · dashboard</p>
         <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
         <p class="dash-lede">{{.Summary.Lede}}</p>
     </div>
     <div class="dash-head-actions">
-        <a href="#register-client" class="btn btn-primary">Register client</a>
-        <a href="/admin/logs" class="btn btn-ghost">Open logs</a>
+        <a href="#register-client" class="btn btn-accent">Register client</a>
+        <a href="/admin/logs" class="btn btn-outline">Open logs</a>
     </div>
 </section>
 
@@ -254,7 +254,7 @@
                     <form action="/admin/update-rate-limit/{{.ID}}" method="post" class="form-inline">
                         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                         <input type="number" name="rate_limit" value="{{.RateLimit}}" min="1" max="1000" class="rate-input">
-                        <button type="submit" class="btn-small btn-ghost">Update</button>
+                        <button type="submit" class="btn btn-small btn-outline">Update</button>
                     </form>
                 </td>
                 <td>
@@ -263,7 +263,7 @@
                     <form action="/admin/set-quota/{{.ID}}" method="post" class="form-inline">
                         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                         <input type="number" name="quota_tokens" min="0" class="rate-input">
-                        <button type="submit" class="btn-small btn-ghost">Set</button>
+                        <button type="submit" class="btn btn-small btn-outline">Set</button>
                     </form>
                 </td>
                 <td>
@@ -278,10 +278,10 @@
                                 <option value="6">6 hours</option>
                                 <option value="24">24 hours</option>
                             </select>
-                            <button type="submit" class="btn-small btn-warning">New API Key</button>
+                            <button type="submit" class="btn btn-small btn-warning">New API Key</button>
                         </form>
-                        <a href="/export/{{.ID}}" class="btn-small btn-primary">Export CSV</a>
-                        <a href="/confirm-delete/{{.ID}}" class="btn-small btn-danger">Delete</a>
+                        <a href="/export/{{.ID}}" class="btn btn-small btn-accent">Export CSV</a>
+                        <a href="/confirm-delete/{{.ID}}" class="btn btn-small btn-danger">Delete</a>
                     </div>
                 </td>
             </tr>
@@ -302,7 +302,7 @@
           <label>Client Name</label>
           <input type="text" name="name" placeholder="e.g. my-agent-app">
       </div>
-      <button class="btn btn-primary" type="submit">Register Client</button>
+      <button class="btn btn-accent" type="submit">Register Client</button>
   </form>
 </div>
 

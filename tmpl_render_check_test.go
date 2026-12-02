@@ -73,7 +73,7 @@ func TestRenderSettingsPage(t *testing.T) {
 	}
 
 	// Every engine is editable, and the download target offers only oMLX hosts.
-	if got := strings.Count(out, `class="btn btn-ghost btn-small engine-edit"`); got != 3 {
+	if got := strings.Count(out, `class="btn btn-outline btn-small engine-edit"`); got != 3 {
 		t.Errorf("got %d Edit buttons, want one per engine (3)", got)
 	}
 	for _, want := range []string{

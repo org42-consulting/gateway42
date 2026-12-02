@@ -31,12 +31,12 @@
         </div>
         <input type="hidden" name="engine_id" id="engine-id" value="">
         <div class="flex-row form-actions">
-            <button class="btn btn-primary" type="submit" id="save-btn">Add Engine</button>
+            <button class="btn btn-accent" type="submit" id="save-btn">Add Engine</button>
             <!-- Tests the values typed into this form, before they are saved. -->
-            <button class="btn btn-ghost" type="button" id="test-draft-btn">Test Connection</button>
-            <button class="btn btn-ghost is-hidden" type="button" id="cancel-edit-btn">Cancel Edit</button>
+            <button class="btn btn-outline" type="button" id="test-draft-btn">Test Connection</button>
+            <button class="btn btn-outline is-hidden" type="button" id="cancel-edit-btn">Cancel Edit</button>
             <!-- A link, not a submit: it tests engines already saved, never the values typed into this form. -->
-            <a href="/admin/engine-test" class="btn btn-ghost" title="Tests saved engines; click Add Engine first">Test Saved Engines</a>
+            <a href="/admin/engine-test" class="btn btn-outline" title="Tests saved engines; click Add Engine first">Test Saved Engines</a>
         </div>
         <p id="test-draft-result" class="pull-status-text test-draft-result" role="status" aria-live="polite"></p>
     </form>
@@ -102,7 +102,7 @@
                             <!-- The API key is deliberately not exposed here: it is a
                                  credential, and the edit handler keeps the stored key
                                  when the field is submitted blank. -->
-                            <button type="button" class="btn btn-ghost btn-small engine-edit"
+                            <button type="button" class="btn btn-outline btn-small engine-edit"
                                     data-id="{{.ID}}" data-name="{{.Name}}" data-type="{{.Type}}"
                                     data-url="{{.BaseURL}}">Edit</button>
                             <form action="/admin/engine-remove" method="post" class="form-inline"
@@ -135,7 +135,7 @@
         <select id="pull-engine" class="select-sm" title="Download to engine">
             {{range .Engines}}{{if eq .Type "omlx"}}<option value="{{.ID}}">Download to: {{.Name}}</option>{{end}}{{end}}
         </select>
-        <button class="btn btn-primary" id="search-btn" type="button" onclick="startSearch()">Search</button>
+        <button class="btn btn-accent" id="search-btn" type="button" onclick="startSearch()">Search</button>
     </div>
     <div id="search-status" class="pull-status">
         <div class="pull-status-row">
@@ -195,7 +195,7 @@
             <input type="password" name="confirm" placeholder="Confirm new password">
         </div>
         </div>
-        <button class="btn btn-primary" type="submit">Update Password</button>
+        <button class="btn btn-accent" type="submit">Update Password</button>
     </form>
 </div>
 
@@ -365,7 +365,7 @@ function startSearch() {
                 dlCell.className = 'text-hint';
                 dlCell.textContent = model.Downloads ? model.Downloads.toLocaleString() : '';
 
-                pullBtn.className = 'btn btn-primary btn-small';
+                pullBtn.className = 'btn btn-accent btn-small';
                 pullBtn.textContent = 'Download';
                 pullBtn.onclick = function() { startPullSearchResult(model.Name, pullBtn); };
 
