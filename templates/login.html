@@ -2,8 +2,7 @@
 <html data-theme="dark">
 <head>
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Theme before first paint (org42.net's head script): saved choice, else the
-         system setting. hero-net.js reads the same data-theme for its synapse colour. -->
+    <!-- Theme before first paint (org42.net's head script): saved choice, else the system setting. hero-net.js reads the same data-theme for its synapse colour. -->
     <script>
     (function(){var t=localStorage.getItem('theme');var d=t==='dark'||(t===null&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');})();
     </script>
@@ -16,8 +15,7 @@
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 <body class="login-page">
-    <!-- The org42.net hero animation (static/js/hero-net.js): a canvas behind the
-         whole page. The script sizes it to its parent, so it stays a child of body. -->
+    <!-- The org42.net hero animation (static/js/hero-net.js): a canvas behind the whole page. The script sizes it to its parent, so it stays a child of body. -->
     <canvas class="hero-net" id="heroNet" aria-hidden="true"></canvas>
     <header class="login-bar">
         <img src="/images/gw42-color.png" alt="Gateway42." class="brand-logo">
@@ -48,7 +46,7 @@
                     <label for="password">Password</label>
                     <input type="password" id="password" name="password" placeholder="Enter password" autofocus>
                 </div>
-                <button class="btn btn-accent" type="submit">Login</button>
+                <button class="btn" type="submit">Login</button>
             </form>
         </div>
     </main>

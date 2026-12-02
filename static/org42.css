@@ -48,6 +48,7 @@
 	/* Elevation */
 	--md-elevation-1: 0 1px 2px rgba(15, 42, 63, .3), 0 1px 3px 1px rgba(15, 42, 63, .15);
 	--md-elevation-4: 0 2px 3px rgba(15, 42, 63, .3), 0 6px 10px 4px rgba(15, 42, 63, .15);
+	--md-elevation:   0 1px 2px rgba(15, 42, 63, .1), 0px 1px 1px 1px rgba(15, 42, 63, .15);
 
 	/* Shape */
 	--shape-xs: 4px;
@@ -885,9 +886,14 @@ h5 {
 }
 
 .btn-accent {
+	/*
 	--btn-bg: var(--md-secondary);
 	--btn-fg: var(--md-on-secondary);
+	*/
+	--btn-bg: var(--md-error-container);
+    --btn-fg: var(--md-on-error-container);
 }
+
 
 [data-theme="dark"] .btn-accent {
 	--btn-bg: var(--md-primary-container);
@@ -958,7 +964,12 @@ h5 {
 .service-card,
 .value,
 .contact-card:not(.contact-card-primary) {
-	background: var(--md-surface-container-lowest);
+	/*
+	border: 1px solid var(--md-primary-container);
+	background: var(--card-tint);
+	border: 1px solid var(--md-outline-variant);
+	*/
+	background: var(--md-surface-container-low);
 }
 
 .card.filled,
