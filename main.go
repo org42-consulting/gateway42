@@ -327,6 +327,14 @@ type ConfirmDeleteData struct {
 	UID int
 }
 
+// APIKeyData holds data for the one-time page that shows a freshly issued key
+type APIKeyData struct {
+	BaseData
+	Heading string
+	Name    string
+	APIKey  string
+}
+
 // ─────────────────────────────── Global vars ───────────────────────────────────
 
 // Global variables
@@ -614,7 +622,7 @@ func initTemplates() {
 	tmpls = make(map[string]*template.Template)
 	base := "templates/base.html"
 
-	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete"} {
+	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key"} {
 		t := template.Must(
 			template.New("").Funcs(funcMap).ParseFS(templateFS, base, "templates/"+page+".html"),
 		)

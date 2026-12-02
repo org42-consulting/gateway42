@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="centered-page">
+    <div class="card dialog-card confirm-card">
+        <h2 class="confirm-title">{{.Heading}}</h2>
+        <p class="confirm-text">API key for <strong>{{.Name}}</strong>:</p>
+        <pre class="api-key-value">{{.APIKey}}</pre>
+        <p class="confirm-text">Save this key — it will not be shown again.</p>
+        <div class="flex-row">
+            <a href="/admin/panel" class="btn btn-primary">Back to dashboard</a>
+        </div>
+    </div>
+</div>
+{{end}}
