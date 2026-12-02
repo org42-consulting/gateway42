@@ -64,6 +64,11 @@ body { min-height: 100vh; }
     z-index: 100;
 }
 
+/* The brand link and the theme toggle (the site's .dark-mode-toggle); the
+   toggle sits beside the logo. */
+.brand-row { position: relative; }
+.brand-row .dark-mode-toggle { position: absolute; top: -1px; right: 0; }
+
 .brand-block {
     display: flex;
     flex-direction: column;
@@ -73,7 +78,9 @@ body { min-height: 100vh; }
     text-decoration: none;
 }
 /* Same treatment as the org42.net logo in dark mode: the mark goes solid white. */
-.brand-logo    { height: 30px; width: auto; align-self: flex-start; filter: brightness(0) invert(1) opacity(.9); }
+.brand-logo    { height: 30px; width: auto; align-self: flex-start; }
+/* The colour logo; in dark the mark goes solid white, as on org42.net. */
+[data-theme="dark"] .brand-logo { filter: brightness(0) invert(1) opacity(.9); }
 .brand-tagline { font-size: .8125rem; line-height: 1.45; color: var(--md-on-surface-variant); }
 
 .sidebar-nav { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -146,6 +153,8 @@ body { min-height: 100vh; }
         border-right: 0; border-bottom: 1px solid var(--md-outline-variant);
     }
     .brand-block { padding: 0; border-bottom: 0; }
+    .brand-row { display: flex; align-items: center; gap: 8px; }
+    .brand-row .dark-mode-toggle { position: static; }
     .brand-tagline { display: none; }
     .engine-box { display: none; }
     .sidebar-account { margin-left: auto; padding: 0; }
@@ -170,7 +179,8 @@ body { min-height: 100vh; }
     display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px;
 }
 .site-footer strong { font-weight: 500; }
-.site-footer .muted { color: var(--md-on-surface-variant); }
+/* The footer stays near-black in both themes, so its muted text is fixed too. */
+.site-footer .muted { color: rgba(237, 242, 245, .72); }
 
 /* ── Cards: org42.net's .card (flat, shape-xl, surface-container-highest in dark) ── */
 .card-light { padding: 28px; }
@@ -506,6 +516,8 @@ body.login-page {
     background: color-mix(in srgb, var(--md-surface-container-low) 60%, transparent);
 }
 .login-bar .brand-logo { height: 28px; align-self: center; }
+/* Right end of the bar, where org42.net has it */
+.login-bar .dark-mode-toggle { margin-left: auto; align-self: center; }
 .login-wordmark {
     font-size: .6875rem; letter-spacing: .12em; text-transform: uppercase;
     color: var(--md-on-surface-variant);

@@ -2,8 +2,14 @@
 <html data-theme="dark">
 <head>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Theme before first paint (org42.net's head script): saved choice, else the
+         system setting. data-theme="dark" above is the fallback without script. -->
+    <script>
+    (function(){var t=localStorage.getItem('theme');var d=t==='dark'||(t===null&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');})();
+    </script>
+    <meta name="theme-color" content="#0F2A3F">
     <title>Gateway42.</title>
-    <link rel="icon" type="image/png" href="/images/gw42.png">
+    <link rel="icon" type="image/png" href="/images/gw42-color.png">
     <!-- Read by fetch() callers that POST without a form to build. -->
     <meta name="csrf-token" content="{{$.CSRFToken}}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,11 +25,18 @@
     <div class="app-shell">
     <!-- Sidebar: brand, navigation, engine status, logout -->
     <aside class="sidebar">
-        <!-- Brand: the mark goes solid white, as the org42.net logo does in dark mode. -->
-        <a href="/admin/panel" class="brand-block" aria-label="Gateway42. dashboard">
-            <img src="/images/gw42.png" alt="Gateway42." class="brand-logo">
-            <span class="brand-tagline">An opinionated gateway to local LLMs.</span>
-        </a>
+        <!-- Brand: the colour logo; in dark mode the mark goes solid white, as on org42.net.
+             The theme toggle (org42.net's markup) sits beside it. -->
+        <div class="brand-row">
+            <a href="/admin/panel" class="brand-block" aria-label="Gateway42. dashboard">
+                <img src="/images/gw42-color.png" alt="Gateway42." class="brand-logo">
+                <span class="brand-tagline">An opinionated gateway to local LLMs.</span>
+            </a>
+            <button class="dark-mode-toggle" id="darkModeToggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+        </div>
         <nav aria-label="Primary">
             <ul class="sidebar-nav">
                 <li><a href="/admin/panel" class="{{if eq .CurrentPath "/admin/panel"}}active{{end}}"{{if eq .CurrentPath "/admin/panel"}} aria-current="page"{{end}}>
@@ -71,5 +84,6 @@
     </main>
     </div>
     {{block "scripts" .}}{{end}}
+    <script src="/static/js/theme.js" defer></script>
 </body>
 </html>{{end}}
