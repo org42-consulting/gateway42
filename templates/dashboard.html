@@ -6,6 +6,10 @@
 
 <!-- Header: headline, lede and key figures (see buildDashboardSummary) -->
 <section class="dash-head">
+    <!-- The login page's org42.net network animation (static/js/hero-net.js),
+         behind the header band. The script sizes the canvas to its parent, so
+         it stays a direct child of this section. -->
+    <canvas class="hero-net" id="heroNet" aria-hidden="true"></canvas>
     <div class="dash-head-text">
         <p class="eyebrow dash-eyebrow">Admin · dashboard</p>
         <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
@@ -270,14 +274,7 @@
                     <div class="flex-row row-actions">
                         <form action="/admin/reset/{{.ID}}" method="post" class="form-inline">
                             <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                            <!-- How long the old key stays valid after the rotation. 0 (the
-                                 default) revokes it immediately — the pre-grace behavior. -->
-                            <select name="grace_hours" class="select-sm" title="Keep the old key valid for">
-                                <option value="0" selected>immediate</option>
-                                <option value="1">1 hour</option>
-                                <option value="6">6 hours</option>
-                                <option value="24">24 hours</option>
-                            </select>
+                            <!-- The new key takes effect at once; the old key stops working. -->
                             <button type="submit" class="btn btn-small btn-warning">New API Key</button>
                         </form>
                         <a href="/export/{{.ID}}" class="btn btn-small btn-accent">Export CSV</a>
@@ -322,6 +319,7 @@
 {{end}}
 
 {{define "scripts"}}
+<script src="/static/js/hero-net.js" defer></script>
 <script>
 // ── Engine status auto-refresh ─────────────────────────────────────────────
 // Polls /admin/panel/engines and rebuilds the status table in place, so a

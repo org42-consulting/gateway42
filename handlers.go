@@ -718,8 +718,8 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 // — encrypted, but still a copy stored outside this response; the database
 // only ever holds its hash. No
 // caching, for the same reason: this page is the key's only plaintext copy.
-// It renders in the shared layout, so flashes queued before the call (the
-// rotation grace-period note) show on this page.
+// It renders in the shared layout, so flashes queued before the call show on
+// this page.
 func writeAPIKeyPage(w http.ResponseWriter, r *http.Request, heading, name, apiKey string) {
 	w.Header().Set("Cache-Control", "no-store")
 	renderPage(w, "api_key", APIKeyData{
@@ -754,12 +754,8 @@ func handleToggle(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/panel", http.StatusFound)
 }
 
-// handleAdminResetKey rotates a user's API key. The form's grace_hours field
-// chooses how long the old key stays valid: 0 (the default) revokes it at
-// once — exactly the pre-grace behavior — while 1, 6, or 24 gives a client
-// mid-deployment time to pick up the new key. RotateAPIKey handles the grace
-// window internally (the old hash lands in api_key_rotations with an expiry);
-// this handler only picks the window and tells the admin about it.
+// handleAdminResetKey issues a user a new API key. It takes effect at once:
+// the old key stops working the moment RotateAPIKey returns.
 func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -774,56 +770,14 @@ func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 	if !parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	// Blank means "not sent" (an old tab, or the field stripped), and is
-	// treated as 0 rather than an error: immediate revocation is the legacy
-	// behavior, so a request that predates the selector keeps doing it.
-	// Values off the form's list are rejected, not clamped — silently
-	// shrinking a 48h request to 24h would leave the admin believing a
-	// retired key lives longer than it does, and rounding a negative up to
-	// 0 would turn a typo into an immediate revocation.
-	graceHours, ok := parseGraceHours(r.FormValue("grace_hours"))
-	if !ok {
-		addFlash(w, r, "error", "Grace period must be 0 (immediate), 1, 6, or 24 hours")
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
-		return
-	}
-	newKey, err := RotateAPIKey(uid, graceHours)
+	newKey, err := RotateAPIKey(uid)
 	if err != nil {
-		slog.Error("rotate api key", "uid", uid, "grace_hours", graceHours, "err", err)
+		slog.Error("rotate api key", "uid", uid, "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
-	slog.Info("API key rotated", "uid", uid, "grace_hours", graceHours)
-	if graceHours > 0 {
-		// The note goes through the flash queue, which the key page renders.
-		// The key itself never does — a flash rides the session cookie until
-		// rendered, and the database holds only hashes.
-		expiresAt := time.Now().UTC().Add(time.Duration(graceHours) * time.Hour)
-		addFlash(w, r, "success", fmt.Sprintf(
-			"Key rotated for %s. The old key stays valid until %s UTC and can be revoked early.",
-			user.Name, expiresAt.Format("2006-01-02 15:04")))
-	}
+	slog.Info("API key rotated", "uid", uid)
 	writeAPIKeyPage(w, r, "API Key Reset", user.Name, newKey)
-}
-
-// parseGraceHours validates the rotation form's grace_hours field against the
-// fixed set the selector offers. 0 is a first-class value (immediate
-// revocation), not just the empty-field default: either way it means the old
-// key is dead the moment this handler returns.
-func parseGraceHours(raw string) (graceHours int, ok bool) {
-	if raw == "" {
-		return 0, true
-	}
-	graceHours, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, false
-	}
-	switch graceHours {
-	case 0, 1, 6, 24:
-		return graceHours, true
-	default:
-		return 0, false
-	}
 }
 
 func handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {

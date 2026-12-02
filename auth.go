@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -57,8 +58,7 @@ func generateAPIKey() string {
 
 // ── API key rotation ──────────────────────────────────────────────────────────
 
-// keyIsExpired checks whether a user's API key is past its grace-period
-// expiry. An empty key_expires_at means the key has no expiry (normal case).
+// keyIsExpired checks whether a user's API key is past its expiry. An empty key_expires_at means the key has no expiry (normal case).
 // A non-empty value is an RFC 3339 timestamp; if now is past it, the key
 // is dead even if the row still exists.
 func keyIsExpired(expiresAt string) bool {
@@ -73,92 +73,30 @@ func keyIsExpired(expiresAt string) bool {
 	return time.Now().After(t)
 }
 
-// RotateAPIKey generates a new key for the user and keeps the old one alive
-// for a grace period, so a client mid-deployment has time to pick up the new
-// key. The old key's hash is stored in api_key_rotations (db.go) with an
-// expiry; getUserByAPIKey falls back to that table on a current-key miss,
-// which is what makes the old key work during the window.
-//
-// With graceHours == 0 the old key is revoked immediately: the rotation row
-// is written already expired, so it never matches.
+// RotateAPIKey replaces the user's API key with a new one, effective at once:
+// users.api_key holds a single hash, so the old key stops resolving the
+// moment the update commits. key_expires_at is cleared so the fresh key
+// cannot inherit a stale expiry and be rejected on first use.
 //
 // The returned key is the new plaintext key — shown to the admin once and
 // never stored (only its SHA-256 hash is, via sha256Hex, the same hashing
 // used when keys are first created).
-func RotateAPIKey(userID int, graceHours int) (newKey string, err error) {
-	// Get the current key hash to store in the rotations table.
-	var oldHash string
-	if err = dbRead.QueryRow("SELECT api_key FROM users WHERE id = ?", userID).Scan(&oldHash); err != nil {
-		return "", err
-	}
-
+func RotateAPIKey(userID int) (newKey string, err error) {
 	newPlain := generateAPIKey()
-	newHash := sha256Hex(newPlain)
-	now := time.Now().UTC()
-
-	// Atomic: the rotation row and the key swap must stand or fall together.
-	// A crash between the two would leave either the old key valid with no
-	// grace record (harmless) or the new key live while the old hash had no
-	// row to explain it (also harmless, but messier to reason about).
-	tx, err := db.Begin()
+	res, err := db.Exec(
+		"UPDATE users SET api_key = ?, key_expires_at = '' WHERE id = ?",
+		sha256Hex(newPlain), userID,
+	)
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
-
-	// Store the old key with its expiry. An already-past timestamp means
-	// "no grace": the row is inert from the moment it is written.
-	var expiresAt string
-	if graceHours > 0 {
-		expiresAt = now.Add(time.Duration(graceHours) * time.Hour).Format(time.RFC3339)
-	} else {
-		expiresAt = now.Format(time.RFC3339)
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return "", sql.ErrNoRows
 	}
-	if _, err = tx.Exec(
-		"INSERT INTO api_key_rotations (user_id, key_hash, expires_at, created_at) VALUES (?, ?, ?, ?)",
-		userID, oldHash, expiresAt, now.Format(time.RFC3339),
-	); err != nil {
-		return "", err
-	}
-
-	// Update the user's current key. key_expires_at is reset to '' as well:
-	// a fresh key must not inherit a stale expiry (e.g. one left behind by
-	// RevokeOldKey), which would reject the brand-new key on first use.
-	if _, err = tx.Exec(
-		"UPDATE users SET api_key = ?, key_expires_at = '' WHERE id = ?",
-		newHash, userID,
-	); err != nil {
-		return "", err
-	}
-
-	// Clean up expired rotations (housekeeping).
-	_, _ = tx.Exec("DELETE FROM api_key_rotations WHERE expires_at < ?", now.Format(time.RFC3339))
-
-	if err = tx.Commit(); err != nil {
-		return "", err
-	}
-
 	// Drop cached lookups for this user: an entry cached under the old hash
-	// would otherwise outlive the grace window and keep a revoked key valid.
+	// would otherwise keep the old key working until the cache TTL.
 	invalidateUserCache(userID)
-
 	return newPlain, nil
-}
-
-// RevokeOldKey immediately expires the user's key (sets key_expires_at to
-// now), cutting short any rotation grace period. Because keyIsExpired is
-// checked on both the current-key path and the rotation path in
-// getUserByAPIKey, this stops old in-grace keys at once; it also rejects the
-// current key until a rotation installs a fresh one (RotateAPIKey resets
-// key_expires_at).
-func RevokeOldKey(userID int) error {
-	now := time.Now().UTC().Format(time.RFC3339)
-	_, err := db.Exec("UPDATE users SET key_expires_at = ? WHERE id = ?", now, userID)
-	if err == nil {
-		// Take effect on the next request, not after the cache TTL.
-		invalidateUserCache(userID)
-	}
-	return err
 }
 
 // ── Admin login throttle ──────────────────────────────────────────────────────

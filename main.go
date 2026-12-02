@@ -183,7 +183,7 @@ type User struct {
 	Status    string
 	RateLimit int
 	CreatedAt string
-	// KeyExpiresAt is the rotation grace-period deadline for the current key
+	// KeyExpiresAt is an optional expiry for the current key
 	// (RFC3339 UTC, "" = no expiry). auth.go/db.go check it on every lookup
 	// via keyIsExpired, so it has to reach the handlers in the struct, not
 	// just be scanned into a throwaway row.
@@ -613,25 +613,43 @@ func engineEndpoint(cfg EngineConfig) string {
 
 // ─────────────────────────────── Templates ────────────────────────────────────
 
+// devDir, when GW42_DEV_DIR names a checkout, makes the console read its
+// templates and static files from that directory instead of the binary, and
+// re-parse a page's templates on every request: an edit shows on the next
+// browser reload, with no rebuild. Development only; production leaves it unset.
+var devDir = os.Getenv("GW42_DEV_DIR")
+
+var templateFuncs = template.FuncMap{
+	"hasPrefix": strings.HasPrefix,
+	"humanNum":  humanNum,
+}
+
+// pageTemplates is every page rendered inside base.html; login is standalone.
+var pageTemplates = []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key"}
+
+// assetFS returns the tree holding templates/ and static/: the checkout on
+// disk in dev mode, else the copy embedded in the binary.
+func assetFS(embedded fs.FS) fs.FS {
+	if devDir != "" {
+		return os.DirFS(devDir)
+	}
+	return embedded
+}
+
+// parsePage parses one page's templates from fsys.
+func parsePage(fsys fs.FS, page string) (*template.Template, error) {
+	files := []string{"templates/base.html", "templates/" + page + ".html"}
+	if page == "login" {
+		files = files[1:]
+	}
+	return template.New("").Funcs(templateFuncs).ParseFS(fsys, files...)
+}
+
 func initTemplates() {
-	funcMap := template.FuncMap{
-		"hasPrefix": strings.HasPrefix,
-		"humanNum":  humanNum,
-	}
-
 	tmpls = make(map[string]*template.Template)
-	base := "templates/base.html"
-
-	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key"} {
-		t := template.Must(
-			template.New("").Funcs(funcMap).ParseFS(templateFS, base, "templates/"+page+".html"),
-		)
-		tmpls[page] = t
+	for _, page := range append([]string{"login"}, pageTemplates...) {
+		tmpls[page] = template.Must(parsePage(assetFS(templateFS), page))
 	}
-	// login is standalone
-	tmpls["login"] = template.Must(
-		template.New("").Funcs(funcMap).ParseFS(templateFS, "templates/login.html"),
-	)
 }
 
 func renderPage(w http.ResponseWriter, page string, data interface{}) {
@@ -639,6 +657,16 @@ func renderPage(w http.ResponseWriter, page string, data interface{}) {
 	if !ok {
 		http.Error(w, "template not found: "+page, 500)
 		return
+	}
+	if devDir != "" {
+		// Fresh parse into a local, so the shared map is never written
+		// while other requests read it. A syntax error shows in the page.
+		fresh, err := parsePage(assetFS(templateFS), page)
+		if err != nil {
+			http.Error(w, "template parse error: "+err.Error(), 500)
+			return
+		}
+		t = fresh
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	var name string
@@ -1050,10 +1078,17 @@ func setupRouter() *mux.Router {
 
 	// Stylesheet. Public, like the images: the login page needs it before
 	// there is a session.
-	staticSub, _ := fs.Sub(staticFS, "static")
-	r.PathPrefix("/static/").Handler(
-		http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))),
-	)
+	staticSub, _ := fs.Sub(assetFS(staticFS), "static")
+	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
+	if devDir != "" {
+		// Make the browser re-fetch CSS/JS on every reload while editing.
+		inner := staticHandler
+		staticHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			inner.ServeHTTP(w, r)
+		})
+	}
+	r.PathPrefix("/static/").Handler(staticHandler)
 
 	// CORS preflight
 	r.PathPrefix("/v1/").Methods("OPTIONS").HandlerFunc(handleCorsPreflight)

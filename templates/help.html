@@ -79,10 +79,8 @@
                 whatever their rate limit would otherwise allow.
             </td></tr>
             <tr><td>New API Key</td><td>
-                Generates a fresh API key for the user. The grace-period selector next to the button decides
-                what happens to the old one: <em>immediate</em> (the default) invalidates it at once, while
-                1, 6, or 24 hours keeps it valid for that window so clients have time to pick up the new key.
-                The new key is displayed once — copy it before closing the page.
+                Generates a fresh API key for the user. The new key is effective immediately and the old one
+                stops working at once, so update the client's configuration right away. The new key is displayed once — copy it before closing the page.
             </td></tr>
             <tr><td>Export CSV</td><td>
                 Downloads all AI interaction log entries for this user as a CSV file. This export is also
