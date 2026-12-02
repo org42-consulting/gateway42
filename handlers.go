@@ -12,7 +12,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"html"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -661,7 +660,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("User registered", "name", name)
-	writeAPIKeyPage(w, "Registration Successful", name, apiKey)
+	writeAPIKeyPage(w, r, "Registration Successful", name, apiKey)
 }
 
 // writeAPIKeyPage shows a freshly issued API key, once, in the body of the
@@ -672,17 +671,16 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 // — encrypted, but still a copy stored outside this response; the database
 // only ever holds its hash. No
 // caching, for the same reason: this page is the key's only plaintext copy.
-func writeAPIKeyPage(w http.ResponseWriter, heading, name, apiKey string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+// It renders in the shared layout, so flashes queued before the call (the
+// rotation grace-period note) show on this page.
+func writeAPIKeyPage(w http.ResponseWriter, r *http.Request, heading, name, apiKey string) {
 	w.Header().Set("Cache-Control", "no-store")
-	fmt.Fprintf(w,
-		`<h2 style='font-family:sans-serif'>%s</h2>`+
-			`<p>API key for <strong>%s</strong>:</p>`+
-			`<pre style='background:#111;color:#0f0;padding:12px'>%s</pre>`+
-			`<p>Save this key — it will not be shown again.</p>`+
-			`<p><a href='/admin/panel'>Back to admin panel</a></p>`,
-		html.EscapeString(heading), html.EscapeString(name), html.EscapeString(apiKey),
-	)
+	renderPage(w, "api_key", APIKeyData{
+		BaseData: newBaseData(w, r),
+		Heading:  heading,
+		Name:     name,
+		APIKey:   apiKey,
+	})
 }
 
 func handleToggle(w http.ResponseWriter, r *http.Request) {
@@ -750,17 +748,15 @@ func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("API key rotated", "uid", uid, "grace_hours", graceHours)
 	if graceHours > 0 {
-		// The key page itself cannot carry this: it is the key's one-time
-		// plaintext and renders no flashes, so the note goes into the flash
-		// queue instead and surfaces on the panel the admin returns to. The
-		// key never does — a flash rides the session cookie until rendered,
-		// and the database holds only hashes.
+		// The note goes through the flash queue, which the key page renders.
+		// The key itself never does — a flash rides the session cookie until
+		// rendered, and the database holds only hashes.
 		expiresAt := time.Now().UTC().Add(time.Duration(graceHours) * time.Hour)
 		addFlash(w, r, "success", fmt.Sprintf(
 			"Key rotated for %s. The old key stays valid until %s UTC and can be revoked early.",
 			user.Name, expiresAt.Format("2006-01-02 15:04")))
 	}
-	writeAPIKeyPage(w, "API Key Reset", user.Name, newKey)
+	writeAPIKeyPage(w, r, "API Key Reset", user.Name, newKey)
 }
 
 // parseGraceHours validates the rotation form's grace_hours field against the

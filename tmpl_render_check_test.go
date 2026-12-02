@@ -117,7 +117,7 @@ func TestRenderSettingsPage(t *testing.T) {
 // base.html, which this change touched — panics here rather than at startup.
 func TestAllPagesParse(t *testing.T) {
 	initTemplates()
-	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete", "login"} {
+	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key", "login"} {
 		if tmpls[page] == nil {
 			t.Errorf("%s: template not registered", page)
 		}

@@ -1003,3 +1003,9 @@ label.search-label     { margin-top: 16px; }
 }
 .confirm-text        { font-size: .9375rem; color: var(--md-on-surface-variant); margin-bottom: 20px; }
 .confirm-text strong { color: var(--md-on-surface); font-weight: 500; }
+.api-key-value {
+    font-family: var(--font-mono); font-size: .875rem; color: var(--md-primary);
+    background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant);
+    border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;
+    overflow-x: auto; user-select: all;
+}
