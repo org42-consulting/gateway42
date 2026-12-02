@@ -10,11 +10,11 @@
     <form method="get" action="/admin/logs" class="logs-search">
         <div class="toolbar-row">
             <input type="text" name="q" id="search-input" value="{{.Search}}" placeholder="Search client, path, IP, model or engine…" class="search-input">
-            <button class="btn btn-primary" type="submit">Search</button>
+            <button class="btn btn-accent" type="submit">Search</button>
             {{if .Search}}
-                <a href="/admin/logs" class="btn btn-ghost">Clear</a>
+                <a href="/admin/logs" class="btn btn-outline">Clear</a>
             {{end}}
-            <a href="/admin/export-logs" class="btn btn-primary">Export CSV</a>
+            <a href="/admin/export-logs" class="btn btn-accent">Export CSV</a>
             <button type="submit" form="reset-system-form" class="btn btn-danger"
                     onclick="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?')">Reset System</button>
             <div class="toolbar-right">
@@ -47,9 +47,9 @@
     <h2>System Logs</h2>
     <div class="toolbar">
         <input type="text" id="syslog-search" placeholder="Search message…" class="search-input">
-        <button class="btn btn-primary" id="syslog-search-btn">Search</button>
-        <button class="btn btn-ghost is-hidden" id="syslog-clear-btn">Clear</button>
-        <a href="/admin/logs/system/export" id="syslog-export-btn" class="btn btn-primary">Export CSV</a>
+        <button class="btn btn-accent" id="syslog-search-btn">Search</button>
+        <button class="btn btn-outline is-hidden" id="syslog-clear-btn">Clear</button>
+        <a href="/admin/logs/system/export" id="syslog-export-btn" class="btn btn-accent">Export CSV</a>
         <button class="btn btn-danger" id="syslog-reset-btn">Reset Logs</button>
         <div class="toolbar-right">
             <label class="inline">Auto-refresh:</label>

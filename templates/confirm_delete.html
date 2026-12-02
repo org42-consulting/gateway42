@@ -9,9 +9,9 @@
         <form action="/delete/{{.UID}}" method="post">
             <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
             <div class="flex-row">
-                <a href="/export/{{.UID}}" class="btn btn-primary">Download CSV</a>
+                <a href="/export/{{.UID}}" class="btn btn-accent">Download CSV</a>
                 <button type="submit" class="btn btn-danger">Delete Permanently</button>
-                <a href="/admin/panel" class="btn btn-ghost">Cancel</a>
+                <a href="/admin/panel" class="btn btn-outline">Cancel</a>
             </div>
         </form>
     </div>

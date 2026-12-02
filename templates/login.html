@@ -2,10 +2,17 @@
 <html data-theme="dark">
 <head>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Theme before first paint (org42.net's head script): saved choice, else the
+         system setting. hero-net.js reads the same data-theme for its synapse colour. -->
+    <script>
+    (function(){var t=localStorage.getItem('theme');var d=t==='dark'||(t===null&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');})();
+    </script>
+    <meta name="theme-color" content="#0F2A3F">
     <title>Gateway42 — Login</title>
-    <link rel="icon" type="image/png" href="/images/gw42.png">
+    <link rel="icon" type="image/png" href="/images/gw42-color.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
+    <link rel="stylesheet" href="/static/org42.css">
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 <body class="login-page">
@@ -13,13 +20,17 @@
          whole page. The script sizes it to its parent, so it stays a child of body. -->
     <canvas class="hero-net" id="heroNet" aria-hidden="true"></canvas>
     <header class="login-bar">
-        <img src="/images/gw42.png" alt="Gateway42." class="brand-logo">
+        <img src="/images/gw42-color.png" alt="Gateway42." class="brand-logo">
         <span class="login-wordmark">Local LLM gateway</span>
+        <button class="dark-mode-toggle" id="darkModeToggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
     </header>
     <main class="login-stack">
         <!-- The org42.net hero: light display type, one emphasised word in the accent. -->
         <div>
-            <p class="login-eyebrow">Admin console</p>
+            <p class="eyebrow login-eyebrow">Admin console</p>
             <h1 class="login-hero">An opinionated gateway for <em>any LLM.</em></h1>
             <p class="login-lede">One OpenAI and Anthropic compatible endpoint in front of your inference engines, with keys, quotas and logs for every client.</p>
         </div>
@@ -37,10 +48,11 @@
                     <label for="password">Password</label>
                     <input type="password" id="password" name="password" placeholder="Enter password" autofocus>
                 </div>
-                <button class="btn" type="submit">Login</button>
+                <button class="btn btn-accent" type="submit">Login</button>
             </form>
         </div>
     </main>
+    <script src="/static/js/theme.js" defer></script>
     <script src="/static/js/hero-net.js" defer></script>
 </body>
 </html>{{end}}
