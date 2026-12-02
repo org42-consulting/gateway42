@@ -6,41 +6,21 @@
     <!-- Read by fetch() callers that POST without a form to build. -->
     <meta name="csrf-token" content="{{$.CSRFToken}}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
     <!-- Keep this link above the point where Tailwind's Play CDN appends its own
          stylesheet (the end of head): the cascade depends on that order. -->
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 
 <body>
-    <!-- #logo-lift: lifts the logo's #990000 red, too dark on the blue background, to #F87171 (the
-         UI's light red). The green channel tells the two colors apart (white G=1, red G=0), so each
-         output channel is white_target*G + red_target*(1-G); white stays white. -->
-    <svg class="svg-defs" aria-hidden="true" focusable="false">
-        <filter id="logo-lift" color-interpolation-filters="sRGB">
-            <feColorMatrix type="matrix" values="0 0.0275 0 0 0.9725  0 0.5569 0 0 0.4431  0 0.5569 0 0 0.4431  0 0 0 1 0"/>
-        </filter>
-    </svg>
-    <!-- Header bar, restored from v2.1: brand left, logout right. The logo keeps #logo-lift
-         because the mark's #990000 red reads as near-black on this dark bar. -->
-    <header class="site-header">
-        <div class="header-inner">
-            <img src="/images/gw42.png" alt="Gateway42." class="header-logo">
-            <div class="header-wordmark">
-                <span class="brand">Gateway42.</span>
-                <span class="tagline">An opinionated gateway to local LLMs.</span>
-            </div>
-            <!-- POST, not a link: logout changes session state, so it goes through the CSRF
-                 check like every other admin action. v2.1 used GET; that was fixed after it. -->
-            <form class="header-actions" action="/logout" method="post">
-                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                <button class="btn btn-danger">Logout</button>
-            </form>
-        </div>
-    </header>
     <div class="app-shell">
-    <!-- Sidebar: navigation, engine status -->
+    <!-- Sidebar: brand, navigation, engine status, logout -->
     <aside class="sidebar">
+        <!-- Brand: the mark goes solid white, as the org42.net logo does in dark mode. -->
+        <a href="/admin/panel" class="brand-block" aria-label="Gateway42. dashboard">
+            <img src="/images/gw42.png" alt="Gateway42." class="brand-logo">
+            <span class="brand-tagline">An opinionated gateway to local LLMs.</span>
+        </a>
         <nav aria-label="Primary">
             <ul class="sidebar-nav">
                 <li><a href="/admin/panel" class="{{if eq .CurrentPath "/admin/panel"}}active{{end}}"{{if eq .CurrentPath "/admin/panel"}} aria-current="page"{{end}}>
@@ -62,6 +42,16 @@
             <a href="/admin/settings-page" class="engine-none">No engines configured</a>
             {{end}}
         </section>
+        <!-- POST, not a link: logout changes session state, so it goes through the CSRF
+             check like every other admin action. v2.1 used GET; that was fixed after it. -->
+        <div class="sidebar-account">
+            <span class="account-avatar" aria-hidden="true">A</span>
+            <span class="account-name">Admin</span>
+            <form class="logout-form" action="/logout" method="post">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <button class="btn btn-text">Log out</button>
+            </form>
+        </div>
     </aside>
 
     <!-- Main content -->
@@ -69,6 +59,12 @@
         <div class="content-wrap">
             {{block "content" .}}{{end}}
         </div>
+        <footer class="site-footer">
+            <div class="site-footer-inner">
+                <span><strong>Gateway42.</strong></span>
+                <span class="muted">Built by Org42. Consulting &amp; Advisory</span>
+            </div>
+        </footer>
     </main>
     </div>
     {{block "scripts" .}}{{end}}

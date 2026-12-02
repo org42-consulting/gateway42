@@ -188,6 +188,7 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		EngineStatus: enginesStatus,
 		EngineModels: enginesModels,
 		Usage:        panel,
+		Summary:      buildDashboardSummary(engines, enginesStatus, users, panel),
 		// Nil — not an empty slice — when no user has a budget: the template
 		// tests {{if .QuotaRows}}, and a fully unlimited fleet renders no
 		// panel at all. buildQuotaRows also returns nil on a pre-migration

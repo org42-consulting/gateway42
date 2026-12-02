@@ -124,11 +124,11 @@ func TestAllPagesParse(t *testing.T) {
 	}
 }
 
-// The header bar carries the brand and the logout; the sidebar carries the
-// navigation and engine status. v2.2 deleted the bar and moved the brand into
-// the sidebar, so nothing renders it now except this: restoring the bar without
-// removing that copy would show the brand twice on every admin page.
-func TestHeaderBarCarriesBrandAndLogout(t *testing.T) {
+// The sidebar carries everything around the page: brand, navigation, engine
+// status and logout (the Org42. dark redesign, docs/design/org42-dark.md). The
+// top header bar is gone; bringing it back without removing the sidebar's copy
+// would show the brand and the logout twice on every admin page.
+func TestSidebarCarriesBrandNavAndLogout(t *testing.T) {
 	initTemplates()
 	tmpl := tmpls["dashboard"]
 	if tmpl == nil {
@@ -146,52 +146,50 @@ func TestHeaderBarCarriesBrandAndLogout(t *testing.T) {
 	}
 	out := sb.String()
 
-	// Everything left of the shell is the bar.
-	header, _, _ := strings.Cut(out, `class="app-shell"`)
+	// Everything up to the end of the sidebar is the sidebar.
+	sidebar, _, ok := strings.Cut(out, "</aside>")
+	if !ok || !strings.Contains(sidebar, `<aside class="sidebar">`) {
+		t.Fatal("no sidebar in the rendered page")
+	}
 	for _, want := range []string{
-		`<header class="site-header">`,
-		`class="header-logo"`,
-		`<span class="brand">Gateway42.</span>`,
+		`class="brand-block"`,
+		`class="brand-logo"`,
 		`An opinionated gateway to local LLMs.`,
+		`aria-current="page"`,
+		`class="engine-row engine-online"`,
+		"oMLX",
 	} {
-		if !strings.Contains(header, want) {
-			t.Errorf("header bar missing %q", want)
+		if !strings.Contains(sidebar, want) {
+			t.Errorf("sidebar missing %q", want)
 		}
 	}
 
-	// Logout belongs to the bar now, and must stay a CSRF-carrying POST —
-	// v2.1 submitted it with GET, which is what logout_test.go exists to stop.
-	if !strings.Contains(header, `<form class="header-actions" action="/logout" method="post">`) {
-		t.Error("logout is not a CSRF-carrying POST inside the header bar")
+	// Logout must stay a CSRF-carrying POST: v2.1 submitted it with GET, which
+	// is what logout_test.go exists to stop.
+	if !strings.Contains(sidebar, `<form class="logout-form" action="/logout" method="post">`) {
+		t.Error("logout is not a CSRF-carrying POST inside the sidebar")
 	}
-	if !strings.Contains(header, `name="_csrf" value="tok"`) {
+	if !strings.Contains(sidebar, `name="_csrf" value="tok"`) {
 		t.Error("logout form lost its CSRF token")
 	}
 	if got := strings.Count(out, `action="/logout"`); got != 1 {
 		t.Errorf("got %d logout forms, want exactly 1", got)
 	}
 
-	// The brand renders once, not once per region it now appears in.
+	// The brand renders once, and the old header bar is gone.
 	if got := strings.Count(out, "An opinionated gateway"); got != 1 {
 		t.Errorf("got %d taglines, want exactly 1", got)
 	}
-	for _, gone := range []string{"sidebar-brand", "sidebar-logo", "sidebar-actions"} {
+	for _, gone := range []string{"site-header", "header-logo", "header-actions", "logo-lift"} {
 		if strings.Contains(out, gone) {
-			t.Errorf("%s is still in the markup — its content did not move to the bar", gone)
-		}
-	}
-
-	// What v2.2 added stays: active-link marking and live engine state.
-	for _, want := range []string{`aria-current="page"`, `class="engine-row engine-online"`, "oMLX"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("sidebar lost %q", want)
+			t.Errorf("%s is still in the markup: the header bar did not fully move to the sidebar", gone)
 		}
 	}
 }
 
 // The stylesheet is not compiled against the templates, so a class the markup
 // uses and the CSS stopped defining is invisible to every other check here.
-func TestStylesheetDefinesTheHeaderBar(t *testing.T) {
+func TestStylesheetDefinesTheLayoutClasses(t *testing.T) {
 	b, err := os.ReadFile("static/gateway42.css")
 	if err != nil {
 		t.Fatalf("read stylesheet: %v", err)
@@ -199,22 +197,15 @@ func TestStylesheetDefinesTheHeaderBar(t *testing.T) {
 	css := string(b)
 
 	for _, want := range []string{
-		".site-header", ".header-inner", ".header-logo", ".header-wordmark", ".header-actions",
+		".app-shell", ".sidebar", ".brand-block", ".brand-logo", ".brand-tagline",
+		".sidebar-nav", ".engine-box", ".sidebar-account", ".logout-form",
+		".main-content", ".content-wrap", ".site-footer",
 	} {
 		if !strings.Contains(css, want+" ") && !strings.Contains(css, want+" {") {
 			t.Errorf("stylesheet does not define %s, which base.html uses", want)
 		}
 	}
-	// One source for the bar's height. v2.1 expressed the same relationship as a
-	// `top: 48px` on the sidebar and a `padding-top: 74px` on the content, a
-	// hand-kept pair; both offsets are computed from the token now.
-	if !strings.Contains(css, "--header-h:") {
-		t.Error("stylesheet lost the --header-h token the bar offsets derive from")
-	}
-	if got := strings.Count(css, "var(--header-h)"); got < 2 {
-		t.Errorf("only %d rules offset from --header-h, want the shell and the sidebar", got)
-	}
-	for _, gone := range []string{".sidebar-brand", ".sidebar-logo", ".sidebar-actions"} {
+	for _, gone := range []string{".site-header", ".header-inner", ".header-logo", ".header-wordmark", ".header-actions"} {
 		if strings.Contains(css, gone) {
 			t.Errorf("stylesheet still styles %s for markup that no longer exists", gone)
 		}
