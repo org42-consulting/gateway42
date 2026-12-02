@@ -4,23 +4,23 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <title>Gateway42 — Login</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mulish:wght@400;600;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
 <body class="login-page">
-    <!-- #logo-lift: lifts the logo's #990000 red, too dark on the blue background, to #F87171 (the
-         UI's light red). The green channel tells the two colors apart (white G=1, red G=0), so each
-         output channel is white_target*G + red_target*(1-G); white stays white. -->
-    <svg class="svg-defs" aria-hidden="true" focusable="false">
-        <filter id="logo-lift" color-interpolation-filters="sRGB">
-            <feColorMatrix type="matrix" values="0 0.0275 0 0 0.9725  0 0.5569 0 0 0.4431  0 0.5569 0 0 0.4431  0 0 0 1 0"/>
-        </filter>
-    </svg>
-    <div class="login-stack">
-        <img src="/images/gw42.png" alt="Gateway42" class="login-logo">
-        <label class="login-tagline">An opinionated gateway for any LLM.</label>
+    <header class="login-bar">
+        <img src="/images/gw42.png" alt="Gateway42." class="brand-logo">
+        <span class="login-wordmark">Local LLM gateway</span>
+    </header>
+    <main class="login-stack">
+        <!-- The org42.net hero: light display type, one emphasised word in the accent. -->
+        <div>
+            <p class="login-eyebrow">Admin console</p>
+            <h1 class="login-hero">An opinionated gateway for <em>any LLM.</em></h1>
+            <p class="login-lede">One OpenAI and Anthropic compatible endpoint in front of your inference engines, with keys, quotas and logs for every client.</p>
+        </div>
         <div class="card">
-            <h1 class="login-title">Admin Login</h1>
+            <h2 class="login-title">Admin Login</h2>
             <p class="login-warning">Warning: Admin access only.</p>
 
             {{range .Flashes}}
@@ -30,12 +30,12 @@
             <form action="/admin" method="post" class="space-y-4">
                 <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                 <div>
-                    <label>Password</label>
-                    <input type="password" name="password" placeholder="Enter password" autofocus>
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" placeholder="Enter password" autofocus>
                 </div>
                 <button class="btn" type="submit">Login</button>
             </form>
         </div>
-    </div>
+    </main>
 </body>
 </html>{{end}}
