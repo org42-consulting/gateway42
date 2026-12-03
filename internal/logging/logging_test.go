@@ -1,4 +1,4 @@
-package main
+package logging
 
 import (
 	"log/slog"
@@ -23,9 +23,9 @@ func TestParseLogLevel(t *testing.T) {
 		{" error ", slog.LevelError, true},
 		{"VERBOSE", slog.LevelInfo, false},
 	} {
-		got, ok := parseLogLevel(tc.in)
+		got, ok := ParseLevel(tc.in)
 		if got != tc.want || ok != tc.ok {
-			t.Errorf("parseLogLevel(%q) = (%v, %v), want (%v, %v)", tc.in, got, ok, tc.want, tc.ok)
+			t.Errorf("ParseLevel(%q) = (%v, %v), want (%v, %v)", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
 }
@@ -33,9 +33,9 @@ func TestParseLogLevel(t *testing.T) {
 func TestOpenLogOutputCreatesFileAndDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "gateway.log")
 
-	out, closeFn, err := openLogOutput(path)
+	out, closeFn, err := OpenOutput(path)
 	if err != nil {
-		t.Fatalf("openLogOutput: %v", err)
+		t.Fatalf("OpenOutput: %v", err)
 	}
 	defer closeFn()
 
@@ -55,10 +55,10 @@ func TestOpenLogOutputCreatesFileAndDirectory(t *testing.T) {
 }
 
 func TestOpenLogOutputEmptyPathIsStderr(t *testing.T) {
-	out, closeFn, err := openLogOutput("")
+	out, closeFn, err := OpenOutput("")
 	defer closeFn()
 	if err != nil || out != os.Stderr {
-		t.Errorf("openLogOutput(\"\") = (%v, %v), want (stderr, nil)", out, err)
+		t.Errorf("OpenOutput(\"\") = (%v, %v), want (stderr, nil)", out, err)
 	}
 }
 
@@ -76,9 +76,9 @@ func TestOpenLogOutputSkipsFileThatIsStderr(t *testing.T) {
 	os.Stderr = f
 	t.Cleanup(func() { os.Stderr = saved })
 
-	out, closeFn, err := openLogOutput(path)
+	out, closeFn, err := OpenOutput(path)
 	if err != nil {
-		t.Fatalf("openLogOutput: %v", err)
+		t.Fatalf("OpenOutput: %v", err)
 	}
 	defer closeFn()
 	if out != os.Stderr {

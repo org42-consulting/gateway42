@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/auth"
+	"gateway42/internal/logging"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -945,7 +946,7 @@ func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
 		entries[i], entries[j] = entries[j], entries[i]
 	}
 	if q != "" {
-		var filtered []SysLogEntry
+		var filtered []logging.Entry
 		for _, e := range entries {
 			if strings.Contains(strings.ToLower(e.Msg), q) {
 				filtered = append(filtered, e)
@@ -959,7 +960,7 @@ func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
 	page = minInt(page, pages)
 	start := (page - 1) * 10
 	end := minInt(start+10, total)
-	var slice []SysLogEntry
+	var slice []logging.Entry
 	if start < total {
 		slice = entries[start:end]
 	}
@@ -986,7 +987,7 @@ func handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
 		entries[i], entries[j] = entries[j], entries[i]
 	}
 	if q != "" {
-		var filtered []SysLogEntry
+		var filtered []logging.Entry
 		for _, e := range entries {
 			if strings.Contains(strings.ToLower(e.Msg), q) {
 				filtered = append(filtered, e)

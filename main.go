@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/config"
+	"gateway42/internal/logging"
 	"html/template"
 	"io"
 	"io/fs"
@@ -19,10 +20,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -105,14 +104,6 @@ type ModelDetail struct {
 type FlashMsg struct {
 	Category string `json:"c"`
 	Message  string `json:"m"`
-}
-
-// SysLogEntry represents an entry in the system log
-type SysLogEntry struct {
-	TS    string `json:"ts"`
-	Level string `json:"level"`
-	Name  string `json:"name"`
-	Msg   string `json:"msg"`
 }
 
 // RequestLogRow represents a row in the HTTP request log
@@ -230,175 +221,11 @@ var (
 	db           *sql.DB
 	dbRead       *sql.DB
 	sessionStore *sessions.CookieStore
-	syslogBuf    *SyslogBuffer
+	syslogBuf    *logging.Buffer
 	tmpls        map[string]*template.Template
 )
 
 // ─────────────────────────────── Syslog buffer ────────────────────────────────
-
-const maxSyslogEntries = 500
-
-type SyslogBuffer struct {
-	mu  sync.RWMutex
-	buf []SysLogEntry
-}
-
-func newSyslogBuffer() *SyslogBuffer {
-	return &SyslogBuffer{buf: make([]SysLogEntry, 0, maxSyslogEntries)}
-}
-
-func (s *SyslogBuffer) Add(e SysLogEntry) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.buf) >= maxSyslogEntries {
-		s.buf = s.buf[1:]
-	}
-	s.buf = append(s.buf, e)
-}
-
-func (s *SyslogBuffer) Entries() []SysLogEntry {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	cp := make([]SysLogEntry, len(s.buf))
-	copy(cp, s.buf)
-	return cp
-}
-
-func (s *SyslogBuffer) Clear() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.buf = s.buf[:0]
-}
-
-// bufSlogHandler is a slog.Handler that feeds records into SyslogBuffer.
-type bufSlogHandler struct {
-	buf   *SyslogBuffer
-	level slog.Level
-}
-
-func (h *bufSlogHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= h.level
-}
-
-func (h *bufSlogHandler) Handle(_ context.Context, r slog.Record) error {
-	h.buf.Add(SysLogEntry{
-		TS:    r.Time.UTC().Format("2006-01-02T15:04:05"),
-		Level: r.Level.String(),
-		Name:  "gateway42",
-		Msg:   r.Message,
-	})
-	return nil
-}
-
-func (h *bufSlogHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
-func (h *bufSlogHandler) WithGroup(_ string) slog.Handler      { return h }
-
-// multiSlogHandler fans out to two slog.Handlers.
-type multiSlogHandler struct{ a, b slog.Handler }
-
-func (m *multiSlogHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return m.a.Enabled(ctx, level) || m.b.Enabled(ctx, level)
-}
-func (m *multiSlogHandler) Handle(ctx context.Context, r slog.Record) error {
-	if m.a.Enabled(ctx, r.Level) {
-		_ = m.a.Handle(ctx, r)
-	}
-	if m.b.Enabled(ctx, r.Level) {
-		_ = m.b.Handle(ctx, r)
-	}
-	return nil
-}
-func (m *multiSlogHandler) WithAttrs(a []slog.Attr) slog.Handler {
-	return &multiSlogHandler{m.a.WithAttrs(a), m.b.WithAttrs(a)}
-}
-func (m *multiSlogHandler) WithGroup(name string) slog.Handler {
-	return &multiSlogHandler{m.a.WithGroup(name), m.b.WithGroup(name)}
-}
-
-// slogRequestIDKey is the context key requestLoggingMiddleware stores the
-// request id under, so every log line emitted with that context — engine
-// calls, stream failures, quota warnings — carries the same id the client
-// sees in X-Request-ID and the request_logs row stores.
-type slogRequestIDKey struct{}
-
-// requestIDHandler appends request_id to every record whose context carries
-// one, then delegates to the wrapped handler.
-//
-// A context-driven wrapper rather than threading the id into each slog call:
-// the log sites in the request path are open (any handler or helper can log
-// mid-request), so naming them one by one would miss the next one added,
-// while the handler sees the context either way. The record is only touched
-// when the context actually carries an id, so log lines outside the request
-// path — startup, background tasks — are byte-identical to before.
-type requestIDHandler struct {
-	inner slog.Handler
-}
-
-func (h *requestIDHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.inner.Enabled(ctx, level)
-}
-
-func (h *requestIDHandler) Handle(ctx context.Context, r slog.Record) error {
-	if id, ok := ctx.Value(slogRequestIDKey{}).(string); ok && id != "" {
-		r.AddAttrs(slog.String("request_id", id))
-	}
-	return h.inner.Handle(ctx, r)
-}
-
-func (h *requestIDHandler) WithAttrs(a []slog.Attr) slog.Handler {
-	return &requestIDHandler{inner: h.inner.WithAttrs(a)}
-}
-
-func (h *requestIDHandler) WithGroup(name string) slog.Handler {
-	return &requestIDHandler{inner: h.inner.WithGroup(name)}
-}
-
-// parseLogLevel maps LOG_LEVEL onto a slog level. WARNING is accepted
-// alongside WARN because the documented values follow Python's logging names.
-// ok is false for anything unrecognised, which falls back to INFO.
-func parseLogLevel(s string) (level slog.Level, ok bool) {
-	switch strings.ToUpper(strings.TrimSpace(s)) {
-	case "DEBUG":
-		return slog.LevelDebug, true
-	case "INFO", "":
-		return slog.LevelInfo, true
-	case "WARN", "WARNING":
-		return slog.LevelWarn, true
-	case "ERROR":
-		return slog.LevelError, true
-	}
-	return slog.LevelInfo, false
-}
-
-// openLogOutput returns the writer the text log goes to: stderr, plus the file
-// at path when one is configured.
-//
-// The file is skipped when stderr already *is* that file. install.sh points
-// both launchd's StandardErrorPath and LOG_FILE at the same log, and writing
-// to it twice would double every line. The returned close func is always safe
-// to call. A file that cannot be opened is reported, not fatal: losing the
-// file copy is better than refusing to start.
-func openLogOutput(path string) (out io.Writer, closeFn func(), err error) {
-	noop := func() {}
-	if path == "" {
-		return os.Stderr, noop, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return os.Stderr, noop, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-	if err != nil {
-		return os.Stderr, noop, err
-	}
-	closeFn = func() { _ = f.Close() }
-
-	fileInfo, fErr := f.Stat()
-	errInfo, sErr := os.Stderr.Stat()
-	if fErr == nil && sErr == nil && os.SameFile(fileInfo, errInfo) {
-		return os.Stderr, closeFn, nil
-	}
-	return io.MultiWriter(os.Stderr, f), closeFn, nil
-}
 
 // DB, user/admin queries, rate limiter, and auth helpers live in db.go and auth.go.
 
@@ -851,9 +678,9 @@ func requestLoggingMiddleware(next http.Handler) http.Handler {
 		// displays traces to exactly one row: search the id on the Logs page.
 		w.Header().Set("X-Request-ID", detail.id)
 		// Same id into the log context: app-log lines emitted with this
-		// request's context pick it up via requestIDHandler, so a line and
+		// request's context pick it up via logging.WithRequestID, so a line and
 		// the audit row it belongs to share one join key.
-		r = r.WithContext(context.WithValue(r.Context(), slogRequestIDKey{}, detail.id))
+		r = r.WithContext(logging.WithRequestID(r.Context(), detail.id))
 
 		rec := ensureRecorder(w)
 
@@ -1146,17 +973,13 @@ func main() {
 	cfg = config.Load()
 
 	// Logging
-	syslogBuf = newSyslogBuffer()
-	logLevel, levelOK := parseLogLevel(cfg.LogLevel)
+	syslogBuf = logging.NewBuffer()
+	logLevel, levelOK := logging.ParseLevel(cfg.LogLevel)
 
-	logOut, closeLog, logFileErr := openLogOutput(cfg.LogFile)
+	logOut, closeLog, logFileErr := logging.OpenOutput(cfg.LogFile)
 	defer closeLog()
 
-	textH := slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: logLevel})
-	bufH := &bufSlogHandler{buf: syslogBuf, level: logLevel}
-	// The request-id wrapper is outermost so every log line — text and
-	// buffer alike — joins to its audit row by the same key.
-	slog.SetDefault(slog.New(&requestIDHandler{inner: &multiSlogHandler{a: textH, b: bufH}}))
+	slog.SetDefault(slog.New(logging.NewHandler(logOut, syslogBuf, logLevel)))
 
 	// Reported only now, once there is a logger to report through.
 	if !levelOK {
