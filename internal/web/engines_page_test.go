@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -189,4 +190,35 @@ func between(s, start, end string) string {
 		return s[:j]
 	}
 	return s
+}
+
+func TestOverviewFragmentDimsLastValuesWhenDown(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	srv := newLiveOMLX(t)
+	withLiveEngines(t, srv)
+	ws := testServer() // one Server, so one cache across both requests
+	r := mux.NewRouter()
+	ws.Routes(r)
+	get := func() string {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, adminGet(t, "/admin/engines/1/overview"))
+		return rec.Body.String()
+	}
+	get()
+	srv.Close()
+	var body string
+	for range 30 {
+		time.Sleep(200 * time.Millisecond)
+		if body = get(); strings.Contains(body, "Not answering") {
+			break
+		}
+	}
+	if !strings.Contains(body, "Not answering") || !strings.Contains(body, "is-stale") {
+		t.Fatalf("down fragment not dimmed: %s", body)
+	}
+	if !strings.Contains(body, "qwen3-32b-4bit") || !strings.Contains(body, "last values from") {
+		t.Errorf("down fragment lost the last values: %s", body)
+	}
 }

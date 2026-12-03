@@ -78,6 +78,11 @@ type Overview struct {
 	PressureLevel   string   `json:"pressure_level"`
 	Mem             MemState `json:"mem"`
 
+	// Stale is set on a down engine's overview when the sections hold the
+	// last values read while it was running, from LastOKAt (see Cache).
+	Stale    bool      `json:"stale,omitempty"`
+	LastOKAt time.Time `json:"last_ok_at,omitzero"`
+
 	Models []LoadedModel     `json:"models"`
 	Device *DeviceInfo       `json:"device"`
 	Checks []Check           `json:"checks"`

@@ -29,6 +29,10 @@ func TestCacheRefetchesAfterTTL(t *testing.T) {
 	c.Get(t.Context(), 1, "studio", a)
 	time.Sleep(20 * time.Millisecond)
 	c.Get(t.Context(), 1, "studio", a)
+	// The refresh may finish just after Get returns the previous overview.
+	for i := 0; i < 50 && f.hit("/api/status") < 2; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if n := f.hit("/api/status"); n != 2 {
 		t.Errorf("/api/status fetched %d times, want 2", n)
 	}
@@ -68,5 +72,56 @@ func TestCacheCallerDeadlineReturnsEarly(t *testing.T) {
 	}
 	if o.State != StateDown || o.Errors["status"] != "timed out" {
 		t.Errorf("overview on caller timeout = %q %v", o.State, o.Errors)
+	}
+}
+
+func TestCacheServesStaleWhenRefreshHangs(t *testing.T) {
+	f := newFake(t)
+	c := NewCache(10 * time.Millisecond)
+	a := adapter(f, testKey)
+	c.Get(t.Context(), 1, "studio", a)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	f.mu.Lock()
+	f.override["/api/status"] = func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	f.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	o := c.Get(t.Context(), 1, "studio", a) // caller would wait up to 10s
+	if d := time.Since(start); d > staleGrace+300*time.Millisecond {
+		t.Fatalf("expired entry with a hung refresh took %v; want about staleGrace", d)
+	}
+	if o.Version != "0.7.3" {
+		t.Errorf("want the previous overview, got %+v", o)
+	}
+}
+
+func TestCacheKeepsLastValuesWhenDown(t *testing.T) {
+	f := newFake(t)
+	c := NewCache(10 * time.Millisecond)
+	a := adapter(f, testKey)
+	c.Get(t.Context(), 1, "studio", a)
+	f.srv.Close()
+	time.Sleep(20 * time.Millisecond)
+	// The first Get after the outage may still return the cached overview
+	// while the refresh runs; wait for the refresh to land.
+	var o Overview
+	for range 50 {
+		o = c.Get(t.Context(), 1, "studio", a)
+		if o.State == StateDown {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if o.State != StateDown || !o.Stale || o.LastOKAt.IsZero() {
+		t.Fatalf("down overview = state %q stale %v lastOK %v", o.State, o.Stale, o.LastOKAt)
+	}
+	if o.Version != "0.7.3" || len(o.Models) != 2 || o.MemCeiling != 54000000000 {
+		t.Errorf("last values not kept: %+v", o)
 	}
 }

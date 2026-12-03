@@ -7,23 +7,43 @@ import (
 	"time"
 )
 
+// staleGrace is how long Get waits for a refresh when it already holds an
+// expired overview: long enough for a healthy oMLX to answer, so pages stay
+// current, short enough that a hung one costs a page load little.
+const staleGrace = 500 * time.Millisecond
+
 // Cache holds each engine's last Overview for a short TTL, so several open
 // Engines pages and the dashboard tile cost oMLX at most one round of calls
 // per engine per TTL. Concurrent callers for the same engine share one fetch.
+// When an engine goes down, its overview keeps the last running values,
+// marked Stale, so the page shows what was last known rather than zeros.
 type Cache struct {
 	ttl      time.Duration
 	mu       sync.Mutex
 	entries  map[int]Overview
+	good     map[int]Overview // last overview with State running
 	inflight map[int]chan struct{}
 }
 
 func NewCache(ttl time.Duration) *Cache {
-	return &Cache{ttl: ttl, entries: map[int]Overview{}, inflight: map[int]chan struct{}{}}
+	return &Cache{ttl: ttl, entries: map[int]Overview{}, good: map[int]Overview{}, inflight: map[int]chan struct{}{}}
+}
+
+// withLastGood returns a down overview o filled with the sections of the
+// last running one, if there is one.
+func withLastGood(o, last Overview) Overview {
+	if o.State != StateDown || last.State != StateRunning {
+		return o
+	}
+	last.State, last.Stale, last.LastOKAt = StateDown, true, last.FetchedAt
+	last.FetchedAt, last.Checks, last.Errors = o.FetchedAt, o.Checks, o.Errors
+	return last
 }
 
 // Get returns engine id's Overview: the cached one while fresh, otherwise a
 // new Snapshot. The fetch is detached from ctx — one caller giving up never
-// cancels it for the others — but Get returns when ctx ends, with the last
+// cancels it for the others. Get returns when ctx ends or, when it already
+// holds an expired Overview, after staleGrace; then it answers with the
 // cached Overview or, with none, a "timed out" one.
 func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter) Overview {
 	c.mu.Lock()
@@ -31,6 +51,7 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 		c.mu.Unlock()
 		return o
 	}
+	_, haveStale := c.entries[id]
 	done, running := c.inflight[id]
 	if !running {
 		done = make(chan struct{})
@@ -38,7 +59,10 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 		go func() {
 			o := Snapshot(context.Background(), id, name, a)
 			c.mu.Lock()
-			c.entries[id] = o
+			if o.State == StateRunning {
+				c.good[id] = o
+			}
+			c.entries[id] = withLastGood(o, c.good[id])
 			delete(c.inflight, id)
 			c.mu.Unlock()
 			close(done)
@@ -46,9 +70,16 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 	}
 	c.mu.Unlock()
 
+	var grace <-chan time.Time
+	if haveStale {
+		t := time.NewTimer(staleGrace)
+		defer t.Stop()
+		grace = t.C
+	}
 	select {
 	case <-done:
 	case <-ctx.Done():
+	case <-grace:
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

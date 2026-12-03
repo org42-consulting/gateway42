@@ -58,11 +58,12 @@
 {{end}}
 
 {{define "engine-overview"}}
-<div class="ov" data-fetched="{{.FetchedAt.Unix}}">
+<div class="ov{{if .Stale}} is-stale{{end}}" data-fetched="{{.FetchedAt.Unix}}">
     <div class="ov-headline">
         <span class="ov-dot ov-{{.State}}" aria-hidden="true"></span>
         <strong>{{if eq .State "running"}}Running{{else if eq .State "auth"}}Key rejected — check the engine's API key in Settings{{else}}Not answering{{end}}</strong>
-        {{if .Version}}<span class="text-hint">v{{.Version}} · up {{dur .UptimeSeconds}}</span>{{end}}
+        {{if .Stale}}<span class="text-hint">· dimmed: last values from {{.LastOKAt.Format "15:04:05"}}</span>
+        {{else if .Version}}<span class="text-hint">v{{.Version}} · up {{dur .UptimeSeconds}}</span>{{end}}
     </div>
 
     <div class="ov-load" role="list">

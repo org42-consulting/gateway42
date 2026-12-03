@@ -1892,7 +1892,8 @@ label.search-label {
     color: var(--md-on-primary);
 }
 
-#engine-overview.is-stale .ov {
+#engine-overview.is-stale .ov,
+.ov.is-stale > :not(.ov-headline) {
     opacity: .55;
 }
 

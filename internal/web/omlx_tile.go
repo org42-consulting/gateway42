@@ -21,7 +21,7 @@ type OMLXTile struct {
 	Value string // "30.0 GB / 100.0 GB", or "—"
 	Pct   int64  // used as a percentage of the ceiling
 	Note  string
-	Alert bool // an engine is past its soft limit or not answering
+	Alert bool // an engine is past its soft limit, not answering, or rejecting its key
 }
 
 // buildOMLXTile reads every oMLX engine's overview at once, through the
@@ -53,9 +53,14 @@ func (ws *Server) buildOMLXTile(ctx context.Context) OMLXTile {
 
 	var t OMLXTile
 	var used, ceiling int64
-	var active, waiting, down int
+	var active, waiting, down, rejected int
 	for _, o := range overviews {
-		if o.State != omlx.StateRunning {
+		switch o.State {
+		case omlx.StateRunning:
+		case omlx.StateAuth:
+			rejected++
+			continue
+		default:
 			down++
 			continue
 		}
@@ -66,11 +71,14 @@ func (ws *Server) buildOMLXTile(ctx context.Context) OMLXTile {
 			t.Alert = true
 		}
 	}
-	if down > 0 {
+	if down > 0 || rejected > 0 {
 		t.Alert = true
 	}
 	if !t.Has {
 		t.Value, t.Note = "—", "Not answering"
+		if down == 0 {
+			t.Note = "Key rejected" // up, but refusing the engine's API key
+		}
 		return t
 	}
 	t.Value = engine.FormatBytes(used) + " / " + engine.FormatBytes(ceiling)
@@ -78,6 +86,9 @@ func (ws *Server) buildOMLXTile(ctx context.Context) OMLXTile {
 	t.Note = fmt.Sprintf("%d active · %d waiting", active, waiting)
 	if down > 0 {
 		t.Note += fmt.Sprintf(" · %d not answering", down)
+	}
+	if rejected > 0 {
+		t.Note += fmt.Sprintf(" · %d key rejected", rejected)
 	}
 	return t
 }

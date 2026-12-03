@@ -121,3 +121,24 @@ func TestDashboardFastWhenOMLXHangs(t *testing.T) {
 		t.Errorf("tile does not link to the Engines page: %q", tile)
 	}
 }
+
+func TestOMLXTileKeyRejected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(401)
+	}))
+	t.Cleanup(srv.Close)
+	omlxEngines(t, srv)
+	tile := testServer().buildOMLXTile(context.Background())
+	if !tile.Alert || tile.Note != "Key rejected" {
+		t.Errorf("rejected key: %+v, want Note \"Key rejected\"", tile)
+	}
+	omlxEngines(t, tileOMLX(t, 10*gb, 50*gb, 0, 0, 0, 0), srv)
+	tile = testServer().buildOMLXTile(context.Background())
+	if !strings.Contains(tile.Note, "1 key rejected") || strings.Contains(tile.Note, "not answering") {
+		t.Errorf("one rejected of two: %q", tile.Note)
+	}
+}
