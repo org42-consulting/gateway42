@@ -163,7 +163,8 @@ func waitHealth(ctx context.Context, a *engine.OpenAICompatAdapter, wantUp bool,
 	}
 }
 
-// ServiceView is the Service tab's status section.
+// ServiceView is what the supervisor card and the engine header's controls
+// show. Up is set by the header only (the supervisor card does not need it).
 type ServiceView struct {
 	EngineID int
 	Svc      host.Service
@@ -186,8 +187,14 @@ func (ws *Server) handleServiceStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	port := portOf(a.Config().BaseURL)
-	v := ServiceView{EngineID: id, Svc: host.Probe(r.Context(), ws.runner, port), Port: port, Up: omlxUp(r.Context(), a)}
+	v := ws.serviceView(r, id, portOf(a.Config().BaseURL))
+	ws.renderFragment(w, "service-status", &v)
+}
+
+// serviceView probes this Mac's supervisor for the oMLX on port, and
+// remembers its log for the log section.
+func (ws *Server) serviceView(r *http.Request, id, port int) ServiceView {
+	v := ServiceView{EngineID: id, Svc: host.Probe(r.Context(), ws.runner, port), Port: port}
 	v.Active = v.Svc.Active()
 	ws.svc.mu.Lock()
 	v.Busy = ws.svc.busy
@@ -195,7 +202,7 @@ func (ws *Server) handleServiceStatus(w http.ResponseWriter, r *http.Request) {
 		ws.svc.logPath[id] = v.Active.LogPath
 	}
 	ws.svc.mu.Unlock()
-	ws.renderFragment(w, "service-status", &v)
+	return v
 }
 
 // HostView is the Service tab's host readings.
@@ -244,12 +251,46 @@ type LogLine struct {
 	Level                         int
 }
 
-// LogView is the Service tab's log section.
+// LogView is the Host & logs tab's log section.
 type LogView struct {
 	Path         string
 	Lines        []LogLine
 	Shown, Total int
 	Err          string
+	Levels       []LevelCount
+}
+
+// LevelCount is one entry of the log's level list: how many entries that
+// minimum level shows for the current search, before the display cap.
+type LevelCount struct {
+	Key, Label string
+	N          int
+	On         bool
+}
+
+// logLevels are the level list's entries, lowest first.
+var logLevels = []struct {
+	Key, Label string
+	Level      int
+}{
+	{"debug", "All", host.LevelDebug},
+	{"info", "Info and up", host.LevelInfo},
+	{"warning", "Warnings and up", host.LevelWarning},
+	{"error", "Errors", host.LevelError},
+}
+
+// levelCounts counts entries (already searched) at or above each level.
+func levelCounts(entries []host.LogEntry, chosen int) []LevelCount {
+	out := make([]LevelCount, len(logLevels))
+	for i, l := range logLevels {
+		out[i] = LevelCount{Key: l.Key, Label: l.Label, On: l.Level == chosen}
+		for _, e := range entries {
+			if e.Level >= l.Level {
+				out[i].N++
+			}
+		}
+	}
+	return out
 }
 
 // logTailLines and logTailBytes bound what the log section reads and shows.
@@ -320,7 +361,10 @@ func (ws *Server) handleServiceLog(w http.ResponseWriter, r *http.Request) {
 				entries[i].Cont[j] = host.MaskSecrets(entries[i].Cont[j])
 			}
 		}
-		entries = host.FilterLog(entries, logLevel(r.URL.Query().Get("level")), r.URL.Query().Get("q"))
+		lvl := logLevel(r.URL.Query().Get("level"))
+		entries = host.FilterLog(entries, host.LevelDebug, r.URL.Query().Get("q"))
+		v.Levels = levelCounts(entries, lvl)
+		entries = host.FilterLog(entries, lvl, "")
 		if len(entries) > logTailLines {
 			entries = entries[len(entries)-logTailLines:]
 		}

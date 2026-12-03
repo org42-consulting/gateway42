@@ -107,8 +107,8 @@ func TestServiceTabOnlyLocal(t *testing.T) {
 	srv := svcOMLX(t, &up)
 	_, r := serviceSetup(t, srv.URL, &svcRunner{}, "")
 	page := serve(r, adminGet(t, "/admin/engines/service?engine=1")).Body.String()
-	if !strings.Contains(page, `aria-current="page">Service`) || !strings.Contains(page, "Loading service") {
-		t.Error("local engine: Service tab missing")
+	if !strings.Contains(page, `aria-current="page">Host &amp; logs`) || !strings.Contains(page, "Loading the supervisor") {
+		t.Error("local engine: Host & logs tab missing")
 	}
 
 	_, r = serviceSetup(t, "http://192.168.1.20:8000", &svcRunner{}, "")
@@ -131,7 +131,7 @@ func TestServiceStatusShowsSupervisor(t *testing.T) {
 	up.Store(true)
 	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
 	body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String()
-	for _, want := range []string{"Homebrew service", "sh.brew.omlx", "4242", "/opt/homebrew/var/log/omlx.log", "omlx 0.8.4", "Answering"} {
+	for _, want := range []string{"Homebrew service", "sh.brew.omlx", "4242", "/opt/homebrew/var/log/omlx.log", "omlx 0.8.4"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("status lacks %q", want)
 		}

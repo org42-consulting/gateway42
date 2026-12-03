@@ -1,0 +1,140 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// svcButton returns the opening tag of the header's service button for verb.
+func svcButton(t *testing.T, body, verb string) string {
+	t.Helper()
+	tag := regexp.MustCompile(`<button[^>]*data-svc="` + verb + `"[^>]*>`).FindString(body)
+	if tag == "" {
+		t.Fatalf("no %s button in %s", verb, body)
+	}
+	return tag
+}
+
+func TestEngineHeaderLocalRunning(t *testing.T) {
+	srv := newLiveOMLX(t)
+	_, r := serviceSetup(t, srv.URL, &svcRunner{}, "")
+	rec := serve(r, adminGet(t, "/admin/engines/1/header"))
+	body := rec.Body.String()
+	if rec.Code != 200 {
+		t.Fatalf("header: %d %s", rec.Code, body)
+	}
+	for _, want := range []string{"Running", "v0.7.3", "up 3d 4h", "Homebrew service", fmt.Sprintf("port %d", portOf(srv.URL)),
+		"Active", ">2<", "41", "50<small>%</small>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("header lacks %q", want)
+		}
+	}
+	if !strings.Contains(svcButton(t, body, "start"), "disabled") {
+		t.Error("Start is enabled while oMLX answers")
+	}
+	for _, verb := range []string{"restart", "stop"} {
+		if tag := svcButton(t, body, verb); strings.Contains(tag, "disabled") {
+			t.Errorf("%s disabled while running: %s", verb, tag)
+		}
+	}
+}
+
+// TestEngineHeaderDownKeepsRestart: a loaded oMLX that does not answer can be
+// started, and still restarted or stopped (a hung server needs exactly that).
+func TestEngineHeaderDownKeepsRestart(t *testing.T) {
+	var up atomic.Bool // down
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	body := serve(r, adminGet(t, "/admin/engines/1/header")).Body.String()
+	if !strings.Contains(body, "Not answering") {
+		t.Errorf("down header: %s", body)
+	}
+	for _, verb := range []string{"start", "restart", "stop"} {
+		if tag := svcButton(t, body, verb); strings.Contains(tag, "disabled") {
+			t.Errorf("%s disabled while down: %s", verb, tag)
+		}
+	}
+}
+
+func TestEngineHeaderRemoteHasNoControls(t *testing.T) {
+	f := &svcRunner{}
+	_, r := serviceSetup(t, "http://192.168.1.20:8000", f, "")
+	rec := serve(r, adminGet(t, "/admin/engines/1/header"))
+	body := rec.Body.String()
+	if rec.Code != 200 || strings.Contains(body, "data-svc") || strings.Contains(body, "Homebrew") {
+		t.Errorf("remote header: %d %s", rec.Code, body)
+	}
+}
+
+func TestEngineHeaderGuards(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	if rec := serve(r, adminGet(t, "/admin/engines/9/header")); rec.Code != 404 {
+		t.Errorf("unknown engine: %d, want 404", rec.Code)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "/admin/engines/1/header", nil)
+	if rec := serve(r, req); rec.Code != 401 {
+		t.Errorf("no session: %d, want 401", rec.Code)
+	}
+}
+
+func TestEngineHeaderOnEveryTab(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	for _, p := range []string{"/admin/engines", "/admin/engines/models", "/admin/engines/usage", "/admin/engines/config", "/admin/engines/service"} {
+		page := serve(r, adminGet(t, p+"?engine=1")).Body.String()
+		if !strings.Contains(page, `id="eng-head" data-engine-id="1"`) {
+			t.Errorf("%s: no engine header", p)
+		}
+		if !strings.Contains(page, `>Host &amp; logs</a>`) {
+			t.Errorf("%s: no Host & logs tab", p)
+		}
+	}
+}
+
+func TestServiceLogLevelCounts(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	os.WriteFile(logPath, []byte(`2026-12-03 18:00:00,001 - omlx.server - DEBUG - tick
+2026-12-03 18:00:00,002 - omlx.server - INFO - started
+2026-12-03 18:00:01,003 - omlx.server - WARNING - slow disk
+2026-12-03 18:00:02,004 - omlx.engine - ERROR - load failed on disk
+`), 0o600)
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, logPath)
+	body := serve(r, adminGet(t, "/admin/engines/1/service/log?level=warning")).Body.String()
+	for _, want := range []string{
+		`data-level="debug" aria-pressed="false">All<span>4</span>`,
+		`data-level="info" aria-pressed="false">Info and up<span>3</span>`,
+		`data-level="warning" aria-pressed="true">Warnings and up<span>2</span>`,
+		`data-level="error" aria-pressed="false">Errors<span>1</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("levels lack %s in %s", want, body)
+		}
+	}
+	// The counts follow the search: "disk" matches the warning and the error.
+	body = serve(r, adminGet(t, "/admin/engines/1/service/log?q=disk")).Body.String()
+	if !strings.Contains(body, `All<span>2</span>`) || !strings.Contains(body, `Errors<span>1</span>`) ||
+		!strings.Contains(body, `data-level="info" aria-pressed="true"`) {
+		t.Errorf("counts with a search: %s", body)
+	}
+}
+
+func TestServiceSupervisorCopyButtons(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String()
+	for _, p := range []string{"/Users/u/Library/LaunchAgents/sh.brew.omlx.plist", "omlx serve", "/opt/homebrew/var/log/omlx.log"} {
+		if !strings.Contains(body, `data-copy="`+p+`"`) {
+			t.Errorf("no copy button for %s", p)
+		}
+	}
+	if strings.Contains(body, "data-svc") {
+		t.Error("the supervisor card still carries the service buttons; they live in the header")
+	}
+}

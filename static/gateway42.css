@@ -1865,15 +1865,6 @@ label.search-label {
 }
 
 /* ── Engines page: live oMLX overview (templates/engines.html) ── */
-.engine-overview-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 20px;
-}
-
 .engine-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -2089,26 +2080,478 @@ label.search-label {
     padding: 6px 0;
 }
 
-/* ── Engines page: view tabs (Overview · Models · Usage) ── */
+/* ── Engines page: view tabs as pills (Overview · Models · Usage · Config ·
+   Host & logs), between the engine header and the tab's card ── */
 .view-tabs {
     display: flex;
-    gap: 4px;
-    margin: 0 0 20px;
-    border-bottom: 1px solid var(--md-outline-variant, var(--md-outline));
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 20px 0;
 }
 
 .view-tab {
-    padding: 8px 14px;
-    margin-bottom: -1px;
-    border-bottom: 2px solid transparent;
-    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 20px;
+    border-radius: var(--shape-full);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
     text-decoration: none;
-    font-weight: 500;
+    font-size: .875rem;
+    transition: background .2s var(--ease-standard);
+}
+
+.view-tab:hover {
+    background: var(--md-surface-container-high);
 }
 
 .view-tab.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-weight: 500;
+}
+
+/* ── Engines page: the engine header (status, live figures, service
+   controls) above every tab ── */
+.eng-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 28px;
+    background: linear-gradient(135deg, var(--md-primary-container) 0%, color-mix(in srgb, var(--md-primary-container) 55%, var(--md-surface-container)) 75%);
+    color: var(--md-on-primary-container);
+}
+
+.eng-head .engine-tabs {
+    flex: 0 0 auto;
+    gap: 4px 18px;
+}
+
+.eng-head .engine-tab {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    color: color-mix(in srgb, var(--md-on-primary-container) 60%, transparent);
+    font-size: 1.875rem;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.eng-head .engine-tab.active {
+    background: none;
+    color: var(--md-on-primary-container);
+}
+
+#eng-head-body {
+    flex: 1 1 520px;
+    min-width: 0;
+}
+
+.eh {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 28px;
+}
+
+.eh.is-stale .eh-kpis {
+    opacity: .55;
+}
+
+.eh-id {
+    flex: 1 1 260px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.eh-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: var(--shape-full);
+    font-size: .8125rem;
+    font-weight: 500;
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+}
+
+.eh-chip.eh-running {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+.eh-chip.eh-auth {
+    background: color-mix(in srgb, var(--gw-warn) 25%, transparent);
+    color: var(--md-on-primary-container);
+}
+
+.eh-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.eh-running .eh-dot {
+    background: var(--md-tertiary);
+}
+
+.eh-line {
+    font-size: .875rem;
+}
+
+.eh-note {
+    font-size: .8125rem;
+    opacity: .8;
+}
+
+.eh-kpis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+}
+
+.eh-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.eh-label {
+    font-size: .6875rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    opacity: .85;
+}
+
+.eh-value {
+    font-size: 1.625rem;
+    font-weight: 300;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.eh-value small {
+    font-size: .8125rem;
+    opacity: .85;
+}
+
+.eh-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.eh-actions .btn {
+    min-height: 44px;
+    padding: 0 22px;
+    font-size: .875rem;
+}
+
+.eh-restart {
+    --btn-bg: var(--md-on-primary-container);
+    --btn-fg: var(--md-primary-container);
+}
+
+.eh-stop {
+    --btn-fg: var(--md-error);
+    border-color: var(--md-error);
+    color: var(--md-error);
+}
+
+.eh-actions .btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.eh-flash {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--md-on-primary-container);
+}
+
+.eh-flash:empty {
+    display: none;
+}
+
+.eng-head .svc-confirm {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.eh-warn {
+    flex-basis: 100%;
+    margin: 12px 0 0;
+}
+
+.ov-toolbar {
+    justify-content: flex-end;
+    margin-bottom: 16px;
+}
+
+/* ── Host & logs tab: a 12-column grid of This Mac, Supervisor and the log ── */
+.hl-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.hl-card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.hl-mac {
+    grid-column: span 8;
+}
+
+.hl-sup {
+    grid-column: span 4;
+}
+
+.hl-log {
+    grid-column: span 12;
+}
+
+@media (max-width: 1100px) {
+    .hl-mac,
+    .hl-sup {
+        grid-column: span 12;
+    }
+}
+
+.hl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.card .hl-head h2 {
+    margin: 0;
+    font-size: 1.125rem;
+}
+
+.hl-log-head {
+    align-items: center;
+}
+
+.hl-log-tools {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.hl-log-tools input[type="search"] {
+    width: 280px;
+    border-radius: var(--shape-full);
+}
+
+.hl-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+}
+
+.hl-tile {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    border-radius: var(--shape-lg, 16px);
+    background: color-mix(in srgb, var(--md-on-surface) 7%, transparent);
+}
+
+.hl-bar {
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border: none;
+    border-radius: var(--shape-full);
+    background: color-mix(in srgb, var(--md-on-surface) 12%, transparent);
+    overflow: hidden;
+}
+
+.hl-bar::-webkit-progress-bar {
+    background: transparent;
+}
+
+.hl-bar::-webkit-progress-value {
+    background: var(--md-primary);
+    border-radius: var(--shape-full);
+}
+
+.hl-bar::-moz-progress-bar {
+    background: var(--md-primary);
+    border-radius: var(--shape-full);
+}
+
+/* .text-hint does not wrap; these may. */
+.hl-tile .text-hint,
+.sup-line {
+    white-space: normal;
+}
+
+.hl-tile .svc-disk-path {
+    word-break: break-all;
+}
+
+.hl-level {
+    white-space: nowrap;
+}
+
+.svc-noun.is-warm {
+    color: var(--gw-warn);
+}
+
+.sup-noun {
+    margin: 0;
+    font-size: 1rem;
     color: var(--md-primary);
-    border-bottom-color: var(--md-primary);
+}
+
+.sup-line {
+    margin: 0;
+    font-size: .8125rem;
+}
+
+.sup-paths {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sup-paths li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 8px 4px 8px 12px;
+    border-radius: var(--shape-md);
+    background: color-mix(in srgb, var(--md-on-surface) 5%, transparent);
+}
+
+.sup-k {
+    grid-column: 1;
+    font-size: .6875rem;
+    color: var(--md-on-surface-variant);
+}
+
+.sup-paths code {
+    grid-column: 1;
+    font-size: .75rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sup-copy {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: var(--shape-full);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    cursor: pointer;
+}
+
+.sup-copy[hidden] {
+    display: none;
+}
+
+.sup-copy:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+}
+
+.sup-copy.is-copied {
+    color: var(--md-tertiary);
+}
+
+.hl-log-body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.hl-levels {
+    flex: 1 1 200px;
+    max-width: 230px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.hl-level {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 16px;
+    border: none;
+    border-radius: var(--shape-md);
+    background: transparent;
+    color: var(--md-on-surface);
+    font: inherit;
+    font-size: .875rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.hl-level span {
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface-variant);
+}
+
+.hl-level:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 6%, transparent);
+}
+
+.hl-level-warning {
+    color: var(--gw-warn);
+}
+
+.hl-level-error {
+    color: var(--md-error);
+}
+
+.hl-level[aria-pressed="true"] {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    font-weight: 500;
+}
+
+.hl-level[aria-pressed="true"] span {
+    color: inherit;
+}
+
+.hl-log-main {
+    flex: 999 1 480px;
+    min-width: 0;
+}
+
+.hl-log .svc-log-box {
+    height: 420px;
+    max-height: none;
 }
 
 /* ── Models tab ── */
@@ -2494,28 +2937,6 @@ label.search-label {
     font-size: 1.125rem;
 }
 
-.svc-paths {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 4px 12px;
-    margin: 12px 0;
-    font-size: .8125rem;
-}
-
-.svc-paths dt {
-    color: var(--md-on-surface-variant);
-}
-
-.svc-paths dd {
-    margin: 0;
-    word-break: break-all;
-}
-
-.svc-actions,
-.svc-confirm {
-    margin-top: 10px;
-}
-
 .svc-confirm {
     display: flex;
     flex-wrap: wrap;
@@ -2530,11 +2951,6 @@ label.search-label {
 
 .svc-confirm[hidden] {
     display: none;
-}
-
-.svc-log-tools {
-    margin-bottom: 8px;
-    max-width: 720px;
 }
 
 .svc-follow {
@@ -2578,7 +2994,7 @@ label.search-label {
 }
 
 .lvl-2 .svc-lvl {
-    color: var(--md-tertiary);
+    color: var(--gw-warn);
 }
 
 .lvl-3 .svc-lvl,

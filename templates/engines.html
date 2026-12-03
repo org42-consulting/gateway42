@@ -18,44 +18,47 @@
     <p><a class="btn btn-outline" href="/admin/settings-page">Open Settings</a></p>
 </div>
 {{else}}
-<div class="card engine-overview-card">
-    <div class="engine-overview-top">
-        <nav class="engine-tabs" aria-label="oMLX engines">
-            {{range .Tabs}}
-            <a href="{{$.TabPath}}?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
-            {{end}}
-        </nav>
-        {{if eq .Tab "overview"}}
-        <div class="toolbar-row">
-            <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
-            <select id="overview-refresh-interval" class="select-sm">
-                <option value="0">Off</option>
-                <option value="5000" selected>5s</option>
-                <option value="10000">10s</option>
-                <option value="30000">30s</option>
-                <option value="60000">60s</option>
-            </select>
-            <span id="overview-updated" class="text-hint" aria-live="polite"></span>
-        </div>
+<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-label="oMLX engine">
+    <nav class="engine-tabs" aria-label="oMLX engines">
+        {{range .Tabs}}
+        <a href="{{$.TabPath}}?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
         {{end}}
-    </div>
-    <nav class="view-tabs" aria-label="Engine views">
-        <a href="/admin/engines?engine={{.Selected}}" class="view-tab{{if eq .Tab "overview"}} active{{end}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>
-        <a href="/admin/engines/models?engine={{.Selected}}" class="view-tab{{if eq .Tab "models"}} active{{end}}"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>
-        <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
-        <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
-        {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Service</a>{{end}}
     </nav>
+    <div id="eng-head-body" aria-busy="true"><p class="text-hint">Reading oMLX…</p></div>
+    <p id="svc-flash" class="models-flash eh-flash" role="status" aria-live="polite"></p>
+    <div id="svc-confirm" class="svc-confirm" hidden></div>
+</section>
+<nav class="view-tabs" aria-label="Engine views">
+    <a href="/admin/engines?engine={{.Selected}}" class="view-tab{{if eq .Tab "overview"}} active{{end}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>
+    <a href="/admin/engines/models?engine={{.Selected}}" class="view-tab{{if eq .Tab "models"}} active{{end}}"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>
+    <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
+    <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
+    {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
+</nav>
+{{if eq .Tab "service"}}{{template "service-tab" .}}
+{{else}}
+<div class="card engine-overview-card">
     {{if eq .Tab "models"}}{{template "models-tab" .}}
     {{else if eq .Tab "usage"}}{{template "usage-tab" .}}
     {{else if eq .Tab "config"}}{{template "config-tab" .}}
-    {{else if eq .Tab "service"}}{{template "service-tab" .}}
     {{else}}
+    <div class="toolbar-row ov-toolbar">
+        <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
+        <select id="overview-refresh-interval" class="select-sm">
+            <option value="0">Off</option>
+            <option value="5000" selected>5s</option>
+            <option value="10000">10s</option>
+            <option value="30000">30s</option>
+            <option value="60000">60s</option>
+        </select>
+        <span id="overview-updated" class="text-hint" aria-live="polite"></span>
+    </div>
     <div id="engine-overview" data-engine-id="{{.Selected}}">
         {{with .Overview}}{{template "engine-overview" .}}{{end}}
     </div>
     {{end}}
 </div>
+{{end}}
 {{end}}
 
 {{if .Others}}
@@ -70,6 +73,36 @@
 </section>
 {{end}}
 
+{{end}}
+
+{{define "engine-head"}}
+<div class="eh{{if .O.Stale}} is-stale{{end}}">
+    <div class="eh-id">
+        <span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
+        <span class="eh-line">{{with .O.Version}}v{{.}} · {{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}up {{dur .O.UptimeSeconds}} · {{end}}{{if .Local}}{{with .Svc.Active}}{{.Noun}} · {{end}}{{end}}port {{.Port}}</span>
+        {{if eq .O.State "auth"}}<span class="eh-note">Check the engine's API key in Settings.</span>{{end}}
+        {{if .O.Stale}}<span class="eh-note">Figures from {{.O.LastOKAt.Format "15:04:05"}}, when it last answered.</span>{{end}}
+    </div>
+    <div class="eh-kpis" role="list">
+        <div class="eh-kpi" role="listitem"><span class="eh-label">Active</span><span class="eh-value">{{.O.Active}}</span></div>
+        <div class="eh-kpi" role="listitem"><span class="eh-label">Generation</span><span class="eh-value">{{printf "%.0f" .O.GenTPS}} <small>tok/s</small></span></div>
+        <div class="eh-kpi" role="listitem"><span class="eh-label">Model memory</span><span class="eh-value">{{if .O.MemCeiling}}{{pctOf .O.MemUsed .O.MemCeiling}}<small>%</small>{{else}}—{{end}}</span></div>
+    </div>
+    {{if .Local}}{{with .Svc.Active}}
+    <div class="eh-actions">
+        <button type="button" class="btn btn-small eh-start" data-svc="start"{{if or $.Svc.Busy $.Answering}} disabled{{end}}
+            title="{{if $.Answering}}oMLX is already answering{{else}}Start oMLX and wait for it to answer{{end}}">Start</button>
+        <button type="button" class="btn btn-small eh-restart" data-svc="restart"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
+            data-warn="Restart oMLX? Requests in flight through the gateway will fail.">Restart</button>
+        <button type="button" class="btn btn-outline btn-small eh-stop" data-svc="stop"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
+            data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">Stop</button>
+    </div>
+    {{end}}{{end}}
+</div>
+{{if .Local}}
+{{if .Svc.Svc.Conflict}}<p class="ml-err eh-warn">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
+{{if .Svc.Svc.ForeignPort}}<p class="ml-err eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
+{{end}}
 {{end}}
 
 {{define "engine-overview"}}
@@ -473,77 +506,83 @@
 
 {{define "service-tab"}}
 {{if .Local}}
-<div id="service" data-engine-id="{{.Selected}}">
-    <p id="svc-flash" class="models-flash" role="status" aria-live="polite"></p>
-    <div id="svc-status" aria-busy="true"><p class="text-hint">Loading service…</p></div>
-    <h3 class="ov-h">This Mac</h3>
-    <div id="svc-host" aria-busy="true"><p class="text-hint">Reading the host…</p></div>
-    <h3 class="ov-h">Server log</h3>
-    <div class="flex-row svc-log-tools">
-        <select id="svc-log-level" class="select-sm" aria-label="Minimum level">
-            <option value="debug">All</option><option value="info" selected>Info and up</option>
-            <option value="warning">Warnings and up</option><option value="error">Errors</option>
-        </select>
-        <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
-        <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
-        <a class="btn btn-outline btn-small" href="/admin/engines/{{.Selected}}/service/log/download" download title="The whole current log, keys masked">Download</a>
-    </div>
-    <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
+<div id="service" class="hl-grid" data-engine-id="{{.Selected}}">
+    <section class="card hl-card hl-mac" aria-labelledby="hl-mac-h">
+        <div class="hl-head"><h2 id="hl-mac-h">This Mac</h2><span class="text-hint">every 5 s</span></div>
+        <div id="svc-host" aria-busy="true"><p class="text-hint">Reading the host…</p></div>
+    </section>
+    <section class="card hl-card hl-sup" aria-labelledby="hl-sup-h">
+        <div class="hl-head"><h2 id="hl-sup-h">Supervisor</h2></div>
+        <div id="svc-status" aria-busy="true"><p class="text-hint">Loading the supervisor…</p></div>
+    </section>
+    <section class="card hl-card hl-log" aria-labelledby="hl-log-h">
+        <div class="hl-head hl-log-head">
+            <h2 id="hl-log-h">Server log</h2>
+            <div class="hl-log-tools">
+                <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
+                <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
+                <a class="btn btn-outline btn-small" href="/admin/engines/{{.Selected}}/service/log/download" download title="The whole current log, keys masked">Download</a>
+            </div>
+        </div>
+        <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
+    </section>
 </div>
-{{else}}<p class="text-hint">This engine is not on this Mac, so its service cannot be managed from here.</p>{{end}}
+{{else}}<div class="card"><p class="text-hint">This engine is not on this Mac, so its service cannot be managed from here.</p></div>{{end}}
 {{end}}
 
+{{define "copy-icon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>{{end}}
+
 {{define "service-status"}}
-<div class="svc-status">
-    {{with .Active}}
-    <div class="ov-load">
-        <div class="ov-stat"><span class="ov-label">oMLX</span><span class="ov-value">{{if $.Up}}Answering{{else}}Not answering{{end}}</span>
-            <span class="text-hint">port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</span></div>
-        <div class="ov-stat"><span class="ov-label">Run by</span><span class="ov-value svc-noun">{{.Noun}}</span>
-            <span class="text-hint">{{.Label}} · {{if .Running}}running, pid {{.PID}}{{else if .Loaded}}loaded, not running{{else}}not loaded{{end}}</span></div>
-        <div class="ov-stat"><span class="ov-label">Version</span><span class="ov-value svc-noun">{{or $.Svc.Version "—"}}</span></div>
-    </div>
-    <dl class="svc-paths">
-        {{with .PlistFile}}<dt>Plist</dt><dd><code>{{.}}</code></dd>{{end}}
-        {{with .Command}}<dt>Command</dt><dd><code>{{.}}</code></dd>{{end}}
-        {{with .LogPath}}<dt>Output log</dt><dd><code>{{.}}</code></dd>{{end}}
-    </dl>
-    {{if $.Svc.Conflict}}<p class="ml-err">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
-    {{if $.Svc.ForeignPort}}<p class="ml-err">Port {{$.Port}} is held by {{$.Svc.PortOwner}} (pid {{$.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
-    <div class="flex-row svc-actions">
-        <button type="button" class="btn btn-small" data-svc="start"{{if $.Busy}} disabled{{end}}>Start</button>
-        <button type="button" class="btn btn-outline btn-small" data-svc="restart"{{if $.Busy}} disabled{{end}}
-            data-warn="Restart oMLX? Requests in flight through the gateway will fail.">Restart</button>
-        <button type="button" class="btn btn-outline btn-small btn-danger" data-svc="stop"{{if $.Busy}} disabled{{end}}
-            data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">Stop</button>
-    </div>
-    <div class="svc-confirm" hidden></div>
-    {{else}}
-    <p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
-    {{end}}
-</div>
+{{with .Active}}
+<p class="sup-noun">{{.Noun}}</p>
+<p class="text-hint sup-line">{{.Label}} · {{if .Running}}running, pid {{.PID}}{{else if .Loaded}}loaded, not running{{else}}not loaded{{end}}</p>
+<p class="text-hint sup-line">{{or $.Svc.Version "version unknown"}} · port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</p>
+<ul class="sup-paths">
+    {{with .PlistFile}}<li><span class="sup-k">Plist</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the plist path" hidden>{{template "copy-icon"}}</button></li>{{end}}
+    {{with .Command}}<li><span class="sup-k">Command</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the command" hidden>{{template "copy-icon"}}</button></li>{{end}}
+    {{with .LogPath}}<li><span class="sup-k">Output log</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the output log path" hidden>{{template "copy-icon"}}</button></li>{{end}}
+</ul>
+{{else}}
+<p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
+{{end}}
 {{end}}
 
 {{define "service-host"}}
-<div class="ov-load">
-    <div class="ov-stat"><span class="ov-label">CPU</span><span class="ov-value">{{if ge .R.CPUPct 0.0}}{{printf "%.0f" .R.CPUPct}}<small>%</small>{{else}}n/a{{end}}</span></div>
-    <div class="ov-stat"><span class="ov-label">GPU</span><span class="ov-value">{{if ge .R.GPUPct 0.0}}{{printf "%.0f" .R.GPUPct}}<small>%</small>{{else}}n/a{{end}}</span></div>
-    <div class="ov-stat"><span class="ov-label">Memory</span><span class="ov-value">{{if .MemKnown}}{{.MemPct}}<small>%</small>{{else}}n/a{{end}}</span>
-        {{if .MemKnown}}<span class="text-hint">{{bytes .R.MemUsed}} of {{bytes .R.MemTotal}}</span>{{end}}</div>
-    <div class="ov-stat"><span class="ov-label">Disk</span><span class="ov-value">{{if .DiskOK}}{{.DiskPct}}<small>%</small>{{else}}n/a{{end}}</span>
-        {{if .DiskOK}}<span class="text-hint">{{bytes .R.DiskUsed}} of {{bytes .R.DiskTotal}} used</span>{{end}}
+<div class="hl-tiles">
+    <div class="hl-tile"><span class="ov-label">CPU</span>
+        {{if ge .R.CPUPct 0.0}}<span class="ov-value">{{printf "%.0f" .R.CPUPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{printf "%.0f" .R.CPUPct}}" aria-label="CPU">{{printf "%.0f" .R.CPUPct}}%</progress>
+        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
+    <div class="hl-tile"><span class="ov-label">GPU</span>
+        {{if ge .R.GPUPct 0.0}}<span class="ov-value">{{printf "%.0f" .R.GPUPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{printf "%.0f" .R.GPUPct}}" aria-label="GPU">{{printf "%.0f" .R.GPUPct}}%</progress>
+        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
+    <div class="hl-tile"><span class="ov-label">Memory</span>
+        {{if .MemKnown}}<span class="ov-value">{{.MemPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{.MemPct}}" aria-label="Memory">{{.MemPct}}%</progress>
+        <span class="text-hint">{{bytes .R.MemUsed}} of {{bytes .R.MemTotal}}</span>
+        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
+    <div class="hl-tile"><span class="ov-label">Disk</span>
+        {{if .DiskOK}}<span class="ov-value">{{.DiskPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{.DiskPct}}" aria-label="Disk">{{.DiskPct}}%</progress>
+        <span class="text-hint">{{bytes .R.DiskUsed}} of {{bytes .R.DiskTotal}} used</span>
+        {{else}}<span class="ov-value">n/a</span>{{end}}
         <span class="text-hint svc-disk-path" title="The volume holding this folder">{{.DiskPath}}</span></div>
-    <div class="ov-stat"><span class="ov-label">Thermal</span><span class="ov-value svc-noun">{{or .R.Thermal "n/a"}}</span></div>
+    <div class="hl-tile"><span class="ov-label">Thermal</span><span class="ov-value svc-noun{{if and .R.Thermal (ne .R.Thermal "nominal")}} is-warm{{end}}">{{or .R.Thermal "n/a"}}</span></div>
 </div>
 {{end}}
 
 {{define "service-log"}}
 {{if .Err}}<p class="text-hint">{{.Err}}</p>
 {{else}}
-<p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries</p>
-<div class="svc-log-box" tabindex="0" aria-label="Server log">
-    {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
-    {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
+<div class="hl-log-body">
+    <div class="hl-levels" role="group" aria-label="Minimum level">
+        {{range .Levels}}<button type="button" class="hl-level hl-level-{{.Key}}" data-level="{{.Key}}" aria-pressed="{{.On}}">{{.Label}}<span>{{.N}}</span></button>
+        {{end}}
+    </div>
+    <div class="hl-log-main">
+        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries</p>
+        <div class="svc-log-box" tabindex="0" aria-label="Server log">
+            {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
+            {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
+        </div>
+    </div>
 </div>
 {{end}}
 {{end}}
@@ -938,25 +977,87 @@
     });
     load();
 })();
-// Service tab: status, host readings (every 5 s) and the log (every 3 s while
-// Follow is on) load after the page. Start runs at once; Restart and Stop say
-// what they will do and ask in place first.
+// Engine header (every tab): status, live figures and the service controls,
+// every 10 s. Start runs at once; Restart and Stop say what they will do and
+// ask in place first. After an action the Host & logs tab reloads too.
 (function () {
-    const root = document.getElementById('service');
-    if (!root) return;
-    const id = root.dataset.engineId;
+    const head = document.getElementById('eng-head');
+    if (!head) return;
+    const id = head.dataset.engineId;
     const token = document.querySelector('meta[name="csrf-token"]').content;
-    const status = document.getElementById('svc-status');
-    const hostBox = document.getElementById('svc-host');
-    const logBox = document.getElementById('svc-log');
-    const level = document.getElementById('svc-log-level');
-    const q = document.getElementById('svc-log-q');
-    const follow = document.getElementById('svc-log-follow');
+    const body = document.getElementById('eng-head-body');
+    const confirmBox = document.getElementById('svc-confirm');
+    let running = false;
     function say(text, bad) {
         const f = document.getElementById('svc-flash');
         f.textContent = text || '';
         f.classList.toggle('is-error', !!bad);
     }
+    async function load() {
+        if (running) return;
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/header');
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            const html = await resp.text();
+            if (running) return;
+            body.innerHTML = html;
+            body.removeAttribute('aria-busy');
+        } catch (e) {
+            if (body.getAttribute('aria-busy') === 'true') body.textContent = 'Could not reach the gateway — retrying…';
+        }
+    }
+    async function run(verb) {
+        running = true;
+        body.querySelectorAll('[data-svc]').forEach(function (b) { b.disabled = true; });
+        say(verb === 'stop' ? 'Stopping oMLX…' : 'Running ' + verb + ', then waiting for oMLX to answer (up to a minute)…');
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/service/' + verb, { method: 'POST', headers: { 'X-CSRF-Token': token } });
+            if (resp.status === 401) { location.href = '/'; return; }
+            const data = await resp.json().catch(() => ({}));
+            say(data.message || (resp.ok ? 'Done.' : 'Failed (' + resp.status + ')'), !resp.ok);
+        } catch (e) {
+            say('Could not reach the gateway.', true);
+        }
+        running = false;
+        load();
+        document.dispatchEvent(new CustomEvent('engine:service'));
+    }
+    head.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-svc], [data-svcconfirm], [data-svccancel]');
+        if (!btn) return;
+        if (btn.dataset.svccancel !== undefined) { confirmBox.hidden = true; return; }
+        if (btn.dataset.svcconfirm) { confirmBox.hidden = true; run(btn.dataset.svcconfirm); return; }
+        if (!btn.dataset.warn) { run(btn.dataset.svc); return; }
+        confirmBox.replaceChildren();
+        const p = document.createElement('p');
+        p.textContent = btn.dataset.warn;
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn btn-small' + (btn.dataset.svc === 'stop' ? ' btn-danger' : '');
+        yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.textContent.trim();
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn btn-outline btn-small';
+        no.dataset.svccancel = ''; no.textContent = 'Cancel';
+        confirmBox.append(p, yes, ' ', no);
+        confirmBox.hidden = false;
+        yes.focus();
+    });
+    load();
+    setInterval(load, 10000);
+})();
+// Host & logs tab: the supervisor card, host readings (every 5 s) and the log
+// (every 3 s while Follow is on) load after the page.
+(function () {
+    const root = document.getElementById('service');
+    if (!root) return;
+    const id = root.dataset.engineId;
+    const status = document.getElementById('svc-status');
+    const hostBox = document.getElementById('svc-host');
+    const logBox = document.getElementById('svc-log');
+    const q = document.getElementById('svc-log-q');
+    const follow = document.getElementById('svc-log-follow');
+    const canCopy = !!(navigator.clipboard && window.isSecureContext);
+    let level = 'info';
     async function into(box, path) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/service' + path);
@@ -968,51 +1069,44 @@
             if (box.getAttribute('aria-busy') === 'true') box.textContent = 'Could not reach the gateway — retrying…';
         }
     }
+    function loadStatus() {
+        return into(status, '').then(function () {
+            if (canCopy) status.querySelectorAll('[data-copy]').forEach(function (b) { b.hidden = false; });
+        });
+    }
     function loadLog() {
         const keep = logBox.querySelector('.svc-log-box');
         const atEnd = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
-        return into(logBox, '/log?level=' + encodeURIComponent(level.value) + '&q=' + encodeURIComponent(q.value)).then(function () {
+        const focused = logBox.contains(document.activeElement) ? document.activeElement.dataset.level : undefined;
+        return into(logBox, '/log?level=' + encodeURIComponent(level) + '&q=' + encodeURIComponent(q.value)).then(function () {
             const b = logBox.querySelector('.svc-log-box');
             if (b && atEnd) b.scrollTop = b.scrollHeight;
+            if (focused) {
+                const again = logBox.querySelector('[data-level="' + focused + '"]');
+                if (again) again.focus();
+            }
         });
     }
     let qTimer = null;
-    level.addEventListener('change', loadLog);
     q.addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(loadLog, 300); });
-    async function run(verb) {
-        status.querySelectorAll('[data-svc]').forEach(function (b) { b.disabled = true; });
-        say(verb === 'stop' ? 'Stopping oMLX…' : 'Running ' + verb + ', then waiting for oMLX to answer (up to a minute)…');
-        try {
-            const resp = await fetch('/admin/engines/' + id + '/service/' + verb, { method: 'POST', headers: { 'X-CSRF-Token': token } });
-            if (resp.status === 401) { location.href = '/'; return; }
-            const data = await resp.json().catch(() => ({}));
-            say(data.message || (resp.ok ? 'Done.' : 'Failed (' + resp.status + ')'), !resp.ok);
-        } catch (e) {
-            say('Could not reach the gateway.', true);
-        }
-        into(status, '');
+    logBox.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-level]');
+        if (!b) return;
+        level = b.dataset.level;
         loadLog();
-    }
-    status.addEventListener('click', function (e) {
-        const btn = e.target.closest('[data-svc], [data-svcconfirm], [data-svccancel]');
-        if (!btn) return;
-        const box = status.querySelector('.svc-confirm');
-        if (btn.dataset.svccancel !== undefined) { box.hidden = true; return; }
-        if (btn.dataset.svcconfirm) { box.hidden = true; run(btn.dataset.svcconfirm); return; }
-        if (!btn.dataset.warn) { run(btn.dataset.svc); return; }
-        box.replaceChildren();
-        const p = document.createElement('p');
-        p.textContent = btn.dataset.warn;
-        const yes = document.createElement('button');
-        yes.type = 'button'; yes.className = 'btn btn-small' + (btn.dataset.svc === 'stop' ? ' btn-danger' : '');
-        yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.textContent.trim();
-        const no = document.createElement('button');
-        no.type = 'button'; no.className = 'btn btn-outline btn-small';
-        no.dataset.svccancel = ''; no.textContent = 'Cancel';
-        box.append(p, yes, ' ', no);
-        box.hidden = false;
     });
-    into(status, '');
+    status.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-copy]');
+        if (!b) return;
+        navigator.clipboard.writeText(b.dataset.copy).then(function () {
+            const label = b.getAttribute('aria-label');
+            b.classList.add('is-copied');
+            b.setAttribute('aria-label', 'Copied');
+            setTimeout(function () { b.classList.remove('is-copied'); b.setAttribute('aria-label', label); }, 1500);
+        });
+    });
+    document.addEventListener('engine:service', function () { loadStatus(); loadLog(); });
+    loadStatus();
     into(hostBox, '/host');
     loadLog();
     setInterval(function () { into(hostBox, '/host'); }, 5000);
