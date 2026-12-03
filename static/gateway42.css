@@ -1,13 +1,14 @@
 /* ════════════════════════════════════════════════════════════════════════════
-   Gateway42. — console rules on top of the org42.net stylesheet
-   static/org42.css is org42.net's assets/css/styles.css, byte for byte (copy
-   it again to sync; never edit it here). It supplies the tokens (light :root,
-   [data-theme="dark"]), reset and base, the colour fields, focus ring,
-   typography, .eyebrow, .btn, .chip, .card, form fields and .hero-net. Every
-   page sets <html data-theme="dark">, so the site's dark theme applies.
-   This file holds only what the site has no rule for: the console's own
-   components, and the few overrides it needs, each marked "Override".
-   ════════════════════════════════════════════════════════════════════════════ */
+Gateway42. — console rules on top of the org42.net stylesheet
+static/org42.css is org42.net's assets/css/styles.css, byte for byte (copy
+it again to sync; never edit it here). It supplies the tokens (light :root,
+[data-theme="dark"]), reset and base, the colour fields, focus ring,
+typography, .eyebrow, .btn, .chip, .card, form fields and .hero-net. Every
+page sets <html data-theme="dark">, so the site's dark theme applies.
+This file holds only what the site has no rule for: the console's own
+components, and the few overrides it needs, each marked "Override".
+════════════════════════════════════════════════════════════════════════════ */
+
 
 /* Tokens the site does not define, from the Org42. design system (tokens.json) */
 :root {
@@ -16,7 +17,6 @@
     --md-on-tertiary-container: #133038;
     --md-error-container: #FFDAD6;
     --md-on-error-container: #410002;
-
     /* Logs need a warning tone that 5xx red can be told apart from by lightness. */
     --gw-warn: #8A5A00;
     --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -29,22 +29,28 @@
     --md-on-tertiary-container: #B8E8E4;
     --md-error-container: #93000A;
     --md-on-error-container: #FFDAD6;
-
     --gw-warn: #E6C07B;
 }
 
 /* Additions to the site's body: the login page centres its content in a
    full-height flex column, and hero-net.js sizes its canvas to the body. */
-body { min-height: 100vh; }
+body {
+    min-height: 100vh;
+}
 
 /* Override: the site pads the body on phones for its bottom navigation bar,
    which the console does not have. */
 @media (max-width: 920px) {
-    body { padding-bottom: 0; }
+    body {
+        padding-bottom: 0;
+    }
 }
 
 /* ── App shell: sidebar + main content ── */
-.app-shell { display: flex; min-height: 100vh; }
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+}
 
 /* ── Sidebar: brand, navigation, engine status, account ── */
 .sidebar {
@@ -66,8 +72,15 @@ body { min-height: 100vh; }
 
 /* The brand link and the theme toggle (the site's .dark-mode-toggle); the
    toggle sits beside the logo. */
-.brand-row { position: relative; }
-.brand-row .dark-mode-toggle { position: absolute; top: -1px; right: 0; }
+.brand-row {
+    position: relative;
+}
+
+.brand-row .dark-mode-toggle {
+    position: absolute;
+    top: -1px;
+    right: 0;
+}
 
 .brand-block {
     display: flex;
@@ -77,14 +90,38 @@ body { min-height: 100vh; }
     border-bottom: 1px solid var(--md-outline-variant);
     text-decoration: none;
 }
-/* Same treatment as the org42.net logo in dark mode: the mark goes solid white. */
-.brand-logo    { height: 30px; width: auto; align-self: flex-start; }
-/* The colour logo; in dark the mark goes solid white, as on org42.net. */
-[data-theme="dark"] .brand-logo { filter: brightness(0) invert(1) opacity(.9); }
-.brand-tagline { font-size: .8125rem; line-height: 1.45; color: var(--md-on-surface-variant); }
 
-.sidebar-nav { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.sidebar-nav li { margin: 0; }
+/* Same treatment as the org42.net logo in dark mode: the mark goes solid white. */
+.brand-logo {
+    height: 30px;
+    width: auto;
+    align-self: flex-start;
+}
+
+/* The colour logo; in dark the mark goes solid white, as on org42.net. */
+[data-theme="dark"] .brand-logo {
+    filter: brightness(0) invert(1) opacity(.9);
+}
+
+.brand-tagline {
+    font-size: .8125rem;
+    line-height: 1.45;
+    color: var(--md-on-surface-variant);
+}
+
+.sidebar-nav {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sidebar-nav li {
+    margin: 0;
+}
+
 .sidebar-nav a {
     display: flex;
     align-items: center;
@@ -97,13 +134,31 @@ body { min-height: 100vh; }
     font-size: .9375rem;
     transition: color .2s var(--ease-standard), background-color .2s var(--ease-standard);
 }
+
 .sidebar-nav svg {
-    width: 18px; height: 18px; flex: none;
-    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
-.sidebar-nav a:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
-.sidebar-nav a.active { background: var(--md-primary-container); color: var(--md-on-primary-container); }
-.sidebar-nav a.active svg { color: var(--md-primary); }
+
+.sidebar-nav a:hover {
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+}
+
+.sidebar-nav a.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.sidebar-nav a.active svg {
+    color: var(--md-primary);
+}
 
 /* Engine status from the probe cache (see navEngines). */
 .engine-box {
@@ -116,74 +171,201 @@ body { min-height: 100vh; }
     gap: 12px;
     font-size: .84375rem;
 }
+
 .engine-box-title {
     margin: 0;
-    font-size: .75rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
+    font-size: .75rem;
+    font-weight: 500;
+    letter-spacing: .06em;
+    text-transform: uppercase;
     color: var(--md-on-surface-variant);
 }
-.engine-row   { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--md-on-surface); }
-.engine-name  { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.engine-state { margin-left: auto; font-size: .78125rem; color: var(--md-on-surface-variant); text-transform: capitalize; }
-.engine-dot   { width: 7px; height: 7px; flex: none; border-radius: var(--shape-full); background: var(--md-outline); }
-.engine-online .engine-dot    { background: var(--md-tertiary); }
-.engine-online .engine-state  { color: var(--md-tertiary); }
-.engine-offline .engine-dot   { background: var(--md-error); }
-.engine-offline .engine-state { color: var(--md-error); }
-.engine-none { color: var(--md-on-surface-variant); }
 
-.sidebar-account { display: flex; align-items: center; gap: 12px; padding: 0 8px 0 16px; }
-.account-avatar {
-    width: 36px; height: 36px; flex: none;
+.engine-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    color: var(--md-on-surface);
+}
+
+.engine-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.engine-state {
+    margin-left: auto;
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+    text-transform: capitalize;
+}
+
+.engine-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
     border-radius: var(--shape-full);
-    display: grid; place-items: center;
+    background: var(--md-outline);
+}
+
+.engine-online .engine-dot {
+    background: var(--md-tertiary);
+}
+
+.engine-online .engine-state {
+    color: var(--md-tertiary);
+}
+
+.engine-offline .engine-dot {
+    background: var(--md-error);
+}
+
+.engine-offline .engine-state {
+    color: var(--md-error);
+}
+
+.engine-none {
+    color: var(--md-on-surface-variant);
+}
+
+.sidebar-account {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 8px 0 16px;
+}
+
+.account-avatar {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: var(--shape-full);
+    display: grid;
+    place-items: center;
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
-    font-size: .8125rem; font-weight: 500;
+    font-size: .8125rem;
+    font-weight: 500;
 }
-.account-name { font-size: .875rem; }
-.logout-form  { margin-left: auto; }
+
+.account-name {
+    font-size: .875rem;
+}
+
+.logout-form {
+    margin-left: auto;
+}
 
 /* Phones and narrow windows: the sidebar becomes a top block; the nav scrolls in a row. */
 @media (max-width: 900px) {
-    .app-shell { flex-direction: column; }
-    .sidebar {
-        position: static; height: auto; flex: none;
-        flex-direction: row; flex-wrap: wrap; align-items: center;
-        gap: 12px; padding: 12px 16px;
-        border-right: 0; border-bottom: 1px solid var(--md-outline-variant);
+    .app-shell {
+        flex-direction: column;
     }
-    .brand-block { padding: 0; border-bottom: 0; }
-    .brand-row { display: flex; align-items: center; gap: 8px; }
-    .brand-row .dark-mode-toggle { position: static; }
-    .brand-tagline { display: none; }
-    .engine-box { display: none; }
-    .sidebar-account { margin-left: auto; padding: 0; }
-    .sidebar nav { order: 5; width: 100%; overflow-x: auto; }
-    .sidebar-nav { flex-direction: row; }
-    .sidebar-nav a { white-space: nowrap; }
+
+    .sidebar {
+        position: static;
+        height: auto;
+        flex: none;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 16px;
+        border-right: 0;
+        border-bottom: 1px solid var(--md-outline-variant);
+    }
+
+    .brand-block {
+        padding: 0;
+        border-bottom: 0;
+    }
+
+    .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .brand-row .dark-mode-toggle {
+        position: static;
+    }
+
+    .brand-tagline {
+        display: none;
+    }
+
+    .engine-box {
+        display: none;
+    }
+
+    .sidebar-account {
+        margin-left: auto;
+        padding: 0;
+    }
+
+    .sidebar nav {
+        order: 5;
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    .sidebar-nav {
+        flex-direction: row;
+    }
+
+    .sidebar-nav a {
+        white-space: nowrap;
+    }
 }
 
 /* ── Main content area ── */
-.main-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 /* Capped: past ~1280px, lines and table rows get too long to scan. */
-.content-wrap { width: 100%; max-width: 1280px; margin: 0 auto; padding: clamp(20px, 4vw, 48px); flex: 1; }
+.content-wrap {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: clamp(20px, 4vw, 48px);
+    flex: 1;
+}
 
 .site-footer {
     background: #04090F;
     color: #EDF2F5;
     font-size: .875rem;
 }
+
 .site-footer-inner {
-    max-width: 1280px; margin: 0 auto;
+    max-width: 1280px;
+    margin: 0 auto;
     padding: 28px clamp(20px, 4vw, 48px);
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
 }
-.site-footer strong { font-weight: 500; }
+
+.site-footer strong {
+    font-weight: 500;
+}
+
 /* The footer stays near-black in both themes, so its muted text is fixed too. */
-.site-footer .muted { color: rgba(237, 242, 245, .72); }
+.site-footer .muted {
+    color: rgba(237, 242, 245, .72);
+}
 
 /* ── Cards: org42.net's .card (flat, shape-xl, surface-container-highest in dark) ── */
-.card-light { padding: 28px; }
+.card-light {
+    padding: 28px;
+}
 
 .link {
     color: var(--md-primary);
@@ -191,7 +373,10 @@ body { min-height: 100vh; }
     text-underline-offset: 3px;
     font-weight: 500;
 }
-.link:hover { color: var(--md-on-primary-container); }
+
+.link:hover {
+    color: var(--md-on-primary-container);
+}
 
 .card h2 {
     font-size: 1.375rem;
@@ -258,13 +443,15 @@ label {
    The site's variants only set --btn-bg, --btn-fg and --btn-ring; the console
    adds two more the same way, and a compact size for table rows. */
 .btn-danger {
-	--btn-bg: var(--md-secondary);
-	--btn-fg: var(--md-on-secondary);
+    --btn-bg: var(--md-secondary);
+    --btn-fg: var(--md-on-secondary);
 }
+
 .btn-warning {
     --btn-bg: var(--md-secondary-container);
     --btn-fg: var(--md-on-secondary-container);
 }
+
 .btn-small {
     min-height: 32px;
     padding: 4px 14px;
@@ -345,46 +532,114 @@ label {
     font-size: .875rem;
     margin-bottom: 16px;
 }
+
 .flash-error {
     background: color-mix(in srgb, var(--md-error-container) 40%, transparent);
     color: var(--md-on-error-container);
 }
+
 .flash-success {
     background: var(--md-tertiary-container);
     color: var(--md-on-tertiary-container);
 }
 
 /* ── Layout utilities ── */
-.ml-auto      { margin-left: auto; }
-.centered-page { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
-.flex-row     { display: flex; gap: 10px; flex-wrap: wrap; }
+.ml-auto {
+    margin-left: auto;
+}
+
+.centered-page {
+    min-height: 60vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.flex-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
 
 /* ── Card variants ── */
-.card-mt     { margin-top: 24px; }
+.card-mt {
+    margin-top: 24px;
+}
+
 /* Small cards (one short form each) pair up on wide screens; tables keep a full-width row. */
-.card-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; margin-top: 24px; align-items: stretch; }
-.card-row > .card { display: flex; flex-direction: column; }
-.card-row > .card > form { margin-top: auto; }
+.card-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    gap: 24px;
+    margin-top: 24px;
+    align-items: stretch;
+}
+
+.card-row>.card {
+    display: flex;
+    flex-direction: column;
+}
+
+.card-row>.card>form {
+    margin-top: auto;
+}
+
 .card-danger {
     background:
         linear-gradient(180deg, color-mix(in srgb, var(--md-secondary-container) 45%, transparent), color-mix(in srgb, var(--md-secondary-container) 20%, transparent)),
         var(--md-surface-container);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-error) 18%, transparent);
 }
-.card-danger h2 { color: var(--md-on-secondary-container); }
+
+.card-danger h2 {
+    color: var(--md-on-secondary-container);
+}
 
 /* ── Tables ── */
-.table-wrap  { padding: 0; overflow: hidden; }
-.scroll-x    { overflow-x: auto; }
-.table-empty { text-align: center; padding: 40px; color: var(--md-on-surface-variant); }
-.table-count { font-size: .78125rem; color: var(--md-on-surface-variant); margin-top: 8px; }
+.table-wrap {
+    padding: 0;
+    overflow: hidden;
+}
+
+.scroll-x {
+    overflow-x: auto;
+}
+
+.table-empty {
+    text-align: center;
+    padding: 40px;
+    color: var(--md-on-surface-variant);
+}
+
+.table-count {
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+    margin-top: 8px;
+}
 
 /* ── Toolbar ── */
-.toolbar       { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
-.toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.toolbar-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
 
 /* ── Form controls ── */
-label.inline { display: inline; margin: 0; white-space: nowrap; }
+label.inline {
+    display: inline;
+    margin: 0;
+    white-space: nowrap;
+}
+
 .select-sm {
     min-height: 36px;
     background: var(--md-surface-container-low);
@@ -396,7 +651,6 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     font-size: .84375rem;
     cursor: pointer;
     outline: none;
-
 }
 
 .select-md {
@@ -412,10 +666,19 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     outline: none;
 }
 
+.form-inline {
+    display: inline;
+}
 
-.form-inline { display: inline; }
 /* A classic form: one field per row, at a width that suits typed values rather than the card's. */
-.form-stack { display: flex; flex-direction: column; gap: 16px; max-width: 560px; margin-bottom: 20px; }
+.form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 560px;
+    margin-bottom: 20px;
+}
+
 .form-stack select {
     width: 100%;
     min-height: 44px;
@@ -427,15 +690,36 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     border: 1px solid var(--md-outline);
     border-radius: var(--shape-md);
 }
+
 /* Short fields side by side, e.g. the three password fields. */
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 12px 16px; align-items: end; }
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+    gap: 12px 16px;
+    align-items: end;
+}
 
 /* ── Pagination ── */
-.pagination { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.pagination {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
 
 /* ── Text utilities ── */
-.text-hint    { font-size: .78125rem; color: var(--md-on-surface-variant); white-space: nowrap; }
-.section-desc { font-size: .875rem; color: var(--md-on-surface-variant); margin-bottom: 16px; }
+.text-hint {
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+}
+
+.section-desc {
+    font-size: .875rem;
+    color: var(--md-on-surface-variant);
+    margin-bottom: 16px;
+}
 
 /* ── Model tags ── */
 .model-tag {
@@ -447,6 +731,7 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     border-radius: var(--shape-full);
     color: var(--md-on-surface);
 }
+
 /* Inline "×" that deletes the model named by the tag it sits in. */
 .tag-del {
     appearance: none;
@@ -459,11 +744,25 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     color: var(--md-on-surface-variant);
     cursor: pointer;
 }
-.tag-del:hover, .tag-del:focus-visible { color: var(--md-error); }
+
+.tag-del:hover,
+.tag-del:focus-visible {
+    color: var(--md-error);
+}
+
 /* oMLX models: a dot for the load state, and a Load / Unload action. */
-.model-tag.is-loaded { border-color: color-mix(in srgb, var(--md-tertiary) 45%, transparent); }
-.model-state { color: var(--md-on-surface-variant); }
-.model-tag.is-loaded .model-state { color: var(--md-tertiary); }
+.model-tag.is-loaded {
+    border-color: color-mix(in srgb, var(--md-tertiary) 45%, transparent);
+}
+
+.model-state {
+    color: var(--md-on-surface-variant);
+}
+
+.model-tag.is-loaded .model-state {
+    color: var(--md-tertiary);
+}
+
 .tag-act {
     appearance: none;
     background: none;
@@ -477,35 +776,85 @@ label.inline { display: inline; margin: 0; white-space: nowrap; }
     cursor: pointer;
     text-decoration: underline dotted;
 }
-.tag-act:hover, .tag-act:focus-visible { color: var(--md-on-primary-container); }
+
+.tag-act:hover,
+.tag-act:focus-visible {
+    color: var(--md-on-primary-container);
+}
 
 /* ── Dialog card ── */
-.dialog-card { width: 100%; max-width: 480px; }
+.dialog-card {
+    width: 100%;
+    max-width: 480px;
+}
 
 /* ── Pull progress widget ── */
 .pull-status {
     display: none;
     margin-top: 16px;
     padding: 14px 16px;
-    background: var(--md-surface-container-low);
-    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container);
+    /*border: 1px solid var(--md-outline-variant);*/
     border-radius: var(--shape-md);
 }
-.pull-status-row  { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.pull-status-text { font-size: .84375rem; color: var(--md-on-surface-variant); }
-.pull-pct         { font-size: .78125rem; font-weight: 500; color: var(--md-primary); font-variant-numeric: tabular-nums; }
-.pull-bar         { height: 8px; background: var(--md-surface-container-highest); border-radius: var(--shape-full); overflow: hidden; }
-.pull-bar-fill    { height: 100%; background: var(--md-primary); border-radius: var(--shape-full); width: 0%; transition: width .3s ease; }
-.pull-bytes       { font-size: .78125rem; color: var(--md-on-surface-variant); margin-top: 6px; }
+
+.pull-status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    /*
+    margin-bottom: 8px;
+    */
+}
+
+.pull-status-text {
+    font-size: .84375rem;
+    color: var(--md-primary);
+}
+
+.pull-pct {
+    font-size: .78125rem;
+    font-weight: 500;
+    color: var(--md-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.pull-bar {
+    height: 8px;
+    background: var(--md-surface-container-highest);
+    border-radius: var(--shape-full);
+    overflow: hidden;
+}
+
+.pull-bar-fill {
+    height: 100%;
+    background: var(--md-primary);
+    border-radius: var(--shape-full);
+    width: 0%;
+    transition: width .3s ease;
+}
+
+.pull-bytes {
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+    margin-top: 6px;
+}
 
 /* ── State ── */
 /* Toggled by the page scripts. !important because it has to win over any
    display a component class sets (.btn is inline-flex, for one), which is
    what an inline style="display:none" used to do. */
-.is-hidden { display: none !important; }
+.is-hidden {
+    display: none !important;
+}
 
 /* Holds the inline SVG filter definitions, if a page has any; takes no space. */
-.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.svg-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
 
 /* ════════════════════════════════════════════════════════════════════════════
    Login page (login.html, <body class="login-page">)
@@ -520,7 +869,11 @@ body.login-page {
 
 /* The org42.net hero network (static/js/hero-net.js) is styled by the site's
    .hero-net; the page content just has to sit above it. */
-.login-bar, .login-stack { position: relative; z-index: 1; }
+.login-bar,
+.login-stack {
+    position: relative;
+    z-index: 1;
+}
 
 .login-bar {
     height: 64px;
@@ -531,11 +884,22 @@ body.login-page {
     border-bottom: 1px solid var(--md-outline-variant);
     background: color-mix(in srgb, var(--md-surface-container-low) 60%, transparent);
 }
-.login-bar .brand-logo { height: 28px; align-self: center; }
+
+.login-bar .brand-logo {
+    height: 28px;
+    align-self: center;
+}
+
 /* Right end of the bar, where org42.net has it */
-.login-bar .dark-mode-toggle { margin-left: auto; align-self: center; }
+.login-bar .dark-mode-toggle {
+    margin-left: auto;
+    align-self: center;
+}
+
 .login-wordmark {
-    font-size: .6875rem; letter-spacing: .12em; text-transform: uppercase;
+    font-size: .6875rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
     color: var(--md-on-surface-variant);
     border-left: 1px solid var(--md-outline-variant);
     padding-left: 12px;
@@ -552,8 +916,12 @@ body.login-page {
     gap: clamp(40px, 7vw, 96px);
     align-items: center;
 }
+
 /* The site's .eyebrow, spaced like its .hero-copy .eyebrow. */
-.login-eyebrow { margin: 0 0 var(--sp-6); }
+.login-eyebrow {
+    margin: 0 0 var(--sp-6);
+}
+
 .login-hero {
     font-size: clamp(2.5rem, 4.6vw, 3.75rem);
     font-weight: 300;
@@ -563,7 +931,12 @@ body.login-page {
     text-wrap: balance;
     margin: 0;
 }
-.login-hero em { font-style: normal; color: var(--md-secondary); }
+
+.login-hero em {
+    font-style: normal;
+    color: var(--md-secondary);
+}
+
 .login-lede {
     margin: 24px 0 0;
     max-width: 46ch;
@@ -586,37 +959,82 @@ body.login-page {
     min-height: 48px;
     font-size: .9375rem;
 }
-.login-title   { font-size: 1.375rem; font-weight: 500; color: var(--md-on-surface); margin: 0; }
-.login-warning { font-size: .875rem; color: var(--md-on-surface-variant); margin: 4px 0 24px; }
+
+.login-title {
+    font-size: 1.375rem;
+    font-weight: 500;
+    color: var(--md-on-surface);
+    margin: 0;
+}
+
+.login-warning {
+    font-size: .875rem;
+    color: var(--md-on-surface-variant);
+    margin: 4px 0 24px;
+}
 
 @media (max-width: 860px) {
-    .login-stack { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-block: 32px; }
-    .login-page .card { justify-self: stretch; max-width: none; padding: 28px; }
-    .login-lede { display: none; }
+    .login-stack {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+        padding-block: 32px;
+    }
+
+    .login-page .card {
+        justify-self: stretch;
+        max-width: none;
+        padding: 28px;
+    }
+
+    .login-lede {
+        display: none;
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
    Help page (help.html)
    ════════════════════════════════════════════════════════════════════════════ */
-.help-section { margin-top: 24px; margin-bottom: 32px; }
-.help-section p, .help-section ul, .help-section ol { max-width: 90ch; }
-.help-section p, .help-section li {
+.help-section {
+    margin-top: 24px;
+    margin-bottom: 32px;
+}
+
+.help-section p,
+.help-section ul,
+.help-section ol {
+    max-width: 90ch;
+}
+
+.help-section p,
+.help-section li {
     font-size: .9375rem;
     color: var(--md-on-surface);
     line-height: 1.7;
 }
-.help-section ul, .help-section ol {
+
+.help-section ul,
+.help-section ol {
     padding-left: 20px;
     margin-top: 8px;
 }
-.help-section li { margin-bottom: 4px; }
+
+.help-section li {
+    margin-bottom: 4px;
+}
+
 .help-section h3 {
     font-size: 1.0625rem;
     font-weight: 500;
     color: var(--md-on-surface);
     margin: 24px 0 8px;
 }
-.help-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+
+.help-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+}
+
 .help-table th {
     text-align: left;
     font-size: .75rem;
@@ -627,6 +1045,7 @@ body.login-page {
     padding: 8px 12px;
     border-bottom: 1px solid var(--md-outline-variant);
 }
+
 .help-table td {
     font-size: .875rem;
     color: var(--md-on-surface);
@@ -634,8 +1053,15 @@ body.login-page {
     border-bottom: 1px solid var(--md-outline-variant);
     vertical-align: top;
 }
-.help-table tr:last-child td { border-bottom: none; }
-.help-table td:first-child { white-space: nowrap; }
+
+.help-table tr:last-child td {
+    border-bottom: none;
+}
+
+.help-table td:first-child {
+    white-space: nowrap;
+}
+
 /* Scoped, not bare `code` / `pre`: Tailwind's preflight styles both with an
    equally specific element selector and is injected after this file, so a
    bare selector here would lose to it. */
@@ -648,6 +1074,7 @@ body.login-page {
     padding: 1px 6px;
     color: var(--md-on-primary-container);
 }
+
 .help-section pre {
     font-family: var(--font-mono);
     background: var(--md-surface-container-lowest);
@@ -660,6 +1087,7 @@ body.login-page {
     margin-top: 8px;
     line-height: 1.6;
 }
+
 .pill {
     display: inline-block;
     font-size: .7rem;
@@ -669,8 +1097,16 @@ body.login-page {
     vertical-align: middle;
     margin-left: 4px;
 }
-.pill-get  { background: var(--md-tertiary-container);  color: var(--md-on-tertiary-container); }
-.pill-post { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+
+.pill-get {
+    background: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+.pill-post {
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
 
 /* ════════════════════════════════════════════════════════════════════════════
    Page components
@@ -678,28 +1114,65 @@ body.login-page {
    container: these replace inline styles, which outranked rules like
    `.data-table td` and `input[type="number"]`; a bare class would not.
    ════════════════════════════════════════════════════════════════════════════ */
-
 /* Fixed column widths */
-.data-table .col-80  { width: 80px; }
-.data-table .col-90  { width: 90px; }
-.data-table .col-100 { width: 100px; }
-.data-table .col-110 { width: 110px; }
-.data-table .col-120 { width: 120px; }
-.data-table .col-140 { width: 140px; }
-.data-table .col-160 { width: 160px; }
-.data-table .col-180 { width: 180px; }
-.data-table .col-200 { width: 200px; }
-.data-table .col-badge { min-width: 100px; max-width: 200px; }
-.data-table .cell-nowrap { white-space: nowrap; }
+.data-table .col-80 {
+    width: 80px;
+}
+
+.data-table .col-90 {
+    width: 90px;
+}
+
+.data-table .col-100 {
+    width: 100px;
+}
+
+.data-table .col-110 {
+    width: 110px;
+}
+
+.data-table .col-120 {
+    width: 120px;
+}
+
+.data-table .col-140 {
+    width: 140px;
+}
+
+.data-table .col-160 {
+    width: 160px;
+}
+
+.data-table .col-180 {
+    width: 180px;
+}
+
+.data-table .col-200 {
+    width: 200px;
+}
+
+.data-table .col-badge {
+    min-width: 100px;
+    max-width: 200px;
+}
+
+.data-table .cell-nowrap {
+    white-space: nowrap;
+}
 
 /* A hint that may wrap (the default .text-hint does not) */
-.text-hint.wraps { white-space: normal; }
+.text-hint.wraps {
+    white-space: normal;
+}
 
 /* ── Dashboard ── */
 /* Header: the org42.net hero pattern (eyebrow, light display headline with one
    emphasised word, lede) with the page's two main actions beside it. */
 .dash-head {
-    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
     gap: 24px 40px;
     margin: 8px 0 28px;
 }
@@ -710,13 +1183,43 @@ body.login-page {
    scrolls. The canvas inside is the site's .hero-net (absolute, inset 0,
    20% opacity, hidden below 920px). Layers: body::before's colour fields
    (-1), this (0), the page (1). */
-.hero-backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
-.app-shell { position: relative; z-index: 1; }
-.dash-head-text { flex: 1 1 520px; min-width: 0; }
-.dash-head-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.dash-eyebrow { margin: 0 0 16px; }
-.page-title { margin: 0; text-wrap: balance; }
-.page-title em { font-style: normal; color: var(--md-secondary); }
+.hero-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.app-shell {
+    position: relative;
+    z-index: 1;
+}
+
+.dash-head-text {
+    flex: 1 1 520px;
+    min-width: 0;
+}
+
+.dash-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.dash-eyebrow {
+    margin: 0 0 16px;
+}
+
+.page-title {
+    margin: 0;
+    text-wrap: balance;
+}
+
+.page-title em {
+    font-style: normal;
+    color: var(--md-secondary);
+}
+
 .dash-lede {
     margin: 16px 0 0;
     max-width: 62ch;
@@ -725,7 +1228,10 @@ body.login-page {
     color: var(--md-on-surface-variant);
     font-style: italic;
 }
-html { scroll-padding-top: 24px; }
+
+html {
+    scroll-padding-top: 24px;
+}
 
 /* Key figures: the highest tonal tier, so they sit forward of the cards. */
 .kpi-grid {
@@ -735,10 +1241,23 @@ html { scroll-padding-top: 24px; }
     gap: 16px;
     margin-bottom: 24px;
 }
-@media (min-width: 1280px) { .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 520px)  { .kpi-grid { grid-template-columns: minmax(0, 1fr); } }
+
+@media (min-width: 1280px) {
+    .kpi-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 520px) {
+    .kpi-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 .kpi {
-    display: flex; flex-direction: column; gap: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     padding: 22px 24px;
     border-radius: var(--shape-xl);
     min-width: 0;
@@ -746,9 +1265,10 @@ html { scroll-padding-top: 24px; }
     /*
     */
 }
-.kpi-label { 
-    font-size: .8125rem; 
-    color: var(--md-primary); 
+
+.kpi-label {
+    font-size: .8125rem;
+    color: var(--md-primary);
     font-weight: 500;
 }
 
@@ -761,48 +1281,159 @@ html { scroll-padding-top: 24px; }
     white-space: nowrap;
     color: var(--md-primary);
 }
-.kpi-note { font-size: .8125rem; color: var(--md-primary); }
-.kpi.is-alert .kpi-note { color: var(--md-error); }
 
-.data-table .empty-row { text-align: center; padding: 20px; }
-.data-table input.rate-input { width: 72px; min-height: 34px; padding: 4px 8px; }
-.flex-row.row-actions { gap: 6px; }
+.kpi-note {
+    font-size: .8125rem;
+    color: var(--md-primary);
+}
+
+.kpi.is-alert .kpi-note {
+    color: var(--md-error);
+}
+
+.data-table .empty-row {
+    text-align: center;
+    padding: 20px;
+}
+
+.data-table input.rate-input {
+    width: 72px;
+    min-height: 34px;
+    padding: 4px 8px;
+}
+
+.flex-row.row-actions {
+    gap: 6px;
+}
 
 /* Token usage. The window switcher reuses .pagination .page-btn rather than
    inventing a second pill style; only its baseline alignment is its own. */
-.flex-row.usage-toolbar { align-items: baseline; gap: 16px; margin-bottom: 16px; }
-.data-table td.usage-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--md-on-surface-variant); }
-.data-table td.usage-num.is-lead { color: var(--md-on-surface); font-weight: 500; }
-.data-table tr.usage-client-row > td { background: color-mix(in srgb, var(--md-surface-container-high) 45%, transparent); }
-.data-table tr.usage-client-row:hover > td { background: var(--md-surface-container-high); }
-.data-table .usage-client { font-weight: 500; color: var(--md-on-surface); }
-.data-table .usage-note { display: block; margin-top: 3px; }
+.flex-row.usage-toolbar {
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.data-table td.usage-num {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface-variant);
+}
+
+.data-table td.usage-num.is-lead {
+    color: var(--md-on-surface);
+    font-weight: 500;
+}
+
+.data-table tr.usage-client-row>td {
+    background: color-mix(in srgb, var(--md-surface-container-high) 45%, transparent);
+}
+
+.data-table tr.usage-client-row:hover>td {
+    background: var(--md-surface-container-high);
+}
+
+.data-table .usage-client {
+    font-weight: 500;
+    color: var(--md-on-surface);
+}
+
+.data-table .usage-note {
+    display: block;
+    margin-top: 3px;
+}
+
 /* Indents a model tag under the client that spent the tokens. Anchored because
    it styles a cell, and `.data-table td` sets that cell's padding. */
-.data-table .cell-model { padding-left: 28px; }
-.usage-bar {
-    display: block; height: 8px; border-radius: var(--shape-full); overflow: hidden;
-    background: var(--md-surface-container-highest); min-width: 120px;
+.data-table .cell-model {
+    padding-left: 28px;
 }
-.usage-bar-fill { display: block; height: 100%; border-radius: var(--shape-full); background: var(--md-primary); }
+
+.usage-bar {
+    display: block;
+    height: 8px;
+    border-radius: var(--shape-full);
+    overflow: hidden;
+    background: var(--md-surface-container-highest);
+    min-width: 120px;
+}
+
+.usage-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--shape-full);
+    background: var(--md-primary);
+}
+
 /* Quantized bar widths. A data-driven width would have to be a style attribute,
    which static_css_test forbids, so Go computes the class instead (usageBarClass).
    Scoped to .usage-bar: a bare .ub-10 would not outrank `.data-table td`. */
-.usage-bar .ub-0   { width: 0; }
-.usage-bar .ub-10  { width: 10%; }
-.usage-bar .ub-20  { width: 20%; }
-.usage-bar .ub-30  { width: 30%; }
-.usage-bar .ub-40  { width: 40%; }
-.usage-bar .ub-50  { width: 50%; }
-.usage-bar .ub-60  { width: 60%; }
-.usage-bar .ub-70  { width: 70%; }
-.usage-bar .ub-80  { width: 80%; }
-.usage-bar .ub-90  { width: 90%; }
-.usage-bar .ub-100 { width: 100%; }
-.data-table tfoot td { border-top: 1px solid var(--md-outline); border-bottom: none; font-weight: 500; color: var(--md-on-surface); }
-.data-table tfoot .usage-foot-hint { font-weight: 400; }
-.usage-foot-note { font-size: .78125rem; color: var(--md-on-surface-variant); margin: 14px 0 0; }
-.usage-foot-note code { font-family: var(--font-mono); font-size: .75rem; color: var(--md-on-primary-container); }
+.usage-bar .ub-0 {
+    width: 0;
+}
+
+.usage-bar .ub-10 {
+    width: 10%;
+}
+
+.usage-bar .ub-20 {
+    width: 20%;
+}
+
+.usage-bar .ub-30 {
+    width: 30%;
+}
+
+.usage-bar .ub-40 {
+    width: 40%;
+}
+
+.usage-bar .ub-50 {
+    width: 50%;
+}
+
+.usage-bar .ub-60 {
+    width: 60%;
+}
+
+.usage-bar .ub-70 {
+    width: 70%;
+}
+
+.usage-bar .ub-80 {
+    width: 80%;
+}
+
+.usage-bar .ub-90 {
+    width: 90%;
+}
+
+.usage-bar .ub-100 {
+    width: 100%;
+}
+
+.data-table tfoot td {
+    border-top: 1px solid var(--md-outline);
+    border-bottom: none;
+    font-weight: 500;
+    color: var(--md-on-surface);
+}
+
+.data-table tfoot .usage-foot-hint {
+    font-weight: 400;
+}
+
+.usage-foot-note {
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+    margin: 14px 0 0;
+}
+
+.usage-foot-note code {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    color: var(--md-on-primary-container);
+}
 
 /* Token quotas. The bar reuses the quantized-width trick from the usage panel
    above: a data-driven width would have to be a style attribute, which
@@ -812,44 +1443,148 @@ html { scroll-padding-top: 24px; }
    Scoped to .quota-bar: a bare .qb-10 would not outrank `.data-table td`.
    The fill turns rose from 80%, as in the mockup: the budget needs attention. */
 .quota-bar {
-    display: block; height: 8px; border-radius: var(--shape-full); overflow: hidden;
-    background: var(--md-surface-container-highest); min-width: 120px;
+    display: block;
+    height: 8px;
+    border-radius: var(--shape-full);
+    overflow: hidden;
+    background: var(--md-surface-container-highest);
+    min-width: 120px;
 }
-.quota-bar-fill { display: block; height: 100%; border-radius: var(--shape-full); background: var(--md-primary); }
-.quota-bar .qb-80, .quota-bar .qb-90, .quota-bar .qb-100 { background: var(--md-secondary); }
-.quota-bar .qb-0   { width: 0; }
-.quota-bar .qb-10  { width: 10%; }
-.quota-bar .qb-20  { width: 20%; }
-.quota-bar .qb-30  { width: 30%; }
-.quota-bar .qb-40  { width: 40%; }
-.quota-bar .qb-50  { width: 50%; }
-.quota-bar .qb-60  { width: 60%; }
-.quota-bar .qb-70  { width: 70%; }
-.quota-bar .qb-80  { width: 80%; }
-.quota-bar .qb-90  { width: 90%; }
-.quota-bar .qb-100 { width: 100%; }
+
+.quota-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--shape-full);
+    background: var(--md-primary);
+}
+
+.quota-bar .qb-80,
+.quota-bar .qb-90,
+.quota-bar .qb-100 {
+    background: var(--md-secondary);
+}
+
+.quota-bar .qb-0 {
+    width: 0;
+}
+
+.quota-bar .qb-10 {
+    width: 10%;
+}
+
+.quota-bar .qb-20 {
+    width: 20%;
+}
+
+.quota-bar .qb-30 {
+    width: 30%;
+}
+
+.quota-bar .qb-40 {
+    width: 40%;
+}
+
+.quota-bar .qb-50 {
+    width: 50%;
+}
+
+.quota-bar .qb-60 {
+    width: 60%;
+}
+
+.quota-bar .qb-70 {
+    width: 70%;
+}
+
+.quota-bar .qb-80 {
+    width: 80%;
+}
+
+.quota-bar .qb-90 {
+    width: 90%;
+}
+
+.quota-bar .qb-100 {
+    width: 100%;
+}
 
 /* ── Settings ── */
-.flex-row.form-actions { padding-top: 4px; }
-.flex-row.tag-list     { gap: 6px; }
-.engines-wrap          { margin-bottom: 20px; }
-.text-hint.no-engines  { margin-bottom: 16px; }
-label.search-label     { margin-top: 16px; }
-.section-desc.flush    { margin-bottom: 0; }
-.flex-row.search-row   { margin-top: 6px; }
-.results-wrap          { margin-top: 20px; }
-.pull-status.is-open   { display: block; }
-.pull-status.below-results { margin-top: 20px; }
-.pull-status-text.is-error { color: var(--md-error); }
-.pull-status-text.is-ok    { color: var(--md-tertiary); }
-.test-draft-result { margin: 12px 0 0; min-height: 1.4em; }
-.search-input-narrow   { max-width: 320px; }
+.flex-row.form-actions {
+    padding-top: 4px;
+}
+
+.flex-row.tag-list {
+    gap: 6px;
+}
+
+.engines-wrap {
+    margin-bottom: 20px;
+}
+
+.text-hint.no-engines {
+    margin-bottom: 16px;
+}
+
+label.search-label {
+    margin-top: 16px;
+}
+
+.section-desc.flush {
+    margin-bottom: 0;
+}
+
+.flex-row.search-row {
+    margin-top: 6px;
+}
+
+.results-wrap {
+    margin-top: 20px;
+}
+
+.pull-status.is-open {
+    display: block;
+}
+
+.pull-status.below-results {
+    margin-top: 20px;
+}
+
+.pull-status-text.is-error {
+    color: var(--md-error);
+}
+
+.pull-status-text.is-ok {
+    color: var(--md-primary);
+}
+
+.test-draft-result {
+    margin: 12px 0 0;
+    min-height: 1.4em;
+}
+
+.search-input-narrow {
+    max-width: 320px;
+}
 
 /* ── Logs ── */
-.search-input   { max-width: 400px; }
-.logs-search    { margin-bottom: 20px; }
-.engine-status-toolbar { margin-bottom: 14px; }
-.toolbar-row    { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.search-input {
+    max-width: 400px;
+}
+
+.logs-search {
+    margin-bottom: 20px;
+}
+
+.engine-status-toolbar {
+    margin-bottom: 14px;
+}
+
+.toolbar-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
 
 /* Also the token-usage window switcher (see .usage-toolbar). */
 .pagination .page-btn {
@@ -866,68 +1601,203 @@ label.search-label     { margin-top: 16px; }
     text-decoration: none;
     transition: background-color .2s var(--ease-standard), color .2s var(--ease-standard);
 }
-.pagination .page-btn:hover { background: var(--md-surface-container-high); color: var(--md-on-surface); }
+
+.pagination .page-btn:hover {
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+}
+
 .pagination .page-btn.is-current {
     background: var(--md-primary-container);
     border-color: transparent;
     color: var(--md-on-primary-container);
 }
-.page-gap { color: var(--md-on-surface-variant); padding: 0 4px; }
-.table-empty .empty-term { color: var(--md-on-surface); }
 
-.data-table .log-ts     { white-space: nowrap; color: var(--md-on-surface-variant); font-size: .78125rem; font-variant-numeric: tabular-nums; }
-.data-table .log-client { color: var(--md-on-surface); }
-.data-table .log-ip     { color: var(--md-on-surface-variant); font-family: var(--font-mono); font-size: .8125rem; }
-.data-table .log-method { white-space: nowrap; color: var(--md-on-surface-variant); }
-.data-table .log-path   { color: var(--md-on-surface); font-family: var(--font-mono); font-size: .8125rem; }
-.data-table .log-logger { color: var(--md-on-surface-variant); white-space: nowrap; }
-.data-table .log-code   { white-space: nowrap; font-weight: 500; color: var(--md-tertiary); }
-.data-table .log-code.is-3xx { color: var(--md-primary); }
+.page-gap {
+    color: var(--md-on-surface-variant);
+    padding: 0 4px;
+}
+
+.table-empty .empty-term {
+    color: var(--md-on-surface);
+}
+
+.data-table .log-ts {
+    white-space: nowrap;
+    color: var(--md-on-surface-variant);
+    font-size: .78125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table .log-client {
+    color: var(--md-on-surface);
+}
+
+.data-table .log-ip {
+    color: var(--md-on-surface-variant);
+    font-family: var(--font-mono);
+    font-size: .8125rem;
+}
+
+.data-table .log-method {
+    white-space: nowrap;
+    color: var(--md-on-surface-variant);
+}
+
+.data-table .log-path {
+    color: var(--md-on-surface);
+    font-family: var(--font-mono);
+    font-size: .8125rem;
+}
+
+.data-table .log-logger {
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+}
+
+.data-table .log-code {
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--md-tertiary);
+}
+
+.data-table .log-code.is-3xx {
+    color: var(--md-primary);
+}
+
 .data-table .log-code.is-4xx,
-.data-table .log-code.is-warn  { color: var(--gw-warn); }
+.data-table .log-code.is-warn {
+    color: var(--gw-warn);
+}
+
 .data-table .log-code.is-5xx,
-.data-table .log-code.is-error { color: var(--md-error); }
-.data-table .log-code.is-info  { color: var(--md-on-surface-variant); }
+.data-table .log-code.is-error {
+    color: var(--md-error);
+}
+
+.data-table .log-code.is-info {
+    color: var(--md-on-surface-variant);
+}
 
 /* Request detail: the row expands in place under its summary row. */
-.data-table .log-model  { color: var(--md-on-surface); }
-.data-table .log-engine { color: var(--md-on-surface-variant); }
-.data-table .log-ms     { white-space: nowrap; color: var(--md-on-surface-variant); font-size: .78125rem; font-variant-numeric: tabular-nums; }
-.data-table .log-tokens { white-space: nowrap; color: var(--md-on-surface-variant); font-size: .78125rem; font-variant-numeric: tabular-nums; }
-.data-table tr.log-row  { cursor: pointer; }
-.data-table tr.log-row:hover td { background: var(--md-surface-container-high); }
-.data-table tr.log-detail-row > td {
+.data-table .log-model {
+    color: var(--md-on-surface);
+}
+
+.data-table .log-engine {
+    color: var(--md-on-surface-variant);
+}
+
+.data-table .log-ms {
+    white-space: nowrap;
+    color: var(--md-on-surface-variant);
+    font-size: .78125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table .log-tokens {
+    white-space: nowrap;
+    color: var(--md-on-surface-variant);
+    font-size: .78125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table tr.log-row {
+    cursor: pointer;
+}
+
+.data-table tr.log-row:hover td {
+    background: var(--md-surface-container-high);
+}
+
+.data-table tr.log-detail-row>td {
     background: var(--md-surface-container-low);
     padding: 14px 16px;
 }
+
 .detail-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 8px 24px;
 }
-.detail-item  { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
-.detail-key   { color: var(--md-on-surface-variant); font-size: .78125rem; white-space: nowrap; min-width: 130px; }
-.detail-val   { color: var(--md-on-surface); font-size: .84375rem; word-break: break-word; }
-.detail-val code { font-family: var(--font-mono); font-size: .78125rem; color: var(--md-on-primary-container); }
-.detail-dim   { color: var(--md-on-surface-variant); }
-.detail-val .is-4xx { color: var(--gw-warn); }
-.detail-val .is-5xx { color: var(--md-error); }
+
+.detail-item {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+}
+
+.detail-key {
+    color: var(--md-on-surface-variant);
+    font-size: .78125rem;
+    white-space: nowrap;
+    min-width: 130px;
+}
+
+.detail-val {
+    color: var(--md-on-surface);
+    font-size: .84375rem;
+    word-break: break-word;
+}
+
+.detail-val code {
+    font-family: var(--font-mono);
+    font-size: .78125rem;
+    color: var(--md-on-primary-container);
+}
+
+.detail-dim {
+    color: var(--md-on-surface-variant);
+}
+
+.detail-val .is-4xx {
+    color: var(--gw-warn);
+}
+
+.detail-val .is-5xx {
+    color: var(--md-error);
+}
 
 /* ── Confirm delete ── */
 .card.confirm-card {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-error) 25%, transparent);
 }
+
 .card h2.confirm-title {
     font-size: 1.25rem;
     font-weight: 500;
     color: var(--md-on-error-container);
     margin-bottom: 8px;
 }
-.confirm-text        { font-size: .9375rem; color: var(--md-on-surface-variant); margin-bottom: 20px; }
-.confirm-text strong { color: var(--md-on-surface); font-weight: 500; }
+
+.confirm-text {
+    font-size: .9375rem;
+    color: var(--md-on-surface-variant);
+    margin-bottom: 20px;
+}
+
+.confirm-text strong {
+    color: var(--md-on-surface);
+    font-weight: 500;
+}
+
 .api-key-value {
-    font-family: var(--font-mono); font-size: .875rem; color: var(--md-primary);
-    background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant);
-    border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;
-    overflow-x: auto; user-select: all;
+    font-family: var(--font-mono);
+    font-size: .875rem;
+    color: var(--md-primary);
+    background: var(--md-surface-container-lowest);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    user-select: all;
+}
+
+.hr {
+    border: none;
+    height: 1px;
+    background: var(--md-outline-variant);
+    margin: 24px 0;
 }

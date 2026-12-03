@@ -90,6 +90,30 @@ func omlxEngine(wantID int) *OpenAICompatAdapter {
 	return nil
 }
 
+// noOMLXEngineError is the error an oMLX admin action shows when omlxEngine
+// found nothing. When no engine has type oMLX but an OpenAI-compatible one
+// does, that engine is most likely oMLX saved with the wrong type (chat works
+// either way, since both types share an adapter), so it is named, with the
+// fix. Otherwise fallback is returned unchanged.
+func noOMLXEngineError(fallback string) string {
+	var compat *EngineConfig
+	for _, e := range cachedEngines() {
+		switch e.Type {
+		case EngineOMLX:
+			return fallback // an oMLX engine exists; the ID was wrong
+		case EngineOpenAICompat:
+			if compat == nil {
+				compat = &e
+			}
+		}
+	}
+	if compat == nil {
+		return fallback
+	}
+	return fmt.Sprintf("No oMLX engine configured. Engine %q is set to OpenAI-Compatible: "+
+		"if it is an oMLX server, change its type to oMLX in Settings → Engines to manage its models.", compat.Name)
+}
+
 // ── Model status ─────────────────────────────────────────────────────────────
 
 type omlxModelStatus struct {
@@ -163,7 +187,7 @@ func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
 	a := omlxEngine(engineID)
 	if a == nil {
-		jsonResponse(w, http.StatusOK, map[string]string{"error": "No oMLX engine configured"})
+		jsonResponse(w, http.StatusOK, map[string]string{"error": noOMLXEngineError("No oMLX engine configured")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -258,7 +282,7 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
 	a := omlxEngine(engineID)
 	if a == nil {
-		finish(map[string]string{"error": "No matching oMLX engine configured"})
+		finish(map[string]string{"error": noOMLXEngineError("No matching oMLX engine configured")})
 		return
 	}
 
@@ -356,7 +380,7 @@ func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
 	wantID, _ := strconv.Atoi(r.FormValue("engine_id"))
 	a := omlxEngine(wantID)
 	if a == nil {
-		back("error", "No matching oMLX engine configured")
+		back("error", noOMLXEngineError("No matching oMLX engine configured"))
 		return
 	}
 	escaped := url.PathEscape(model)

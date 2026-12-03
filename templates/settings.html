@@ -128,16 +128,17 @@
     <p class="text-hint wraps no-engines">No engines configured. Add one above.</p>
     {{end}}
 
+    <div class="hr"></div>
+
     <!-- Search Models Section: MLX models on Hugging Face, downloaded by oMLX. -->
-    <label class="search-label">Download Model</label>
+    <label>Download new model</label>
     <p class="section-desc flush">
         Search MLX models on <a class="link" href="https://huggingface.co/models?library=mlx" target="_blank" rel="noopener">Hugging Face</a>
         and download them to an oMLX engine. The engine needs its main oMLX API key for this.
     </p>
     <div class="flex-row search-row">
         <input type="text" id="search-model-name" placeholder="e.g., Qwen3 8B" class="search-input-narrow">
-        <!-- Which oMLX host a download lands on. Hidden by the script when there is
-             only one, since the choice is then implied. -->
+        <!-- Which oMLX host a download lands on. Hidden by the script when there is only one, since the choice is then implied. -->
         <select id="pull-engine" class="select-sm" title="Download to engine">
             {{range .Engines}}{{if eq .Type "omlx"}}<option value="{{.ID}}">Download to: {{.Name}}</option>{{end}}{{end}}
         </select>
@@ -165,6 +166,7 @@
                 </tbody>
             </table>
         </div>
+        <div id="search-pagination" class="pagination"></div>
     </div>
 
     <!-- Download progress -->
@@ -180,49 +182,54 @@
     </div>
 </div>
 
-<!-- Small cards share a row on wide screens -->
-<div class="card-row">
+
 <!-- Change Admin Password Card -->
-<div class="card">
+<div class="card card-mt">
     <h2>Change Admin Password</h2>
     <form action="/admin/change-password" method="post" class="space-y-3">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-        <div class="form-grid">
-        <div>
-            <label>Current Password</label>
-            <input type="password" name="current" placeholder="Current password">
-        </div>
-        <div>
-            <label>New Password</label>
-            <input type="password" name="new" placeholder="New password">
-        </div>
-        <div>
-            <label>Confirm New Password</label>
-            <input type="password" name="confirm" placeholder="Confirm new password">
-        </div>
+        <div class="form-stack">
+            <div class="form-grid">
+                <div>
+                    <label>Current Password</label>
+                    <input type="password" name="current" placeholder="Current password">
+                </div>
+                <div></div>
+            </div>
+            <div class="form-grid">
+                <div>
+                    <label>New Password</label>
+                    <input type="password" name="new" placeholder="New password">
+                </div>
+                <div>
+                    <label>Confirm New Password</label>
+                    <input type="password" name="confirm" placeholder="Confirm new password">
+                </div>
+            </div>
         </div>
         <button class="btn" type="submit">Update Password</button>
     </form>
 </div>
 
 <!-- Reset System Card -->
-<div class="card card-danger">
+<div class="card card-mt card-danger">
     <h2>Reset System</h2>
     <p class="section-desc">
         Permanently deletes all audit logs and clears all rate-limit counters. Users and settings are not affected.
     </p>
-    <form action="/admin/reset-system" method="post"
-          onsubmit="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?');">
+    <form action="/admin/reset-system" method="post" onsubmit="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?');">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
         <input type="hidden" name="next" value="settings_page">
         <button type="submit" class="btn btn-danger">Reset System</button>
     </form>
 </div>
-</div>
+
+
 
 {{end}}
 
 {{define "scripts"}}
+<script src="/static/js/pagination.js"></script>
 <script>
 (function() {
     const sel = document.getElementById('engine-type');
@@ -356,33 +363,7 @@ function startSearch() {
             statusText.textContent = 'Found ' + results.length + ' model(s).';
             setTone(statusText, 'ok');
 
-            resultsBody.innerHTML = '';
-            results.forEach(model => {
-                const row = document.createElement('tr');
-                const nameCell = document.createElement('td');
-                const sizeCell = document.createElement('td');
-                const dlCell = document.createElement('td');
-                const actionCell = document.createElement('td');
-                const pullBtn = document.createElement('button');
-
-                nameCell.textContent = model.Name;
-                sizeCell.className = 'text-hint wraps';
-                sizeCell.textContent = model.Size || '';
-                dlCell.className = 'text-hint';
-                dlCell.textContent = model.Downloads ? model.Downloads.toLocaleString() : '';
-
-                pullBtn.className = 'btn btn-small';
-                pullBtn.textContent = 'Download';
-                pullBtn.onclick = function() { startPullSearchResult(model.Name, pullBtn); };
-
-                actionCell.appendChild(pullBtn);
-                row.appendChild(nameCell);
-                row.appendChild(sizeCell);
-                row.appendChild(dlCell);
-                row.appendChild(actionCell);
-                resultsBody.appendChild(row);
-            });
-
+            showSearchPage(results, 1);
             resultsContainer.classList.remove('is-hidden');
         })
         .catch(err => {
@@ -391,6 +372,48 @@ function startSearch() {
             statusText.textContent = 'Connection error.';
             setTone(statusText, 'error');
         });
+}
+
+// Search results are shown SEARCH_PAGE_SIZE rows at a time. A page flip
+// rebuilds the rows, so a download in progress is remembered by model name
+// (searchDownloading) and its new button drawn busy, not as a second Download.
+const SEARCH_PAGE_SIZE = 10;
+const searchDownloading = new Set();
+
+function showSearchPage(results, page) {
+    const pages = Math.ceil(results.length / SEARCH_PAGE_SIZE);
+    const resultsBody = document.getElementById('search-results-body');
+    resultsBody.innerHTML = '';
+    results.slice((page - 1) * SEARCH_PAGE_SIZE, page * SEARCH_PAGE_SIZE).forEach(model => {
+        const row = document.createElement('tr');
+        const nameCell = document.createElement('td');
+        const sizeCell = document.createElement('td');
+        const dlCell = document.createElement('td');
+        const actionCell = document.createElement('td');
+        const pullBtn = document.createElement('button');
+
+        nameCell.textContent = model.Name;
+        sizeCell.className = 'text-hint wraps';
+        sizeCell.textContent = model.Size || '';
+        dlCell.className = 'text-hint';
+        dlCell.textContent = model.Downloads ? model.Downloads.toLocaleString() : '';
+
+        pullBtn.className = 'btn btn-small';
+        pullBtn.dataset.model = model.Name;
+        const busy = searchDownloading.has(model.Name);
+        pullBtn.disabled = busy;
+        pullBtn.textContent = busy ? 'Downloading…' : 'Download';
+        pullBtn.onclick = function() { startPullSearchResult(model.Name, pullBtn); };
+
+        actionCell.appendChild(pullBtn);
+        row.appendChild(nameCell);
+        row.appendChild(sizeCell);
+        row.appendChild(dlCell);
+        row.appendChild(actionCell);
+        resultsBody.appendChild(row);
+    });
+    buildPagination(document.getElementById('search-pagination'), page, pages,
+        p => showSearchPage(results, p));
 }
 
 // btn is the row's own Download button, passed in by the click handler. Looking
@@ -403,6 +426,7 @@ function startPullSearchResult(modelName, btn) {
     const pct        = document.getElementById('pull-pct');
     const bytesEl    = document.getElementById('pull-bytes');
 
+    searchDownloading.add(modelName);
     btn.disabled = true;
     btn.textContent = 'Downloading…';
     status.classList.add('is-open');
@@ -428,6 +452,11 @@ function startPullSearchResult(modelName, btn) {
     }
 
     function done(success) {
+        // btn may have been replaced by a page flip; reset the one now shown.
+        searchDownloading.delete(modelName);
+        document.querySelectorAll('#search-results-body button[data-model]').forEach(b => {
+            if (b.dataset.model === modelName) { b.disabled = false; b.textContent = 'Download'; }
+        });
         btn.disabled = false;
         btn.textContent = 'Download';
         if (success) {

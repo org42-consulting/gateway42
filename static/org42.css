@@ -48,7 +48,7 @@
 	/* Elevation */
 	--md-elevation-1: 0 1px 2px rgba(15, 42, 63, .3), 0 1px 3px 1px rgba(15, 42, 63, .15);
 	--md-elevation-4: 0 2px 3px rgba(15, 42, 63, .3), 0 6px 10px 4px rgba(15, 42, 63, .15);
-	--md-elevation:   0 1px 2px rgba(15, 42, 63, .1), 0px 1px 1px 1px rgba(15, 42, 63, .15);
+	--md-elevation:   0 1px 2px rgba(15, 42, 63, .1), 0 1px 10px 1px rgba(15, 42, 63, .15);
 
 	/* Shape */
 	--shape-xs: 4px;
@@ -121,6 +121,7 @@
 	--md-outline: #4A6070;
 	--md-outline-variant: #1E3044;
 
+	--md-elevation: 0 1px 2px rgba(0, 0, 0, .5), 0 1px 10px 1px rgba(0, 0, 0, .3);
 	--md-elevation-1: 0 1px 2px rgba(0, 0, 0, .5), 0 1px 3px 1px rgba(0, 0, 0, .3);
 	--md-elevation-4: 0 2px 3px rgba(0, 0, 0, .5), 0 6px 10px 4px rgba(0, 0, 0, .3);
 }
@@ -968,6 +969,7 @@ h5 {
 	border: 1px solid var(--md-primary-container);
 	background: var(--card-tint);
 	border: 1px solid var(--md-outline-variant);
+	box-shadow: var(--md-elevation);
 	*/
 	background: var(--md-surface-container-low);
 }

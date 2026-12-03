@@ -4,7 +4,7 @@
 
 Gateway42. sits between your users and your AI inference backends, exposing an **OpenAI-compatible API** while adding authentication, per-user rate limiting, and full request logging. Its first-class engine is [oMLX](https://github.com/jundot/omlx) on Apple silicon — inference, plus model management and backend MCP tools from the admin UI — and it also serves any **OpenAI-compatible endpoint**: vLLM, LM Studio, llama.cpp, or the real OpenAI API. Any client or library built for the OpenAI API works with Gateway42. without code changes — just swap the base URL and API key.
 
-<img width="1555" height="906" alt="Image" src="https://github.com/user-attachments/assets/370260c3-4222-4f07-a983-c4e7bdf73713" />
+<img width="1555" height="906" alt="Image" src="https://github.com/user-attachments/assets/561ec893-affb-4198-9f48-34e86a617f55" />
 
 ## Contents
 
