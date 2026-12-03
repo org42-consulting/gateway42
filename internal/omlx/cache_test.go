@@ -125,3 +125,32 @@ func TestCacheKeepsLastValuesWhenDown(t *testing.T) {
 		t.Errorf("last values not kept: %+v", o)
 	}
 }
+
+// A fetch that was already running when Invalidate came in may answer from
+// before the action; it serves the callers waiting on it but is not trusted
+// as fresh, so the next Get reads oMLX again.
+func TestCacheInvalidateDuringFetch(t *testing.T) {
+	f := newFake(t)
+	release := make(chan struct{})
+	f.override["/health"] = func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.Write([]byte(`{"status":"healthy"}`))
+	}
+	c := NewCache(time.Minute)
+	a := adapter(f, testKey)
+	done := make(chan struct{})
+	go func() { c.Get(context.Background(), 1, "studio", a); close(done) }()
+	for i := 0; i < 200 && f.hit("/health") == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	c.Invalidate(1)
+	close(release)
+	<-done
+	c.Get(t.Context(), 1, "studio", a)
+	for i := 0; i < 100 && f.hit("/api/status") < 2; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := f.hit("/api/status"); n != 2 {
+		t.Errorf("/api/status fetched %d times, want 2 (the invalidated fetch and a new one)", n)
+	}
+}

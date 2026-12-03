@@ -189,9 +189,20 @@ Point the gateway at a local (or LAN-accessible) oMLX server, e.g. `http://127.0
 it oMLX's **main** API key. Inference uses oMLX's OpenAI-compatible API, relayed without
 translation. On top of that the gateway uses oMLX's own API for:
 
-- **Model management** from the Settings page — search MLX models on Hugging Face and download them
-  with live progress, see which models are loaded, load and unload them, and delete their weights.
-  oMLX's admin routes accept only the main key, so a sub-key leaves management unavailable.
+- **Models** on the Engines page's **Models** tab (`/admin/engines/models`): every model the engine
+  has, favourites first, with its size, context window and state. Load (with a preview of whether it
+  fits under the memory ceiling and roughly how long it takes; the load keeps running if you leave the
+  page), unload, pin, favourite, hide, and delete its weights after a confirmation. Each model's
+  **settings** open in place: the everyday ones (temperature, top P, top K, repetition penalty, max
+  output tokens, context window, default model) as checked fields, every other key oMLX returns
+  behind **Advanced**, with a filter; only changed values are sent, and *Reset to defaults* clears
+  them. Below the list, search MLX models on Hugging Face and download them to that engine with live
+  progress. oMLX's admin routes accept only the main key, so a sub-key leaves management unavailable.
+- **Usage** on the **Usage** tab (`/admin/engines/usage`): oMLX's own statistics for today,
+  yesterday, 7, 30 or 90 days, or this month — requests, tokens, cache hits and speed, a leaderboard
+  by model with each model's share and the tokens gateway42 relayed for it in the same window, tokens
+  by hour, and a daily history. oMLX counts everything it served, including requests that did not go
+  through the gateway. Reads `/admin/api/usage`; needs usage statistics turned on in oMLX.
 - **Live load and memory** on the **Engines** page (`/admin/engines`), one tab per oMLX engine:
   server state and version, active and waiting requests, generation/prefill tok/s and cache hit
   rate (averages since the server started), model memory against the ceiling with oMLX's soft and
@@ -202,6 +213,21 @@ translation. On top of that the gateway uses oMLX's own API for:
   `/admin/api/device-info` (oMLX 0.7.x), each answer cached for 2 seconds; a route an older oMLX
   lacks blanks only its own section. The same overview is available as JSON at
   `/admin/engines/{id}/overview.json` (admin session required).
+- **Server config** on the **Config** tab (`/admin/engines/config`): every setting oMLX accepts
+  through `/admin/api/global-settings`, grouped by section and searchable, with settings that need
+  a restart and risky ones (bind address, port, model and cache folders) flagged; only changed
+  values are sent. oMLX's own API key is not editable here, since gateway42 depends on it. Before
+  every save and restore gateway42 stores a **snapshot** of the settings in its own database
+  (the newest 30 automatic ones are kept, named ones until deleted). Snapshots never hold a secret;
+  a restore shows what it will change first and never moves the bind address or port. Also on this
+  tab: **sub-keys** (a new key is shown once, then only its last characters; rotate creates the new
+  key before deleting the old one), *Reload model list* and *Clear live stats*.
+- **Service** on the **Service** tab (`/admin/engines/service`), only for an engine on this Mac:
+  which supervisor runs oMLX (`brew services` or a `com.omlx.serve` launchd agent, detected), its
+  pid, port, plist and log; **Start / Stop / Restart**, Restart and Stop confirmed in place, each
+  waiting up to a minute for oMLX to answer or go quiet; host CPU, GPU, memory, disk and thermal
+  readings; and the tail of `~/.omlx/logs/server.log`, filtered by level and text, with anything
+  shaped like a key masked. gateway42 runs these as its own user, so it needs no extra rights.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
@@ -890,7 +916,7 @@ The Settings page is where you configure your inference backends. For each engin
 - **Edit** an existing engine's connection details or API key — leave the key blank to keep the current one
 - **Remove** an engine you no longer need
 - **Test Saved Engines** — probes every engine already added. It does not test values typed into the form; add the engine first. A refusal is reported with the engine's status and reason (e.g. `401 Unauthorized: Invalid API key`), so a wrong key and a wrong URL are told apart
-- **Manage oMLX models** — search MLX models on Hugging Face and download them with live progress, see which models are loaded, load or unload them, and delete their weights to free disk space. With several oMLX engines, a selector next to *Search* picks which one a download lands on; a downloaded model is routable as soon as it finishes. The download runs on the engine, so closing the page stops only the progress display. Needs the engine's main oMLX API key
+- **Manage oMLX models** — each oMLX engine links to its tab on the Engines page's **Models** tab, which lists, loads, unloads, configures and deletes models and downloads new ones from Hugging Face (see [oMLX](#omlx)). A download runs on the engine, so closing the page stops only the progress display; a downloaded model is routable as soon as it finishes
 
 <img width="1554" height="806" alt="Image" src="https://github.com/user-attachments/assets/d99401c0-f270-4da4-837f-9a7568643520" />
 

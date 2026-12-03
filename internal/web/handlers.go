@@ -287,15 +287,9 @@ func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request
 	for _, e := range engines {
 		pd := snap[e.ID]
 		engineStatus[fmt.Sprintf("%d", e.ID)] = pd.Status
-		details := pd.Details
-		// oMLX models are managed here (load, unload, delete), so the page
-		// shows which are loaded — a live, bounded read of /v1/models/status.
-		if a, ok := ws.engines.Adapter(e.ID).(*engine.OpenAICompatAdapter); ok && engine.IsOMLX(a) && pd.Status {
-			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			details = engine.WithOMLXStatus(ctx, a, details)
-			cancel()
-		}
-		engineModelDetails[fmt.Sprintf("%d", e.ID)] = details
+		// oMLX engines link to the Engines page's Models tab instead of
+		// listing models here, so the page asks oMLX nothing more.
+		engineModelDetails[fmt.Sprintf("%d", e.ID)] = pd.Details
 	}
 
 	ws.renderPage(w, "settings", SettingsData{

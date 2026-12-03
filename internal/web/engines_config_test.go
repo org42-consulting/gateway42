@@ -1,0 +1,331 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"gateway42/internal/engine"
+	"gateway42/internal/store"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+// configSettings is a trimmed GET /admin/api/global-settings answer: plain
+// settings, one that needs a restart, a risky one, a secret outside auth, and
+// the auth and system sections that must never show.
+const configSettings = `{
+ "server": {"host": "127.0.0.1", "port": 8000, "log_level": "info"},
+ "sampling": {"temperature": 0.6, "max_tokens": 32768},
+ "cache": {"enabled": true, "ssd_cache_dir": "/Volumes/ssd/cache"},
+ "mcp": {"config_path": "/Users/u/mcp.json"},
+ "integrations": {"web_search_brave_api_key": "brave-secret-1"},
+ "auth": {"api_key": "main-secret", "sub_keys": [{"key": "omlx-0123456789abcdef0123456789abcdef", "name": "ci", "created_at": "2026-11-30"}]},
+ "system": {"total_memory": 1}
+}`
+
+// configOMLX serves global settings and records every write to the config
+// and sub-key routes.
+type configOMLX struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	settings string
+	writes   []string
+	reads    int  // GETs of global-settings
+	fail     bool // answer every request with 500
+}
+
+func newConfigOMLX(t *testing.T) *configOMLX {
+	c := &configOMLX{settings: configSettings}
+	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"detail":"settings store unavailable"}`))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/admin/api/global-settings" {
+			c.reads++
+			w.Write([]byte(c.settings))
+			return
+		}
+		if r.Method != http.MethodGet {
+			c.writes = append(c.writes, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(b)))
+		}
+		w.Write([]byte(`{"success":true,"message":""}`))
+	}))
+	t.Cleanup(c.srv.Close)
+	return c
+}
+
+func (c *configOMLX) written() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.writes...)
+}
+
+func withConfigEngine(t *testing.T, c *configOMLX) {
+	t.Helper()
+	ec := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: c.srv.URL, APIKey: liveKey}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
+}
+
+func configSetup(t *testing.T) (*configOMLX, http.Handler) {
+	t.Helper()
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	c := newConfigOMLX(t)
+	withConfigEngine(t, c)
+	_, r := oneServer(t)
+	return c, r
+}
+
+func saveConfig(t *testing.T, changes string) *http.Request {
+	return adminPost(t, "/admin/engines/1/config", url.Values{"changes": {changes}})
+}
+
+func snapshotCount(t *testing.T) int {
+	t.Helper()
+	l, err := st.ListConfigSnapshots(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(l)
+}
+
+func TestConfigTabShell(t *testing.T) {
+	_, r := configSetup(t)
+	rec := serve(r, adminGet(t, "/admin/engines/config?engine=1"))
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `aria-current="page">Config`) || !strings.Contains(body, "Loading settings") {
+		t.Errorf("config shell: %d", rec.Code)
+	}
+	if strings.Contains(body, "main-secret") {
+		t.Error("shell carries a secret")
+	}
+}
+
+func TestConfigBodyGroupsAndFlags(t *testing.T) {
+	_, r := configSetup(t)
+	rec := serve(r, adminGet(t, "/admin/engines/1/config"))
+	body := rec.Body.String()
+	if rec.Code != 200 {
+		t.Fatalf("config body: %d", rec.Code)
+	}
+	for _, want := range []string{">server<", ">sampling<", `data-path="sampling.temperature"`, `data-path="server.port"`,
+		"lock you", "needs restart", `data-path="integrations.web_search_brave_api_key"`, `type="password"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("config body lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"main-secret", "brave-secret-1", "auth.", "system.", "0123456789abcdef0123456789abcdef"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("config body shows %q", gone)
+		}
+	}
+}
+
+func TestConfigSaveSendsPostFields(t *testing.T) {
+	c, r := configSetup(t)
+	rec := serve(r, saveConfig(t, `{"sampling.temperature":"0.7","cache.enabled":true}`))
+	if rec.Code != 200 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	w := c.written()
+	if len(w) != 1 || !strings.HasPrefix(w[0], "POST /admin/api/global-settings ") {
+		t.Fatalf("writes %q", w)
+	}
+	var sent map[string]any
+	json.Unmarshal([]byte(strings.TrimPrefix(w[0], "POST /admin/api/global-settings ")), &sent)
+	if len(sent) != 1 || sent["sampling_temperature"] != 0.7 {
+		t.Errorf("sent %v (cache.enabled was already true)", sent)
+	}
+	if n := snapshotCount(t); n != 1 {
+		t.Errorf("snapshots after save = %d, want 1 (taken before saving)", n)
+	}
+}
+
+func TestConfigSaveNamesRestart(t *testing.T) {
+	_, r := configSetup(t)
+	rec := serve(r, saveConfig(t, `{"server.port":"8001"}`))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "server.port") || !strings.Contains(rec.Body.String(), "restart") {
+		t.Errorf("save port: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestConfigSaveSecretOnlyWhenTyped(t *testing.T) {
+	c, r := configSetup(t)
+	serve(r, saveConfig(t, `{"integrations.web_search_brave_api_key":""}`))
+	if w := c.written(); len(w) != 0 {
+		t.Errorf("empty secret box sent %q", w)
+	}
+	serve(r, saveConfig(t, `{"integrations.web_search_brave_api_key":"brave-new"}`))
+	if w := c.written(); len(w) != 1 || !strings.Contains(w[0], `"web_search_brave_api_key":"brave-new"`) {
+		t.Errorf("typed secret: writes %q", w)
+	}
+}
+
+func TestConfigSaveRejects(t *testing.T) {
+	c, r := configSetup(t)
+	for _, ch := range []string{`{"nope.nope":"1"}`, `{"auth.api_key":"x"}`, `{"sampling.max_tokens":"lots"}`, `{"server.log_level":"loud"}`, `not json`} {
+		if rec := serve(r, saveConfig(t, ch)); rec.Code != 400 {
+			t.Errorf("%s: %d, want 400", ch, rec.Code)
+		}
+	}
+	if w := c.written(); len(w) != 0 || snapshotCount(t) != 0 {
+		t.Errorf("rejected changes wrote %q / snapshots %d", w, snapshotCount(t))
+	}
+}
+
+func TestConfigSaveUnchanged(t *testing.T) {
+	c, r := configSetup(t)
+	rec := serve(r, saveConfig(t, `{"sampling.temperature":"0.6","server.log_level":"info"}`))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Nothing changed") || len(c.written()) != 0 || snapshotCount(t) != 0 {
+		t.Errorf("unchanged: %d %s writes %q", rec.Code, rec.Body, c.written())
+	}
+}
+
+func TestSnapshotHasNoSecrets(t *testing.T) {
+	_, r := configSetup(t)
+	if rec := serve(r, adminPost(t, "/admin/engines/1/config/snapshots", url.Values{"label": {"pre-upgrade"}})); rec.Code != 200 {
+		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
+	}
+	l, _ := st.ListConfigSnapshots(1)
+	if len(l) != 1 || l[0].Label != "pre-upgrade" || l[0].Kind != "manual" {
+		t.Fatalf("snapshots %+v", l)
+	}
+	s, _ := st.GetConfigSnapshot(l[0].ID)
+	for _, gone := range []string{"main-secret", "brave-secret-1", "auth.", "system.", "omlx-0123"} {
+		if strings.Contains(s.Settings, gone) {
+			t.Errorf("snapshot holds %q: %s", gone, s.Settings)
+		}
+	}
+	if !strings.Contains(s.Settings, `"sampling.temperature":0.6`) {
+		t.Errorf("snapshot lacks settings: %s", s.Settings)
+	}
+}
+
+func TestConfigRestoreDiffAndApply(t *testing.T) {
+	c, r := configSetup(t)
+	serve(r, adminPost(t, "/admin/engines/1/config/snapshots", url.Values{"label": {"before"}}))
+	l, _ := st.ListConfigSnapshots(1)
+	sid := l[0].ID
+	c.mu.Lock()
+	c.settings = strings.Replace(strings.Replace(configSettings, `"temperature": 0.6`, `"temperature": 0.9`, 1), `"port": 8000`, `"port": 8001`, 1)
+	c.mu.Unlock()
+
+	diff := serve(r, adminGet(t, fmt.Sprintf("/admin/engines/1/config/snapshots/%d/diff", sid))).Body.String()
+	if !strings.Contains(diff, "sampling.temperature") || !strings.Contains(diff, "server.port") || !strings.Contains(diff, "change it deliberately") {
+		t.Errorf("diff lacks the apply row or the skipped port: %s", diff)
+	}
+	rec := serve(r, adminPost(t, fmt.Sprintf("/admin/engines/1/config/snapshots/%d/restore", sid), nil))
+	if rec.Code != 200 {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	w := c.written()
+	if len(w) != 1 || !strings.Contains(w[0], `"sampling_temperature":0.6`) || strings.Contains(w[0], "port") {
+		t.Errorf("restore wrote %q", w)
+	}
+	if n := snapshotCount(t); n != 2 {
+		t.Errorf("snapshots = %d, want 2 (the manual one and one before restoring)", n)
+	}
+}
+
+func TestConfigSnapshotOtherEngine404(t *testing.T) {
+	_, r := configSetup(t)
+	id, _ := st.SaveConfigSnapshot(storeSnapshot(2, "studio")) // another engine, once called studio too
+	if rec := serve(r, adminGet(t, fmt.Sprintf("/admin/engines/1/config/snapshots/%d/diff", id))); rec.Code != 404 {
+		t.Errorf("another engine's snapshot: %d, want 404", rec.Code)
+	}
+}
+
+func TestConfigReloadAndClear(t *testing.T) {
+	c, r := configSetup(t)
+	for _, p := range []string{"reload", "clear-stats"} {
+		if rec := serve(r, adminPost(t, "/admin/engines/1/config/"+p, nil)); rec.Code != 200 {
+			t.Errorf("%s: %d %s", p, rec.Code, rec.Body)
+		}
+	}
+	w := c.written()
+	if len(w) != 2 || !strings.HasPrefix(w[0], "POST /admin/api/reload") || !strings.HasPrefix(w[1], "POST /admin/api/stats/clear") {
+		t.Errorf("writes %q", w)
+	}
+}
+
+func TestConfigNeedsCSRF(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	withConfigEngine(t, newConfigOMLX(t))
+	router := setupRouter()
+	for _, p := range []string{"/admin/engines/1/config", "/admin/engines/1/config/snapshots", "/admin/engines/1/config/reload", "/admin/engines/1/config/clear-stats"} {
+		req := requestWithSession(t, http.MethodPost, p, map[interface{}]interface{}{"admin": true, csrfSessionKey: testCSRF})
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Body = io.NopCloser(strings.NewReader(`changes={}`))
+		if rec := serve(router, req); rec.Code != http.StatusForbidden {
+			t.Errorf("%s without token: %d, want 403", p, rec.Code)
+		}
+	}
+}
+
+func storeSnapshot(engineID int, engineName string) store.ConfigSnapshot {
+	return store.ConfigSnapshot{EngineID: engineID, EngineName: engineName, Kind: "manual", TakenAt: time.Now(), Settings: "{}"}
+}
+
+// TestConfigLoadReadsSettingsOnce: the settings and the sub-key list come
+// from the same global-settings answer.
+func TestConfigLoadReadsSettingsOnce(t *testing.T) {
+	c, r := configSetup(t)
+	serve(r, adminGet(t, "/admin/engines/1/config"))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.reads != 1 {
+		t.Errorf("global-settings read %d times, want 1", c.reads)
+	}
+}
+
+// TestConfigSubKeysUnavailable: when oMLX cannot answer, the sub-key section
+// says so instead of claiming there are none.
+func TestConfigSubKeysUnavailable(t *testing.T) {
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.fail = true
+	c.mu.Unlock()
+	body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
+	sk := between(body, `cfg-subkeys"`, `</section>`)
+	if strings.Contains(sk, "No sub-keys") || !strings.Contains(sk, "unavailable") {
+		t.Errorf("sub-keys section on a failed read: %s", sk)
+	}
+}
+
+// TestConfigEmptySecretIsPassword: an unset secret is still a password box
+// (a key typed into it must not show in clear) and says it is not set.
+func TestConfigEmptySecretIsPassword(t *testing.T) {
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.settings = strings.Replace(c.settings, `"brave-secret-1"`, `""`, 1)
+	c.mu.Unlock()
+	body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
+	f := between(body, `data-key="integrations.web_search_brave_api_key"`, `</label>`)
+	if !strings.Contains(f, `type="password"`) || !strings.Contains(f, "not set") || strings.Contains(f, "•••• set") {
+		t.Errorf("empty secret field: %s", f)
+	}
+}
+
+// TestSnapshotLabelCutAtCharacters: a long label is cut to 80 characters,
+// never through the middle of one.
+func TestSnapshotLabelCutAtCharacters(t *testing.T) {
+	_, r := configSetup(t)
+	serve(r, adminPost(t, "/admin/engines/1/config/snapshots", url.Values{"label": {strings.Repeat("é", 100)}}))
+	l, _ := st.ListConfigSnapshots(1)
+	if len(l) != 1 || !utf8.ValidString(l[0].Label) || utf8.RuneCountInString(l[0].Label) != 80 {
+		t.Errorf("label %q", l)
+	}
+}

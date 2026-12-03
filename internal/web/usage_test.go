@@ -332,3 +332,16 @@ func TestAdminPanelUsageEmptyWindow(t *testing.T) {
 		t.Error("the Registered Clients panel lost a client that simply had no traffic")
 	}
 }
+
+// seedRequestLogEngine is seedRequestLog for a request served by engine.
+func seedRequestLogEngine(t *testing.T, ts, engineName, model string, in, out int) {
+	t.Helper()
+	_, err := db.Exec(
+		`INSERT INTO request_logs(ts, method, path, client_ip, user_name, status_code,
+			model_served, model_requested, in_tokens, out_tokens, streamed, engine_name)
+		VALUES(?,?,?,?,?,?, ?,?,?,?,?,?)`,
+		ts, "POST", "/v1/chat/completions", "10.0.0.1", "cc", 200, model, model, in, out, 0, engineName)
+	if err != nil {
+		t.Fatalf("seed request log: %v", err)
+	}
+}

@@ -50,7 +50,7 @@
 
 <!-- Model Management Card -->
 <div class="card card-mt">
-    <h2>Model Management</h2>
+    <h2>Engines</h2>
 
     {{if .Engines}}
     <div class="table-wrap engines-wrap">
@@ -76,28 +76,12 @@
                             {{end}}
                         </td>
                         <td>
-                            {{if index $.EngineModelDetails (printf "%d" .ID)}}
+                            {{if eq .Type "omlx"}}
+                                <a class="link" href="/admin/engines/models?engine={{.ID}}">Manage models on the Engines page →</a>
+                            {{else if index $.EngineModelDetails (printf "%d" .ID)}}
                                 <div class="flex-row tag-list">
-                                    {{$engineID := .ID}}
-                                    {{range index $.EngineModelDetails (printf "%d" $engineID)}}
-                                    <span class="model-tag{{if .Loaded}} is-loaded{{end}}">{{if .Manageable}}<span class="model-state" title="{{if .Loaded}}Loaded{{else if .Loading}}Loading…{{else}}Not loaded{{end}}">{{if .Loaded}}&#9679;{{else if .Loading}}&#9680;{{else}}&#9675;{{end}}</span> {{end}}{{.Name}}{{if .Size}} ({{.Size}}){{end}}{{if .Manageable}}
-                                        <!-- oMLX model actions: load or unload, and delete from disk. -->
-                                        <form action="/admin/omlx-model-action" method="post" class="form-inline">
-                                            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                                            <input type="hidden" name="engine_id" value="{{$engineID}}">
-                                            <input type="hidden" name="model" value="{{.Name}}">
-                                            {{if .Loaded}}<button type="submit" name="action" value="unload" class="tag-act" title="Unload {{.Name}} from memory">Unload</button>
-                                            {{else if not .Loading}}<button type="submit" name="action" value="load" class="tag-act" title="Load {{.Name}} into memory">Load</button>{{end}}
-                                        </form>
-                                        <form action="/admin/omlx-model-action" method="post" class="form-inline"
-                                              onsubmit="return confirm('Delete model {{.Name}}? This removes the weights from disk and cannot be undone.');">
-                                            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                                            <input type="hidden" name="engine_id" value="{{$engineID}}">
-                                            <input type="hidden" name="model" value="{{.Name}}">
-                                            <button type="submit" name="action" value="delete" class="tag-del" title="Delete {{.Name}}"
-                                                    aria-label="Delete {{.Name}}">&times;</button>
-                                        </form>
-                                    {{end}}</span>
+                                    {{range index $.EngineModelDetails (printf "%d" .ID)}}
+                                    <span class="model-tag">{{.Name}}{{if .Size}} ({{.Size}}){{end}}</span>
                                     {{end}}
                                 </div>
                             {{else}}
@@ -128,58 +112,6 @@
     <p class="text-hint wraps no-engines">No engines configured. Add one above.</p>
     {{end}}
 
-    <div class="hr"></div>
-
-    <!-- Search Models Section: MLX models on Hugging Face, downloaded by oMLX. -->
-    <label>Download new model</label>
-    <p class="section-desc flush">
-        Search MLX models on <a class="link" href="https://huggingface.co/models?library=mlx" target="_blank" rel="noopener">Hugging Face</a>
-        and download them to an oMLX engine. The engine needs its main oMLX API key for this.
-    </p>
-    <div class="flex-row search-row">
-        <input type="text" id="search-model-name" placeholder="e.g., Qwen3 8B" class="search-input-narrow">
-        <!-- Which oMLX host a download lands on. Hidden by the script when there is only one, since the choice is then implied. -->
-        <select id="pull-engine" class="select-sm" title="Download to engine">
-            {{range .Engines}}{{if eq .Type "omlx"}}<option value="{{.ID}}">Download to: {{.Name}}</option>{{end}}{{end}}
-        </select>
-        <button class="btn" id="search-btn" type="button" onclick="startSearch()">Search</button>
-    </div>
-    <div id="search-status" class="pull-status">
-        <div class="pull-status-row">
-            <span id="search-status-text" class="pull-status-text"></span>
-        </div>
-    </div>
-
-    <!-- Search Results Table -->
-    <div id="search-results-container" class="table-wrap results-wrap is-hidden">
-        <div class="scroll-x">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Model</th>
-                        <th class="col-90">Size</th>
-                        <th class="col-90">Downloads</th>
-                        <th class="col-80"></th>
-                    </tr>
-                </thead>
-                <tbody id="search-results-body">
-                </tbody>
-            </table>
-        </div>
-        <div id="search-pagination" class="pagination"></div>
-    </div>
-
-    <!-- Download progress -->
-    <div id="pull-status" class="pull-status below-results">
-        <div class="pull-status-row">
-            <span id="pull-status-text" class="pull-status-text"></span>
-            <span id="pull-pct" class="pull-pct"></span>
-        </div>
-        <div class="pull-bar">
-            <div id="pull-progress-fill" class="pull-bar-fill"></div>
-        </div>
-        <div id="pull-bytes" class="pull-bytes"></div>
-    </div>
 </div>
 
 
@@ -229,7 +161,6 @@
 {{end}}
 
 {{define "scripts"}}
-<script src="/static/js/pagination.js"></script>
 <script>
 (function() {
     const sel = document.getElementById('engine-type');
@@ -310,206 +241,12 @@
     // A result describes the values it tested; once they change, it no longer applies.
     form.addEventListener('input', () => { testResult.textContent = ''; setTone(testResult); });
 
-    const pullEngine = document.getElementById('pull-engine');
-    if (pullEngine.options.length <= 1) pullEngine.classList.add('is-hidden');
 })();
 
 // setTone colours a status line: muted (the default), 'error' or 'ok'.
 function setTone(el, tone) {
     el.classList.toggle('is-error', tone === 'error');
     el.classList.toggle('is-ok', tone === 'ok');
-}
-
-function startSearch() {
-    const query = document.getElementById('search-model-name').value.trim();
-    if (!query) return;
-
-    const btn = document.getElementById('search-btn');
-    const status = document.getElementById('search-status');
-    const statusText = document.getElementById('search-status-text');
-    const resultsContainer = document.getElementById('search-results-container');
-    const resultsBody = document.getElementById('search-results-body');
-
-    btn.disabled = true;
-    btn.textContent = 'Searching…';
-    status.classList.add('is-open');
-    setTone(statusText);
-    statusText.textContent = 'Searching Hugging Face…';
-    resultsContainer.classList.add('is-hidden');
-    resultsBody.innerHTML = '';
-
-    const searchParams = new URLSearchParams({ q: query });
-    const searchEngine = document.getElementById('pull-engine');
-    if (searchEngine.value) searchParams.set('engine_id', searchEngine.value);
-    fetch('/admin/omlx-search?' + searchParams)
-        .then(response => response.json())
-        .then(data => {
-            btn.disabled = false;
-            btn.textContent = 'Search';
-
-            if (data.error) {
-                statusText.textContent = 'Error: ' + data.error;
-                setTone(statusText, 'error');
-                return;
-            }
-
-            const results = data.results || [];
-            if (results.length === 0) {
-                statusText.textContent = 'No models found.';
-                setTone(statusText);
-                return;
-            }
-
-            statusText.textContent = 'Found ' + results.length + ' model(s).';
-            setTone(statusText, 'ok');
-
-            showSearchPage(results, 1);
-            resultsContainer.classList.remove('is-hidden');
-        })
-        .catch(err => {
-            btn.disabled = false;
-            btn.textContent = 'Search';
-            statusText.textContent = 'Connection error.';
-            setTone(statusText, 'error');
-        });
-}
-
-// Search results are shown SEARCH_PAGE_SIZE rows at a time. A page flip
-// rebuilds the rows, so a download in progress is remembered by model name
-// (searchDownloading) and its new button drawn busy, not as a second Download.
-const SEARCH_PAGE_SIZE = 10;
-const searchDownloading = new Set();
-
-function showSearchPage(results, page) {
-    const pages = Math.ceil(results.length / SEARCH_PAGE_SIZE);
-    const resultsBody = document.getElementById('search-results-body');
-    resultsBody.innerHTML = '';
-    results.slice((page - 1) * SEARCH_PAGE_SIZE, page * SEARCH_PAGE_SIZE).forEach(model => {
-        const row = document.createElement('tr');
-        const nameCell = document.createElement('td');
-        const sizeCell = document.createElement('td');
-        const dlCell = document.createElement('td');
-        const actionCell = document.createElement('td');
-        const pullBtn = document.createElement('button');
-
-        nameCell.textContent = model.Name;
-        sizeCell.className = 'text-hint wraps';
-        sizeCell.textContent = model.Size || '';
-        dlCell.className = 'text-hint';
-        dlCell.textContent = model.Downloads ? model.Downloads.toLocaleString() : '';
-
-        pullBtn.className = 'btn btn-small';
-        pullBtn.dataset.model = model.Name;
-        const busy = searchDownloading.has(model.Name);
-        pullBtn.disabled = busy;
-        pullBtn.textContent = busy ? 'Downloading…' : 'Download';
-        pullBtn.onclick = function() { startPullSearchResult(model.Name, pullBtn); };
-
-        actionCell.appendChild(pullBtn);
-        row.appendChild(nameCell);
-        row.appendChild(sizeCell);
-        row.appendChild(dlCell);
-        row.appendChild(actionCell);
-        resultsBody.appendChild(row);
-    });
-    buildPagination(document.getElementById('search-pagination'), page, pages,
-        p => showSearchPage(results, p));
-}
-
-// btn is the row's own Download button, passed in by the click handler. Looking
-// it up by id here would grab the Search button instead, disabling that and
-// leaving it relabelled once the download finished.
-function startPullSearchResult(modelName, btn) {
-    const status     = document.getElementById('pull-status');
-    const statusText = document.getElementById('pull-status-text');
-    const fill       = document.getElementById('pull-progress-fill');
-    const pct        = document.getElementById('pull-pct');
-    const bytesEl    = document.getElementById('pull-bytes');
-
-    searchDownloading.add(modelName);
-    btn.disabled = true;
-    btn.textContent = 'Downloading…';
-    status.classList.add('is-open');
-    setTone(statusText);
-    statusText.textContent = 'Starting…';
-    fill.style.width = '0%';
-    pct.textContent = '';
-    bytesEl.textContent = '';
-
-    function fmt(b) {
-        if (b >= 1e9) return (b / 1e9).toFixed(1) + ' GB';
-        if (b >= 1e6) return Math.round(b / 1e6) + ' MB';
-        return Math.round(b / 1e3) + ' KB';
-    }
-
-    function updateBar(completedB, totalB) {
-        if (totalB > 0) {
-            const p = Math.round((completedB / totalB) * 100);
-            fill.style.width = p + '%';
-            pct.textContent = p + '%';
-            bytesEl.textContent = fmt(completedB) + ' / ' + fmt(totalB);
-        }
-    }
-
-    function done(success) {
-        // btn may have been replaced by a page flip; reset the one now shown.
-        searchDownloading.delete(modelName);
-        document.querySelectorAll('#search-results-body button[data-model]').forEach(b => {
-            if (b.dataset.model === modelName) { b.disabled = false; b.textContent = 'Download'; }
-        });
-        btn.disabled = false;
-        btn.textContent = 'Download';
-        if (success) {
-            statusText.textContent = modelName + ' downloaded. Reload the page to see it.';
-            setTone(statusText, 'ok');
-            fill.style.width = '100%';
-            pct.textContent = '100%';
-            bytesEl.textContent = '';
-        }
-    }
-
-    // The download is a GET (EventSource cannot POST), so the CSRF token rides
-    // in the query string and the handler checks it there. The download runs
-    // on the oMLX engine; closing the page stops only this progress view.
-    const params = new URLSearchParams({
-        repo_id: modelName,
-        _csrf: document.querySelector('meta[name="csrf-token"]').content,
-    });
-    const pullEngine = document.getElementById('pull-engine');
-    if (pullEngine.value) params.set('engine_id', pullEngine.value);
-    const es = new EventSource('/admin/omlx-download-stream?' + params);
-
-    es.onmessage = (e) => {
-        if (e.data === '[DONE]') { es.close(); return; }
-        let d;
-        try { d = JSON.parse(e.data); } catch (_) { return; }
-
-        if (d.error) {
-            statusText.textContent = 'Error: ' + d.error;
-            setTone(statusText, 'error');
-            es.close();
-            done(false);
-            return;
-        }
-        if (d.status) {
-            setTone(statusText);
-            statusText.textContent = d.status;
-        }
-        if (d.total !== undefined) {
-            updateBar(d.completed || 0, d.total || 0);
-        }
-        if (d.status === 'success') {
-            es.close();
-            done(true);
-        }
-    };
-
-    es.onerror = () => {
-        es.close();
-        statusText.textContent = 'Connection error.';
-        setTone(statusText, 'error');
-        done(false);
-    };
 }
 </script>
 {{end}}

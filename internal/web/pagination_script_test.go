@@ -1,15 +1,16 @@
 package web
 
 import (
+	"gateway42/internal/engine"
 	"io/fs"
 	"strings"
 	"testing"
 )
 
 // The pager the logs page uses lives in static/js/pagination.js so the
-// settings page's Hugging Face search can page its results with the same
-// buttons. Both pages must load it, and it must be in the embedded static/
-// tree, since a missing file would 404 only at runtime.
+// Models tab's Hugging Face search can page its results with the same
+// buttons. Both pages must load it, and it — like hf-download.js — must be in
+// the embedded static/ tree, since a missing file would 404 only at runtime.
 func TestPagesLoadSharedPagination(t *testing.T) {
 	initTemplates()
 	render := func(page string, data any) string {
@@ -20,10 +21,10 @@ func TestPagesLoadSharedPagination(t *testing.T) {
 		}
 		return sb.String()
 	}
-	settings := render("settings", SettingsData{})
+	models := render("engines", EnginesData{Tab: "models", Tabs: []engine.Config{{ID: 1, Name: "mac", Type: engine.TypeOMLX}}, Selected: 1})
 	logs := render("logs", LogsData{})
 
-	for page, out := range map[string]string{"settings": settings, "logs": logs} {
+	for page, out := range map[string]string{"models": models, "logs": logs} {
 		if !strings.Contains(out, `src="/static/js/pagination.js"`) {
 			t.Errorf("%s page does not load pagination.js", page)
 		}
@@ -31,8 +32,11 @@ func TestPagesLoadSharedPagination(t *testing.T) {
 			t.Errorf("%s page still defines its own buildPagination", page)
 		}
 	}
-	if !strings.Contains(settings, `id="search-pagination"`) {
-		t.Error("settings page has no search-pagination container")
+	if !strings.Contains(models, `id="search-pagination"`) {
+		t.Error("Models tab has no search-pagination container")
+	}
+	if _, err := fs.ReadFile(staticFS, "static/js/hf-download.js"); err != nil {
+		t.Errorf("hf-download.js not embedded: %v", err)
 	}
 
 	js, err := fs.ReadFile(staticFS, "static/js/pagination.js")

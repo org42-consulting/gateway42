@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"gateway42/internal/engine"
+	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/omlx"
 	"log/slog"
@@ -27,25 +28,48 @@ type OtherEngine struct {
 	Up         bool
 }
 
-// EnginesData holds data for the Engines page.
+// EnginesData holds data for the Engines page and its tabs.
 type EnginesData struct {
 	BaseData
+	Tab      string          // "overview", "models", "usage", "config" or "service"
 	Tabs     []engine.Config // oMLX engines only
 	Selected int             // engine ID; 0 when there is no oMLX engine
-	Overview *omlx.Overview  // nil when there is no oMLX engine
+	Overview *omlx.Overview  // Overview tab; nil when there is no oMLX engine
+	Models   *ModelsView     // Models tab
+	Usage    *UsageView      // Usage tab
 	Others   []OtherEngine
 	Empty    string // empty-state message when there is no oMLX engine
+	Local    bool   // the selected engine runs on this Mac (Service tab)
 }
 
-func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
+// TabPath is the address of the current tab, which the engine tabs keep.
+func (d EnginesData) TabPath() string {
+	switch d.Tab {
+	case "models":
+		return "/admin/engines/models"
+	case "usage":
+		return "/admin/engines/usage"
+	case "config":
+		return "/admin/engines/config"
+	case "service":
+		return "/admin/engines/service"
+	}
+	return "/admin/engines"
+}
+
+// enginesPageData builds what every Engines tab shares: the oMLX engine
+// tabs, the selected engine (an unknown or non-oMLX ?engine= falls back to
+// the first), the other engines and the empty state. ok is false when it
+// already answered (no admin session, or the password must be changed).
+func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab string) (EnginesData, bool) {
 	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
-		return
+		return EnginesData{}, false
 	}
 	if !ws.requirePasswordChanged(w, r) {
-		return
+		return EnginesData{}, false
 	}
-	data := EnginesData{BaseData: ws.newBaseData(w, r)}
+	data := EnginesData{BaseData: ws.newBaseData(w, r), Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
 	snap, _ := ws.engines.ProbeSnapshot()
 	for _, e := range ws.engines.Configs() {
@@ -60,14 +84,26 @@ func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(data.Tabs) == 0 {
 		data.Empty = ws.engines.NoOMLXEngineError("No oMLX engine configured. Add one in Settings → Engines.")
-		ws.renderPage(w, "engines", data)
+	} else if data.Selected == 0 {
+		data.Selected = data.Tabs[0].ID
+	}
+	for _, e := range data.Tabs {
+		if e.ID == data.Selected {
+			data.Local = host.IsLocalURL(e.BaseURL)
+		}
+	}
+	return data, true
+}
+
+func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
+	data, ok := ws.enginesPageData(w, r, "overview")
+	if !ok {
 		return
 	}
-	if data.Selected == 0 {
-		data.Selected = data.Tabs[0].ID // an unknown or non-oMLX ?engine= falls back
-	}
-	if o, ok := ws.overviewFor(r.Context(), data.Selected); ok {
-		data.Overview = &o
+	if data.Selected != 0 {
+		if o, ok := ws.overviewFor(r.Context(), data.Selected); ok {
+			data.Overview = &o
+		}
 	}
 	ws.renderPage(w, "engines", data)
 }
@@ -122,6 +158,12 @@ func (ws *Server) handleEngineOverviewFragment(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	ws.renderFragment(w, "engine-overview", &o)
+}
+
+// renderFragment renders one named block of the engines template on its own,
+// for the tabs' in-place refreshes.
+func (ws *Server) renderFragment(w http.ResponseWriter, name string, data any) {
 	t := ws.tmpls["engines"]
 	if ws.devDir != "" {
 		fresh, err := parsePage(ws.assetFS(ws.templateFS), "engines")
@@ -133,8 +175,8 @@ func (ws *Server) handleEngineOverviewFragment(w http.ResponseWriter, r *http.Re
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := t.ExecuteTemplate(w, "engine-overview", &o); err != nil {
-		slog.Error("template error", "page", "engine-overview", "err", err)
+	if err := t.ExecuteTemplate(w, name, data); err != nil {
+		slog.Error("template error", "block", name, "err", err)
 	}
 }
 

@@ -40,6 +40,20 @@ func TestTemplatesHaveNoInlineStyles(t *testing.T) {
 	}
 }
 
+// TestEnginesSelectsStyled: a bare <select> keeps the browser's own look,
+// which in the dark theme is a pale box among dark inputs.
+func TestEnginesSelectsStyled(t *testing.T) {
+	b, err := fs.ReadFile(templateFS, "templates/engines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range regexp.MustCompile(`<select[^>]*>`).FindAllString(string(b), -1) {
+		if !regexp.MustCompile(`class="[^"]*\bselect-(sm|md)\b`).MatchString(tag) {
+			t.Errorf("unstyled select: %s", tag)
+		}
+	}
+}
+
 func TestLayoutsLinkStylesheet(t *testing.T) {
 	// base.html covers every admin page; login.html is standalone.
 	for _, path := range []string{"templates/base.html", "templates/login.html"} {
@@ -64,5 +78,22 @@ func TestStylesheetIsServed(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), ".login-page") {
 		t.Error("served stylesheet is missing the login-page rules")
+	}
+}
+
+// TestSettingsScriptIDsExist: every element the Settings page's script looks
+// up by a fixed id exists in the page. A lookup left behind when markup moves
+// (the Hugging Face block went to the Models tab) throws on every load and
+// silently stops the rest of the script.
+func TestSettingsScriptIDsExist(t *testing.T) {
+	b, err := fs.ReadFile(templateFS, "templates/settings.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, m := range regexp.MustCompile(`getElementById\('([^'{}]+)'\)`).FindAllStringSubmatch(page, -1) {
+		if !strings.Contains(page, `id="`+m[1]+`"`) {
+			t.Errorf("settings.html script looks up #%s, which the page no longer has", m[1])
+		}
 	}
 }

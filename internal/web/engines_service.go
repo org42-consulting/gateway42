@@ -1,0 +1,403 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"gateway42/internal/engine"
+	"gateway42/internal/host"
+	"gateway42/internal/httpx"
+	"gateway42/internal/omlx"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/mux"
+)
+
+// The Engines page's Service tab (phase 5 of the oMLX control plane): the
+// oMLX service on this Mac. Only for an engine whose base URL is local:
+// acting on a local process for a remote engine would be wrong.
+
+// serviceState is the Service tab's per-server state: one action at a time
+// (host-wide: every local engine drives this Mac's one oMLX service), the
+// last host reading, and the last log path a probe found.
+type serviceState struct {
+	mu       sync.Mutex
+	busy     bool
+	reading  host.Reading
+	readAt   time.Time
+	readPath string // the folder whose volume reading's disk figures are for
+	logPath  map[int]string
+	models   map[int]modelsDirAt
+}
+
+type modelsDirAt struct {
+	dir string
+	at  time.Time
+}
+
+func newServiceState() *serviceState {
+	return &serviceState{logPath: map[int]string{}, models: map[int]modelsDirAt{}}
+}
+
+// modelsDirTTL: where oMLX keeps its models changes rarely.
+const modelsDirTTL = 5 * time.Minute
+
+// modelsDir is the folder whose volume the disk reading measures: engine a's
+// first model folder (model.model_dirs, else model.model_dir), else the home
+// folder when oMLX cannot say.
+func (ws *Server) modelsDir(ctx context.Context, id int, a *engine.OpenAICompatAdapter) string {
+	ws.svc.mu.Lock()
+	m, ok := ws.svc.models[id]
+	ws.svc.mu.Unlock()
+	if ok && time.Since(m.at) < modelsDirTTL {
+		return m.dir
+	}
+	dir := ""
+	if raw, err := omlx.GlobalSettings(ctx, a); err == nil {
+		model, _ := raw["model"].(map[string]any)
+		if dirs, _ := model["model_dirs"].([]any); len(dirs) > 0 {
+			dir, _ = dirs[0].(string)
+		}
+		if dir == "" {
+			dir, _ = model["model_dir"].(string)
+		}
+		if dir != "" {
+			ws.svc.mu.Lock()
+			ws.svc.models[id] = modelsDirAt{dir, time.Now()}
+			ws.svc.mu.Unlock()
+		}
+	}
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = cmpOr(home, "/")
+	}
+	return dir
+}
+
+// hostReadingTTL: `top -l 2` takes about a second, so readings are shared.
+const hostReadingTTL = 2 * time.Second
+
+// serviceTarget resolves {id} to a local oMLX engine, answering 401 or 404
+// itself when it cannot.
+func (ws *Server) serviceTarget(w http.ResponseWriter, r *http.Request) (int, *engine.OpenAICompatAdapter, bool) {
+	id, a, ok := ws.omlxTarget(w, r)
+	if !ok {
+		return 0, nil, false
+	}
+	if !host.IsLocalURL(a.Config().BaseURL) {
+		httpx.JSON(w, http.StatusNotFound, actionResult{Message: "This engine is not on this Mac"})
+		return 0, nil, false
+	}
+	return id, a, true
+}
+
+// portOf is the TCP port of an engine's base URL. Like the adapter, it reads
+// a URL without a scheme as http; a URL without a port means the scheme's
+// default; anything unreadable falls back to oMLX's default, 8000.
+func portOf(baseURL string) int {
+	raw := strings.TrimSpace(baseURL)
+	if raw == "" {
+		return 8000
+	}
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 8000
+	}
+	if n, err := strconv.Atoi(u.Port()); err == nil {
+		return n
+	}
+	if u.Scheme == "https" {
+		return 443
+	}
+	return 80
+}
+
+// omlxUp reports whether engine a answers /health.
+func omlxUp(ctx context.Context, a *engine.OpenAICompatAdapter) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	resp, err := engine.OMLXRequest(ctx, a, http.MethodGet, "/health", nil)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// errHealthWait: /health did not reach the wanted state in time.
+var errHealthWait = errors.New("health wait timed out")
+
+// waitHealth polls /health every tick until it answers (wantUp) or stops
+// answering, for at most wait. Once ctx is done /health cannot be asked, and a
+// failed ask is not proof that oMLX stopped, so that is a timeout too.
+func waitHealth(ctx context.Context, a *engine.OpenAICompatAdapter, wantUp bool, wait, tick time.Duration) error {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		if ctx.Err() != nil {
+			return errHealthWait
+		}
+		if omlxUp(ctx, a) == wantUp && ctx.Err() == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errHealthWait
+		case <-deadline.C:
+			return errHealthWait
+		case <-time.After(tick):
+		}
+	}
+}
+
+// ServiceView is the Service tab's status section.
+type ServiceView struct {
+	EngineID int
+	Svc      host.Service
+	Active   *host.Supervisor
+	Port     int
+	Up       bool
+	Busy     bool
+}
+
+func (ws *Server) handleServiceTab(w http.ResponseWriter, r *http.Request) {
+	data, ok := ws.enginesPageData(w, r, "service")
+	if !ok {
+		return
+	}
+	ws.renderPage(w, "engines", data)
+}
+
+func (ws *Server) handleServiceStatus(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.serviceTarget(w, r)
+	if !ok {
+		return
+	}
+	port := portOf(a.Config().BaseURL)
+	v := ServiceView{EngineID: id, Svc: host.Probe(r.Context(), ws.runner, port), Port: port, Up: omlxUp(r.Context(), a)}
+	v.Active = v.Svc.Active()
+	ws.svc.mu.Lock()
+	v.Busy = ws.svc.busy
+	if v.Active != nil && v.Active.LogPath != "" {
+		ws.svc.logPath[id] = v.Active.LogPath
+	}
+	ws.svc.mu.Unlock()
+	ws.renderFragment(w, "service-status", &v)
+}
+
+// HostView is the Service tab's host readings.
+type HostView struct {
+	R                host.Reading
+	DiskPath         string
+	MemPct, DiskPct  int64
+	MemKnown, DiskOK bool
+}
+
+func (ws *Server) handleServiceHost(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.serviceTarget(w, r)
+	if !ok {
+		return
+	}
+	dir := ws.modelsDir(r.Context(), id, a)
+	ws.svc.mu.Lock()
+	rd, fresh := ws.svc.reading, time.Since(ws.svc.readAt) < hostReadingTTL && ws.svc.readPath == dir
+	ws.svc.mu.Unlock()
+	if !fresh {
+		rd = host.Sample(r.Context(), ws.runner, dir)
+		ws.svc.mu.Lock()
+		ws.svc.reading, ws.svc.readAt, ws.svc.readPath = rd, time.Now(), dir
+		ws.svc.mu.Unlock()
+	}
+	v := HostView{R: rd, DiskPath: dir, MemKnown: rd.MemUsed >= 0 && rd.MemTotal > 0, DiskOK: rd.DiskTotal > 0}
+	if v.MemKnown {
+		v.MemPct = pctOf(rd.MemUsed, rd.MemTotal)
+	}
+	if v.DiskOK {
+		v.DiskPct = pctOf(rd.DiskUsed, rd.DiskTotal)
+	}
+	ws.renderFragment(w, "service-host", &v)
+}
+
+func cmpOr(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// LogLine is one log entry as the page shows it, secrets masked.
+type LogLine struct {
+	Time, Name, Logger, Msg, Cont string
+	Level                         int
+}
+
+// LogView is the Service tab's log section.
+type LogView struct {
+	Path         string
+	Lines        []LogLine
+	Shown, Total int
+	Err          string
+}
+
+// logTailLines and logTailBytes bound what the log section reads and shows.
+const (
+	logTailLines = 200
+	logTailBytes = 1 << 20
+)
+
+// serverLogPath is the log to show for engine id: oMLX's own server.log,
+// else the supervisor's log the last status probe found, else (the log can
+// load before the status does) the one a probe of its own finds.
+func (ws *Server) serverLogPath(ctx context.Context, id, port int) string {
+	if ws.omlxLogPath != "" {
+		return ws.omlxLogPath
+	}
+	home, _ := os.UserHomeDir()
+	p := filepath.Join(home, ".omlx", "logs", "server.log")
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	ws.svc.mu.Lock()
+	lp := ws.svc.logPath[id]
+	ws.svc.mu.Unlock()
+	if lp != "" {
+		return lp
+	}
+	svc := host.Probe(ctx, ws.runner, port)
+	if sup := svc.Active(); sup != nil && sup.LogPath != "" {
+		ws.svc.mu.Lock()
+		ws.svc.logPath[id] = sup.LogPath
+		ws.svc.mu.Unlock()
+		return sup.LogPath
+	}
+	return p
+}
+
+func logLevel(s string) int {
+	switch s {
+	case "debug":
+		return host.LevelDebug
+	case "warning":
+		return host.LevelWarning
+	case "error":
+		return host.LevelError
+	}
+	return host.LevelInfo
+}
+
+func (ws *Server) handleServiceLog(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.serviceTarget(w, r)
+	if !ok {
+		return
+	}
+	v := LogView{Path: ws.serverLogPath(r.Context(), id, portOf(a.Config().BaseURL))}
+	entries, err := host.ReadLog(v.Path, logTailBytes)
+	if err != nil {
+		v.Err = "Cannot read " + v.Path + ": " + err.Error()
+		if os.IsNotExist(err) {
+			v.Err = "No log at " + v.Path
+		}
+	} else {
+		v.Total = len(entries)
+		// Mask first: the filter must see what the page shows, or its match
+		// count could confirm a logged key one typed character at a time.
+		for i := range entries {
+			entries[i].Msg = host.MaskSecrets(entries[i].Msg)
+			for j := range entries[i].Cont {
+				entries[i].Cont[j] = host.MaskSecrets(entries[i].Cont[j])
+			}
+		}
+		entries = host.FilterLog(entries, logLevel(r.URL.Query().Get("level")), r.URL.Query().Get("q"))
+		if len(entries) > logTailLines {
+			entries = entries[len(entries)-logTailLines:]
+		}
+		v.Shown = len(entries)
+		for _, e := range entries {
+			v.Lines = append(v.Lines, LogLine{Time: e.Time, Name: e.Name, Logger: e.Logger, Level: e.Level,
+				Msg: e.Msg, Cont: strings.Join(e.Cont, "\n")})
+		}
+	}
+	ws.renderFragment(w, "service-log", &v)
+}
+
+func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.serviceTarget(w, r)
+	if !ok {
+		return
+	}
+	verb := mux.Vars(r)["verb"]
+	if verb != "start" && verb != "stop" && verb != "restart" {
+		httpx.JSON(w, http.StatusBadRequest, actionResult{Message: "Unknown action"})
+		return
+	}
+	ws.svc.mu.Lock()
+	if ws.svc.busy {
+		ws.svc.mu.Unlock()
+		httpx.JSON(w, http.StatusConflict, actionResult{Message: "Another service action is still running"})
+		return
+	}
+	ws.svc.busy = true
+	ws.svc.mu.Unlock()
+	defer func() {
+		ws.svc.mu.Lock()
+		ws.svc.busy = false
+		ws.svc.mu.Unlock()
+	}()
+
+	// The action outlives a closed tab: launchd is told to act either way,
+	// so the wait is bounded by svcWait, not by the request.
+	ctx, cancel := context.WithTimeout(context.Background(), ws.svcWait+90*time.Second)
+	defer cancel()
+	svc := host.Probe(ctx, ws.runner, portOf(a.Config().BaseURL))
+	sup := svc.Active()
+	if sup == nil {
+		httpx.JSON(w, http.StatusConflict, actionResult{Message: "No Homebrew service or launchd agent runs oMLX on this Mac"})
+		return
+	}
+	if verb != "stop" && svc.ForeignPort() {
+		httpx.JSON(w, http.StatusConflict, actionResult{Message: fmt.Sprintf("Port %d is held by %s (pid %d), which no supervisor started: stop that first",
+			portOf(a.Config().BaseURL), svc.PortOwner, svc.PortPID)})
+		return
+	}
+	cmds := host.Commands(sup, verb, svc.BrewPath, host.GUIDomain())
+	if len(cmds) == 0 {
+		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: "Nothing to do: the " + sup.Noun() + " is not loaded"})
+		return
+	}
+	err := host.RunCommands(ctx, ws.runner, cmds)
+	slog.Info("omlx admin action", "engine", id, "action", "service-"+verb, "target", sup.Label, "ok", err == nil)
+	ws.omlx.Invalidate(id)
+	if err != nil {
+		httpx.JSON(w, http.StatusBadGateway, actionResult{Message: err.Error()})
+		return
+	}
+
+	wantUp := verb != "stop"
+	start := time.Now()
+	if err := waitHealth(ctx, a, wantUp, ws.svcWait, ws.svcTick); err != nil {
+		msg := fmt.Sprintf("oMLX did not answer within %s — check the log below", ws.svcWait.Round(time.Second))
+		if !wantUp {
+			msg = fmt.Sprintf("oMLX still answers after %s — check the service status", ws.svcWait.Round(time.Second))
+		}
+		httpx.JSON(w, http.StatusGatewayTimeout, actionResult{Message: msg})
+		return
+	}
+	ws.omlx.Invalidate(id)
+	took := time.Since(start).Round(100 * time.Millisecond)
+	if !wantUp {
+		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: "oMLX stopped. It stays down until it is started again."})
+		return
+	}
+	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: fmt.Sprintf("oMLX is answering (%s after the %s)", took, verb)})
+}

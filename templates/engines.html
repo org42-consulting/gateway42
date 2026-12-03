@@ -22,9 +22,10 @@
     <div class="engine-overview-top">
         <nav class="engine-tabs" aria-label="oMLX engines">
             {{range .Tabs}}
-            <a href="/admin/engines?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
+            <a href="{{$.TabPath}}?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
             {{end}}
         </nav>
+        {{if eq .Tab "overview"}}
         <div class="toolbar-row">
             <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
             <select id="overview-refresh-interval" class="select-sm">
@@ -36,10 +37,24 @@
             </select>
             <span id="overview-updated" class="text-hint" aria-live="polite"></span>
         </div>
+        {{end}}
     </div>
+    <nav class="view-tabs" aria-label="Engine views">
+        <a href="/admin/engines?engine={{.Selected}}" class="view-tab{{if eq .Tab "overview"}} active{{end}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>
+        <a href="/admin/engines/models?engine={{.Selected}}" class="view-tab{{if eq .Tab "models"}} active{{end}}"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>
+        <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
+        <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
+        {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Service</a>{{end}}
+    </nav>
+    {{if eq .Tab "models"}}{{template "models-tab" .}}
+    {{else if eq .Tab "usage"}}{{template "usage-tab" .}}
+    {{else if eq .Tab "config"}}{{template "config-tab" .}}
+    {{else if eq .Tab "service"}}{{template "service-tab" .}}
+    {{else}}
     <div id="engine-overview" data-engine-id="{{.Selected}}">
         {{with .Overview}}{{template "engine-overview" .}}{{end}}
     </div>
+    {{end}}
 </div>
 {{end}}
 
@@ -125,7 +140,416 @@
 </div>
 {{end}}
 
+{{define "models-tab"}}
+<div id="models" data-engine-id="{{.Selected}}">
+    <p id="models-flash" class="models-flash" role="status" aria-live="polite"></p>
+    <div id="models-list" aria-busy="true">{{with .Models}}{{template "models-list" .}}{{else}}<p class="text-hint">Loading models…</p>{{end}}</div>
+    <section class="hf-section" aria-label="Download from Hugging Face">
+    <!-- Search Models Section: MLX models on Hugging Face, downloaded by oMLX. -->
+    <label>Download new model</label>
+    <p class="section-desc flush">
+        Search MLX models on <a class="link" href="https://huggingface.co/models?library=mlx" target="_blank" rel="noopener">Hugging Face</a>
+        and download them to this oMLX engine. The engine needs its main oMLX API key for this.
+    </p>
+    <div class="flex-row search-row">
+        <input type="text" id="search-model-name" placeholder="e.g., Qwen3 8B" class="search-input-narrow">
+        <input type="hidden" id="pull-engine" value="{{.Selected}}">
+        <button class="btn" id="search-btn" type="button" onclick="startSearch()">Search</button>
+    </div>
+    <div id="search-status" class="pull-status">
+        <div class="pull-status-row">
+            <span id="search-status-text" class="pull-status-text"></span>
+        </div>
+    </div>
+
+    <!-- Search Results Table -->
+    <div id="search-results-container" class="table-wrap results-wrap is-hidden">
+        <div class="scroll-x">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Model</th>
+                        <th class="col-90">Size</th>
+                        <th class="col-90">Downloads</th>
+                        <th class="col-80"></th>
+                    </tr>
+                </thead>
+                <tbody id="search-results-body">
+                </tbody>
+            </table>
+        </div>
+        <div id="search-pagination" class="pagination"></div>
+    </div>
+
+    <!-- Download progress -->
+    <div id="pull-status" class="pull-status below-results">
+        <div class="pull-status-row">
+            <span id="pull-status-text" class="pull-status-text"></span>
+            <span id="pull-pct" class="pull-pct"></span>
+        </div>
+        <div class="pull-bar">
+            <div id="pull-progress-fill" class="pull-bar-fill"></div>
+        </div>
+        <div id="pull-bytes" class="pull-bytes"></div>
+    </div>
+    </section>
+</div>
+{{end}}
+
+{{define "models-list"}}
+<div class="ml" data-any-loading="{{.AnyLoading}}" data-mem-used="{{.MemUsed}}" data-mem-ceiling="{{.MemCeiling}}" data-sec-per-gb="{{.SecPerGB}}">
+    {{if .Err}}<p class="text-hint">{{.Err}}</p>{{else}}
+    <div class="ml-head">
+        <span>Memory {{if .MemCeiling}}{{bytes .MemUsed}} / {{bytes .MemCeiling}} ({{pctOf .MemUsed .MemCeiling}}%){{else}}—{{end}}{{if .SecPerGB}} · load speed ≈ {{printf "%.1f" .SecPerGB}} s/GB{{end}}</span>
+        {{if or .HiddenCount .ShowHidden}}<a class="link" href="?engine={{.EngineID}}{{if not .ShowHidden}}&amp;hidden=1{{end}}">{{if .ShowHidden}}Hide hidden models{{else}}Show hidden ({{.HiddenCount}}){{end}}</a>{{end}}
+    </div>
+    {{if not .Rows}}<p class="text-hint">No models on this server yet. Download one below.</p>{{end}}
+    <ul class="ml-rows">
+        {{range .Rows}}
+        <li class="ml-row{{if .Hidden}} is-hidden-model{{end}}" data-model="{{.ID}}" data-size-bytes="{{.SizeBytes}}">
+            <div class="ml-main">
+                <span class="ml-state{{if .Loaded}} is-loaded{{else if .Loading}} is-loading{{end}}" title="{{if .Loaded}}Loaded{{else if .Loading}}Loading{{else}}Not loaded{{end}}" aria-hidden="true">{{if .Loaded}}●{{else if .Loading}}◐{{else}}○{{end}}</span>
+                <span class="ov-model-id">{{.ID}}</span>
+                {{if .Size}}<span class="text-hint">{{.Size}}</span>{{end}}
+                {{if .Context}}<span class="text-hint">{{.Context}}</span>{{end}}
+                {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}
+                {{if .Favorite}}<span class="model-tag" title="Favourite">★</span>{{end}}
+                {{if .Helper}}<span class="model-tag">helper</span>{{end}}
+                {{if .Hidden}}<span class="model-tag">hidden</span>{{end}}
+                <span class="ml-used text-hint">{{if .Loading}}loading… {{.LoadingFor}}{{else}}{{.LastUsed}}{{end}}</span>
+                <span class="ml-actions">
+                    {{if .Loaded}}<button type="button" class="btn btn-outline btn-small" data-act="unload">Unload</button>
+                    {{else if not .Loading}}<button type="button" class="btn btn-small" data-act="preload">Load</button>{{end}}
+                    <button type="button" class="btn btn-outline btn-small" data-act="settings">Settings</button>
+                    <details class="ml-more">
+                        <summary class="btn btn-outline btn-small" aria-label="More actions for {{.ID}}">⋯</summary>
+                        <div class="ml-menu">
+                            <button type="button" data-act="{{if .Pinned}}unpin{{else}}pin{{end}}">{{if .Pinned}}Unpin{{else}}Pin{{end}}</button>
+                            <button type="button" data-act="{{if .Favorite}}unfavorite{{else}}favorite{{end}}">{{if .Favorite}}Remove favourite{{else}}Favourite{{end}}</button>
+                            <button type="button" data-act="{{if .Hidden}}unhide{{else}}hide{{end}}">{{if .Hidden}}Unhide{{else}}Hide{{end}}</button>
+                            <button type="button" class="is-danger" data-act="predelete">Delete…</button>
+                        </div>
+                    </details>
+                </span>
+            </div>
+            {{if .LoadErr}}<p class="ml-err">Load failed: {{.LoadErr}} <button type="button" class="link" data-act="dismiss">Dismiss</button></p>{{end}}
+            <div class="ml-confirm" hidden></div>
+            <div class="ml-settings" hidden></div>
+        </li>
+        {{end}}
+    </ul>
+    {{end}}
+</div>
+{{end}}
+
+{{define "model-settings"}}
+<div class="ms" data-model="{{.Model}}">
+    {{if .Err}}<p class="ml-err">{{.Err}}</p>{{else}}
+    <div class="ms-grid">
+        {{range .Everyday}}
+        <label class="ms-field"><span>{{.Label}}</span>
+            {{if eq .Kind "bool"}}<input type="checkbox" name="{{.Key}}" data-kind="bool" data-initial="{{jsonAttr .Value}}"{{if eq (fmtVal .Value) "true"}} checked{{end}}>
+            {{else}}<input type="number" name="{{.Key}}" data-kind="{{.Kind}}" data-initial="{{jsonAttr .Value}}" value="{{fmtVal .Value}}" placeholder="default"{{if .Min}} min="{{.Min}}"{{end}}{{if .Max}} max="{{.Max}}"{{end}}{{if .Step}} step="{{.Step}}"{{end}}>{{end}}
+        </label>
+        {{end}}
+    </div>
+    <details class="ms-adv">
+        <summary>Advanced ({{len .Advanced}})</summary>
+        <p class="text-hint">Engine settings as oMLX names them. Many apply only to some model families; change them only if you know what they do.</p>
+        <input type="search" class="ms-filter" placeholder="Filter settings…" aria-label="Filter advanced settings">
+        <div class="ms-adv-list">
+            {{range .Advanced}}
+            <label class="ms-field ms-adv-row" data-key="{{.Key}}"><code>{{.Label}}</code>
+                {{if eq .Kind "bool"}}<input type="checkbox" name="{{.Key}}" data-kind="bool" data-initial="{{jsonAttr .Value}}"{{if eq (fmtVal .Value) "true"}} checked{{end}}>
+                {{else if eq .Kind "number"}}<input type="number" step="any" name="{{.Key}}" data-kind="number" data-initial="{{jsonAttr .Value}}" value="{{fmtVal .Value}}">
+                {{else if eq .Kind "text"}}<input type="text" name="{{.Key}}" data-kind="text" data-initial="{{jsonAttr .Value}}" value="{{fmtVal .Value}}" placeholder="default">
+                {{else}}<code class="text-hint" title="Read-only here">{{jsonAttr .Value}}</code>{{end}}
+            </label>
+            {{end}}
+        </div>
+    </details>
+    <div class="ms-actions">
+        <button type="button" class="btn btn-small" data-sact="save">Save</button>
+        <button type="button" class="btn btn-outline btn-small" data-sact="close">Close</button>
+        <button type="button" class="btn btn-outline btn-small" data-sact="prereset">Reset to defaults</button>
+        <span class="ms-reset-confirm" hidden>Reset every setting of this model?
+            <button type="button" class="btn btn-danger btn-small" data-sact="reset">Reset</button>
+            <button type="button" class="btn btn-outline btn-small" data-sact="noreset">Cancel</button></span>
+        <span class="ms-status text-hint" role="status" aria-live="polite"></span>
+    </div>
+    {{end}}
+</div>
+{{end}}
+
+{{define "usage-tab"}}
+{{with .Usage}}
+<div class="usage">
+    <nav class="usage-ranges" aria-label="Range">
+        {{range .Ranges}}<a class="chip-link{{if eq . $.Usage.Range}} active{{end}}" href="?engine={{$.Selected}}&amp;range={{.}}"{{if eq . $.Usage.Range}} aria-current="true"{{end}}>{{.}}</a>{{end}}
+    </nav>
+    <div id="usage-body" data-engine-id="{{$.Selected}}" data-range="{{.Range}}" aria-busy="true"><p class="text-hint">Loading usage…</p></div>
+</div>
+{{end}}
+{{end}}
+
+{{define "usage-body"}}
+    {{if eq .State "off"}}<p class="text-hint">Usage statistics are turned off in oMLX.</p>
+    {{else if eq .State "unavailable"}}<p class="text-hint">Not available on this oMLX version.</p>
+    {{else if eq .State "auth"}}<p class="ml-err">Key rejected — check the engine's API key in Settings.</p>
+    {{else if eq .State "down"}}<p class="ml-err">Not answering: {{.Err}}</p>
+    {{else}}{{with .U}}
+    <p class="usage-lede">All traffic to this oMLX server, by model, including requests that did not go through gateway42.</p>
+    <div class="ov-load">
+        <div class="ov-stat"><span class="ov-label">Requests</span><span class="ov-value">{{humanNum .Totals.Requests}}</span></div>
+        <div class="ov-stat"><span class="ov-label">Tokens</span><span class="ov-value">{{humanNum (int64ToInt .Totals.TotalTokens)}}</span>
+            <span class="text-hint">{{humanNum (int64ToInt .Totals.PromptTokens)}} in · {{humanNum (int64ToInt .Totals.CompletionTokens)}} out</span></div>
+        <div class="ov-stat"><span class="ov-label">Cached</span><span class="ov-value">{{$.CachedPct}}<small>%</small></span></div>
+        <div class="ov-stat"><span class="ov-label">Generation</span><span class="ov-value">{{printf "%.0f" .Totals.GenerationTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat"><span class="ov-label">Prefill</span><span class="ov-value">{{printf "%.0f" .Totals.PrefillTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat"><span class="ov-label">Avg request</span><span class="ov-value">{{printf "%.1f" .Totals.AverageRequestSeconds}} <small>s</small></span></div>
+    </div>
+
+    <h3 class="ov-h">By model</h3>
+    <div class="table-wrap"><div class="scroll-x">
+    <table class="data-table usage-board">
+        <thead><tr><th>Model</th><th>Requests</th><th>Tokens</th><th>Share</th><th title="Tokens this gateway relayed for the model in the same window">Via gateway42</th></tr></thead>
+        <tbody>
+            {{range $.Rows}}
+            <tr><td class="ov-model-id">{{.ID}}</td><td>{{humanNum .Requests}}</td><td>{{humanNum (int64ToInt .Tokens)}}</td>
+                <td><progress class="share-bar" max="100" value="{{.SharePct}}">{{.SharePct}}%</progress> {{.SharePct}}%</td><td>{{.Via}}</td></tr>
+            {{else}}<tr><td colspan="5" class="text-hint empty-row">No requests in this range.</td></tr>{{end}}
+        </tbody>
+    </table>
+    </div></div>
+    <p class="text-hint usage-note">Via gateway42 counts requests relayed by this gateway; oMLX counts everything it served.{{if not $.ViaAvailable}} Not shown for this range.{{end}}</p>
+
+    {{if $.Heat}}
+    <h3 class="ov-h">Tokens by hour</h3>
+    <div class="heatmap" role="table" aria-label="Tokens by hour">
+        {{range $.Heat}}
+        <div class="hm-row" role="row"><span class="hm-date" role="rowheader">{{.Date}}</span>
+            {{range .Cells}}<span class="hm-cell hm-{{.Bucket}}" role="cell" title="{{.Hour}}:00 · {{.Tokens}} tokens"></span>{{end}}
+        </div>
+        {{end}}
+        <div class="hm-row hm-hours" aria-hidden="true"><span class="hm-date"></span><span>0</span><span class="hm-gap"></span><span>6</span><span class="hm-gap"></span><span>12</span><span class="hm-gap"></span><span>18</span><span class="hm-gap"></span></div>
+    </div>
+    {{end}}
+
+    {{if $.Daily}}
+    <h3 class="ov-h">By day</h3>
+    <div class="table-wrap"><div class="scroll-x">
+    <table class="data-table usage-daily">
+        <thead><tr><th>Date</th><th>Requests</th><th>Tokens</th><th>Cached</th><th></th></tr></thead>
+        <tbody>
+            {{range $.Daily}}
+            <tr><td>{{.Date}}</td><td>{{humanNum .Requests}}</td><td>{{humanNum (int64ToInt .Tokens)}}</td><td>{{.CachedPct}}%</td>
+                <td><progress class="share-bar" max="100" value="{{.BarPct}}">{{.BarPct}}%</progress></td></tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div></div>
+    {{end}}
+    <p class="text-hint usage-note">Kept for {{.RetentionDays}} days · times in {{.Timezone}}</p>
+    {{end}}{{end}}
+{{end}}
+
+{{define "config-tab"}}
+<div id="cfg-newkey" class="cfg-newkey" hidden role="status"><span>New sub-key — copy it now, it is not shown again:</span> <code id="cfg-newkey-value"></code>
+    <button type="button" class="btn btn-outline btn-small" id="cfg-copykey">Copy</button>
+    <button type="button" class="btn btn-outline btn-small" id="cfg-newkey-done">Done</button></div>
+<div id="config" data-engine-id="{{.Selected}}" aria-busy="true"><p class="text-hint">Loading settings…</p></div>
+{{end}}
+
+{{define "config-body"}}
+<div class="cfg">
+    <p id="cfg-flash" class="models-flash" role="status" aria-live="polite"></p>
+    {{if .Err}}<p class="ml-err">{{.Err}}</p>
+    {{else}}
+    <input type="search" class="ms-filter cfg-filter" placeholder="Filter settings…" aria-label="Filter settings">
+    {{range .Sections}}
+    <section class="cfg-section" data-section="{{.Name}}">
+        <h3 class="ov-h">{{.Name}}</h3>
+        <div class="cfg-grid">
+            {{range .Fields}}
+            <label class="cfg-field" data-key="{{.Path}}">
+                <span class="cfg-label"><code>{{.Label}}</code>{{if .Restart}} <span class="cfg-badge">needs restart</span>{{end}}</span>
+                {{if eq .Kind "bool"}}<input type="checkbox" data-path="{{.Path}}" data-kind="bool" data-initial="{{.Initial}}"{{if eq .Value "true"}} checked{{end}}>
+                {{else if eq .Kind "enum"}}{{$v := .Value}}<select class="select-md" data-path="{{.Path}}" data-kind="enum" data-initial="{{.Initial}}">{{range .Enum}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>
+                {{else if eq .Kind "secret"}}<input type="password" autocomplete="new-password" data-path="{{.Path}}" data-kind="secret" placeholder="{{if .Set}}•••• set · type to replace{{else}}not set · type to set{{end}}">
+                {{else}}<input type="text" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}" value="{{.Value}}">{{end}}
+                {{with .Risky}}<span class="cfg-risky">⚠ {{.}}</span>{{end}}
+            </label>
+            {{end}}
+        </div>
+    </section>
+    {{end}}
+    <div class="cfg-actions"><button type="button" class="btn btn-small" data-cact="save">Save</button>
+        <span class="text-hint">Only changed settings are sent. gateway42 keeps a snapshot of the settings before every save.</span></div>
+    {{end}}
+
+    {{template "subkeys" .}}
+
+    <section class="cfg-section">
+        <h3 class="ov-h">Snapshots</h3>
+        <p class="text-hint">Kept by gateway42, never with secrets. One is taken before every save and restore (the newest 30 are kept); name your own to keep them until you delete them.</p>
+        <div class="flex-row cfg-snap-row">
+            <input type="text" id="cfg-snap-label" maxlength="80" placeholder="Name, e.g. before upgrade" aria-label="Snapshot name">
+            <button type="button" class="btn btn-outline btn-small" data-cact="snapshot">Take snapshot</button>
+        </div>
+        {{if .Snapshots}}
+        <div class="table-wrap"><div class="scroll-x">
+        <table class="data-table cfg-snaps">
+            <thead><tr><th>Taken</th><th>Name</th><th>Kind</th><th>oMLX</th><th></th></tr></thead>
+            <tbody>
+                {{range .Snapshots}}
+                <tr data-sid="{{.ID}}"><td>{{.TakenAt.Local.Format "2006-01-02 15:04"}}</td><td>{{.Label}}</td><td>{{.Kind}}</td><td>{{or .Version "—"}}</td>
+                    <td class="cfg-snap-acts"><button type="button" class="btn btn-outline btn-small" data-cact="diff">Restore…</button>
+                        <button type="button" class="btn btn-outline btn-small" data-cact="snapdelete" data-confirm="Really delete?">Delete</button></td></tr>
+                <tr class="cfg-restore-row" data-for="{{.ID}}" hidden><td colspan="5" class="cfg-restore"></td></tr>
+                {{end}}
+            </tbody>
+        </table>
+        </div></div>
+        {{else}}<p class="text-hint">No snapshots yet.</p>{{end}}
+    </section>
+
+    <section class="cfg-section">
+        <h3 class="ov-h">Maintenance</h3>
+        <div class="flex-row">
+            <button type="button" class="btn btn-outline btn-small" data-cact="reload">Reload model list</button>
+            <button type="button" class="btn btn-outline btn-small" data-cact="clear-stats" data-confirm="Reset the Overview's averages?">Clear live stats</button>
+        </div>
+        <p class="text-hint">Reload rescans oMLX's model folders. Clearing live stats zeroes the request and token counters behind the Overview's averages.</p>
+    </section>
+</div>
+{{end}}
+
+{{define "subkeys"}}
+<section class="cfg-section cfg-subkeys">
+    <h3 class="ov-h">Sub-keys</h3>
+    <p class="text-hint">Extra API keys oMLX accepts for clients that talk to it directly. A new key is shown once; after that only its last characters. gateway42 itself uses the engine's main key.</p>
+    {{if .SubKeys}}
+    <table class="data-table">
+        <thead><tr><th>Name</th><th>Key</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+            {{range .SubKeys}}
+            <tr data-fp="{{.Fingerprint}}"><td>{{.Name}}</td><td><code>{{.Tail}}</code> <span class="text-hint">{{.Fingerprint}}</span></td><td>{{.CreatedAt}}</td>
+                <td class="cfg-snap-acts"><button type="button" class="btn btn-outline btn-small" data-cact="keyrotate" data-confirm="Old key stops working — rotate?">Rotate</button>
+                    <button type="button" class="btn btn-outline btn-small" data-cact="keydelete" data-confirm="Really delete?">Delete</button></td></tr>
+            {{end}}
+        </tbody>
+    </table>
+    {{else if .SubKeyErr}}<p class="ml-err">Sub-keys unavailable: {{.SubKeyErr}}</p>
+    {{else}}<p class="text-hint">No sub-keys.</p>{{end}}
+    <div class="flex-row cfg-snap-row">
+        <input type="text" id="cfg-key-name" maxlength="60" placeholder="Name, e.g. ci-runner" aria-label="Sub-key name">
+        <button type="button" class="btn btn-outline btn-small" data-cact="keycreate">New sub-key</button>
+    </div>
+</section>
+{{end}}
+
+{{define "config-restore"}}
+<div class="cfg-restore-box">
+    {{if .Err}}<p class="ml-err">{{.Err}}</p>
+    {{else}}
+    {{if .Apply}}
+    <p>Restoring “{{.Snapshot.Label}}” changes {{len .Apply}} setting(s):</p>
+    <table class="data-table">
+        <thead><tr><th>Setting</th><th>Now</th><th>After restore</th></tr></thead>
+        <tbody>{{range .Apply}}<tr><td><code>{{.Path}}</code></td><td>{{.Now}}</td><td>{{.Then}}</td></tr>{{end}}</tbody>
+    </table>
+    {{else}}<p>The live settings already match this snapshot.</p>{{end}}
+    {{if .Skipped}}
+    <p class="text-hint">Left as they are:</p>
+    <ul class="cfg-skipped">{{range .Skipped}}<li><code>{{.Path}}</code>: {{.Reason}}</li>{{end}}</ul>
+    {{end}}
+    <div class="flex-row">
+        {{if .Apply}}<button type="button" class="btn btn-small" data-cact="restore" data-sid="{{.Snapshot.ID}}">Restore</button>{{end}}
+        <button type="button" class="btn btn-outline btn-small" data-cact="norestore">Cancel</button>
+    </div>
+    {{end}}
+</div>
+{{end}}
+
+{{define "service-tab"}}
+{{if .Local}}
+<div id="service" data-engine-id="{{.Selected}}">
+    <p id="svc-flash" class="models-flash" role="status" aria-live="polite"></p>
+    <div id="svc-status" aria-busy="true"><p class="text-hint">Loading service…</p></div>
+    <h3 class="ov-h">This Mac</h3>
+    <div id="svc-host" aria-busy="true"><p class="text-hint">Reading the host…</p></div>
+    <h3 class="ov-h">Server log</h3>
+    <div class="flex-row svc-log-tools">
+        <select id="svc-log-level" class="select-sm" aria-label="Minimum level">
+            <option value="debug">All</option><option value="info" selected>Info and up</option>
+            <option value="warning">Warnings and up</option><option value="error">Errors</option>
+        </select>
+        <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
+        <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
+    </div>
+    <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
+</div>
+{{else}}<p class="text-hint">This engine is not on this Mac, so its service cannot be managed from here.</p>{{end}}
+{{end}}
+
+{{define "service-status"}}
+<div class="svc-status">
+    {{with .Active}}
+    <div class="ov-load">
+        <div class="ov-stat"><span class="ov-label">oMLX</span><span class="ov-value">{{if $.Up}}Answering{{else}}Not answering{{end}}</span>
+            <span class="text-hint">port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</span></div>
+        <div class="ov-stat"><span class="ov-label">Run by</span><span class="ov-value svc-noun">{{.Noun}}</span>
+            <span class="text-hint">{{.Label}} · {{if .Running}}running, pid {{.PID}}{{else if .Loaded}}loaded, not running{{else}}not loaded{{end}}</span></div>
+        <div class="ov-stat"><span class="ov-label">Version</span><span class="ov-value svc-noun">{{or $.Svc.Version "—"}}</span></div>
+    </div>
+    <dl class="svc-paths">
+        {{with .PlistFile}}<dt>Plist</dt><dd><code>{{.}}</code></dd>{{end}}
+        {{with .Command}}<dt>Command</dt><dd><code>{{.}}</code></dd>{{end}}
+        {{with .LogPath}}<dt>Output log</dt><dd><code>{{.}}</code></dd>{{end}}
+    </dl>
+    {{if $.Svc.Conflict}}<p class="ml-err">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
+    {{if $.Svc.ForeignPort}}<p class="ml-err">Port {{$.Port}} is held by {{$.Svc.PortOwner}} (pid {{$.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
+    <div class="flex-row svc-actions">
+        <button type="button" class="btn btn-small" data-svc="start"{{if $.Busy}} disabled{{end}}>Start</button>
+        <button type="button" class="btn btn-outline btn-small" data-svc="restart"{{if $.Busy}} disabled{{end}}
+            data-warn="Restart oMLX? Requests in flight through the gateway will fail.">Restart</button>
+        <button type="button" class="btn btn-outline btn-small btn-danger" data-svc="stop"{{if $.Busy}} disabled{{end}}
+            data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">Stop</button>
+    </div>
+    <div class="svc-confirm" hidden></div>
+    {{else}}
+    <p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
+    {{end}}
+</div>
+{{end}}
+
+{{define "service-host"}}
+<div class="ov-load">
+    <div class="ov-stat"><span class="ov-label">CPU</span><span class="ov-value">{{if ge .R.CPUPct 0.0}}{{printf "%.0f" .R.CPUPct}}<small>%</small>{{else}}n/a{{end}}</span></div>
+    <div class="ov-stat"><span class="ov-label">GPU</span><span class="ov-value">{{if ge .R.GPUPct 0.0}}{{printf "%.0f" .R.GPUPct}}<small>%</small>{{else}}n/a{{end}}</span></div>
+    <div class="ov-stat"><span class="ov-label">Memory</span><span class="ov-value">{{if .MemKnown}}{{.MemPct}}<small>%</small>{{else}}n/a{{end}}</span>
+        {{if .MemKnown}}<span class="text-hint">{{bytes .R.MemUsed}} of {{bytes .R.MemTotal}}</span>{{end}}</div>
+    <div class="ov-stat"><span class="ov-label">Disk</span><span class="ov-value">{{if .DiskOK}}{{.DiskPct}}<small>%</small>{{else}}n/a{{end}}</span>
+        {{if .DiskOK}}<span class="text-hint">{{bytes .R.DiskUsed}} of {{bytes .R.DiskTotal}} used</span>{{end}}
+        <span class="text-hint svc-disk-path" title="The volume holding this folder">{{.DiskPath}}</span></div>
+    <div class="ov-stat"><span class="ov-label">Thermal</span><span class="ov-value svc-noun">{{or .R.Thermal "n/a"}}</span></div>
+</div>
+{{end}}
+
+{{define "service-log"}}
+{{if .Err}}<p class="text-hint">{{.Err}}</p>
+{{else}}
+<p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries</p>
+<div class="svc-log-box" tabindex="0" aria-label="Server log">
+    {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
+    {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
+</div>
+{{end}}
+{{end}}
+
 {{define "scripts"}}
+{{if eq .Tab "models"}}<script src="/static/js/pagination.js"></script>
+<script src="/static/js/hf-download.js"></script>{{end}}
 <script>
 // Auto-refresh: swap in the server-rendered overview fragment on the chosen
 // interval. A failed fetch keeps the last view, dimmed, with its age.
@@ -175,6 +599,423 @@
     select.addEventListener('change', schedule);
     setInterval(age, 1000);
     schedule();
+})();
+
+// Models tab: actions post with the CSRF token and swap in the refreshed
+// list; the list polls while a model is loading. Load and Delete confirm in
+// place first.
+(function () {
+    const root = document.getElementById('models');
+    if (!root) return;
+    const id = root.dataset.engineId;
+    const list = document.getElementById('models-list');
+    const flash = document.getElementById('models-flash');
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const hidden = new URLSearchParams(location.search).get('hidden') === '1' ? '?hidden=1' : '';
+    let poll = null;
+
+    function gb(b) { return (b / 1e9).toFixed(1) + ' GB'; }
+    function say(text, bad) { flash.textContent = text || ''; flash.classList.toggle('is-error', !!bad); }
+
+    // A failed read keeps the last list and tries again in 5 s, so a blip
+    // never stops the polling for good.
+    async function refresh() {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/models' + hidden);
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            list.innerHTML = await resp.text();
+            list.removeAttribute('aria-busy');
+        } catch (e) {
+            if (list.getAttribute('aria-busy') === 'true') list.textContent = 'Could not reach the gateway — retrying…';
+            else say('Could not refresh the list — retrying…', true);
+            clearTimeout(poll);
+            poll = setTimeout(refresh, 5000);
+            return;
+        }
+        schedule();
+        if (window.onModelsRefreshed) window.onModelsRefreshed();
+    }
+    function schedule() {
+        clearTimeout(poll);
+        const ml = list.querySelector('.ml');
+        if (ml && ml.dataset.anyLoading === 'true') poll = setTimeout(refresh, 2000);
+    }
+    async function act(model, action) {
+        const body = new FormData();
+        body.set('model', model);
+        body.set('action', action);
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/models/action', {
+                method: 'POST', headers: { 'X-CSRF-Token': token }, body: body });
+            const data = await resp.json().catch(() => ({}));
+            say(data.message || (resp.ok ? '' : 'Failed (' + resp.status + ')'), !resp.ok);
+        } catch (e) {
+            say('Could not reach the gateway.', true);
+        }
+        refresh();
+    }
+    function confirmBox(row, text, warn, yesAct, yesLabel) {
+        const box = row.querySelector('.ml-confirm');
+        box.replaceChildren();
+        const p = document.createElement('p');
+        p.textContent = text;
+        box.appendChild(p);
+        if (warn) {
+            const w = document.createElement('p');
+            w.className = 'ml-warn';
+            w.textContent = warn;
+            box.appendChild(w);
+        }
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn btn-small' + (yesAct === 'delete' ? ' btn-danger' : '');
+        yes.dataset.act = yesAct; yes.textContent = yesLabel;
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn btn-outline btn-small';
+        no.dataset.act = 'cancel'; no.textContent = 'Cancel';
+        box.append(yes, ' ', no);
+        box.hidden = false;
+    }
+    function loadPreview(row) {
+        const ml = list.querySelector('.ml');
+        const need = +row.dataset.sizeBytes, used = +ml.dataset.memUsed, ceil = +ml.dataset.memCeiling;
+        const spg = +ml.dataset.secPerGb;
+        let text = 'Needs ≈ ' + gb(need);
+        if (ceil > 0) text += ', free ' + gb(Math.max(ceil - used, 0)) + ' of ' + gb(ceil);
+        if (spg > 0 && need > 0) text += ', ≈ ' + Math.round(spg * need / 1e9) + ' s to load';
+        const warn = ceil > 0 && need > ceil - used ? 'oMLX may unload idle, unpinned models to make room.' : '';
+        confirmBox(row, text + '.', warn, 'load', 'Load');
+    }
+
+    window.refreshModels = refresh;
+    window.onModelDownloaded = refresh;
+
+    // The per-model settings panel, under its row.
+    window.openModelSettings = async function (row) {
+        const box = row.querySelector('.ml-settings');
+        if (!box.hidden) { box.hidden = true; return; }
+        box.textContent = 'Loading settings…';
+        box.hidden = false;
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/models/settings?model=' + encodeURIComponent(row.dataset.model));
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) {
+                const data = await resp.json().catch(() => ({}));
+                box.textContent = 'Could not open the settings: ' + (data.message || data.error || resp.status);
+                return;
+            }
+            box.innerHTML = await resp.text();
+        } catch (e) {
+            box.textContent = 'Could not reach the gateway.';
+        }
+    };
+    function valueOf(input) {
+        if (input.dataset.kind === 'bool') return input.checked;
+        if (input.value === '') return null;
+        return input.dataset.kind === 'text' ? input.value : Number(input.value);
+    }
+    async function settingsPost(box, path, extra) {
+        const status = box.querySelector('.ms-status');
+        const body = new FormData();
+        body.set('model', box.querySelector('.ms').dataset.model);
+        for (const k in extra) body.set(k, extra[k]);
+        let resp;
+        try {
+            resp = await fetch('/admin/engines/' + id + '/models/' + path, {
+                method: 'POST', headers: { 'X-CSRF-Token': token }, body: body });
+        } catch (e) {
+            status.textContent = 'Could not reach the gateway.';
+            status.classList.add('is-error');
+            return false;
+        }
+        if (resp.status === 401) { location.href = '/'; return false; }
+        const data = await resp.json().catch(() => ({}));
+        status.textContent = data.message || (resp.ok ? '' : 'Failed (' + resp.status + ')');
+        status.classList.toggle('is-error', !resp.ok);
+        return resp.ok;
+    }
+    root.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-sact]');
+        if (!btn) return;
+        const box = btn.closest('.ml-settings');
+        const row = btn.closest('.ml-row');
+        switch (btn.dataset.sact) {
+        case 'close': box.hidden = true; return;
+        case 'prereset': box.querySelector('.ms-reset-confirm').hidden = false; return;
+        case 'noreset': box.querySelector('.ms-reset-confirm').hidden = true; return;
+        case 'reset':
+            if (await settingsPost(box, 'settings/reset', {})) { box.hidden = true; await window.openModelSettings(row); refresh(); }
+            return;
+        case 'save': {
+            const changes = {};
+            box.querySelectorAll('input[data-initial]').forEach(function (input) {
+                const v = valueOf(input);
+                if (JSON.stringify(v) !== input.dataset.initial) changes[input.name] = v;
+            });
+            if (Object.keys(changes).length === 0) { box.querySelector('.ms-status').textContent = 'Nothing changed.'; return; }
+            if (await settingsPost(box, 'settings', { changes: JSON.stringify(changes) })) {
+                const msg = box.querySelector('.ms-status').textContent;
+                box.hidden = true; await window.openModelSettings(row);
+                box.querySelector('.ms-status').textContent = msg;
+                refresh();
+            }
+            return;
+        }
+        }
+    });
+    root.addEventListener('input', function (e) {
+        if (!e.target.classList.contains('ms-filter')) return;
+        const q = e.target.value.toLowerCase();
+        e.target.closest('.ms-adv').querySelectorAll('.ms-adv-row').forEach(function (r) {
+            r.hidden = q !== '' && !r.dataset.key.includes(q);
+        });
+    });
+
+    root.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-act]');
+        if (!btn || !root.contains(btn)) return;
+        const row = btn.closest('.ml-row');
+        if (!row) return;
+        const model = row.dataset.model, a = btn.dataset.act;
+        const more = row.querySelector('details.ml-more');
+        if (more) more.open = false;
+        switch (a) {
+        case 'preload': loadPreview(row); return;
+        case 'predelete':
+            confirmBox(row, 'Delete the weights of ' + model + ' from disk? This cannot be undone.', '', 'delete', 'Delete');
+            return;
+        case 'cancel': row.querySelector('.ml-confirm').hidden = true; return;
+        case 'settings': if (window.openModelSettings) window.openModelSettings(row, id); return;
+        }
+        if (btn.closest('.ml-settings')) return; // the settings panel handles its own buttons
+        act(model, a);
+    });
+    refresh();
+})();
+
+// Usage tab: the figures load after the page, so a slow oMLX never holds it up.
+(function () {
+    const box = document.getElementById('usage-body');
+    if (!box) return;
+    async function load() {
+        try {
+            const resp = await fetch('/admin/engines/' + box.dataset.engineId + '/usage?range=' + encodeURIComponent(box.dataset.range));
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            box.innerHTML = await resp.text();
+            box.removeAttribute('aria-busy');
+        } catch (e) {
+            box.textContent = 'Could not reach the gateway — retrying…';
+            setTimeout(load, 5000);
+        }
+    }
+    load();
+})();
+
+// Config tab: the body loads after the page; actions post with the CSRF token
+// and reload it. Delete and Clear ask in place: the first click arms the
+// button, a second within 4 s confirms.
+(function () {
+    const root = document.getElementById('config');
+    if (!root) return;
+    const id = root.dataset.engineId;
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    async function load(note, bad) {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/config');
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            root.innerHTML = await resp.text();
+            root.removeAttribute('aria-busy');
+            if (note) say(note, bad);
+        } catch (e) {
+            root.textContent = 'Could not reach the gateway — retrying…';
+            setTimeout(function () { load(note, bad); }, 5000);
+        }
+    }
+    function say(text, bad) {
+        const f = document.getElementById('cfg-flash');
+        if (!f) return;
+        f.textContent = text || '';
+        f.classList.toggle('is-error', !!bad);
+    }
+    async function post(path, fields, base) {
+        const body = new FormData();
+        for (const k in fields) body.set(k, fields[k]);
+        try {
+            const resp = await fetch('/admin/engines/' + id + (base || '/config') + path, {
+                method: 'POST', headers: { 'X-CSRF-Token': token }, body: body });
+            if (resp.status === 401) { location.href = '/'; return null; }
+            const data = await resp.json().catch(() => ({}));
+            return { ok: resp.ok, key: data.key, message: data.message || (resp.ok ? '' : 'Failed (' + resp.status + ')') };
+        } catch (e) {
+            return { ok: false, message: 'Could not reach the gateway.' };
+        }
+    }
+    function armed(btn) {
+        if (!btn.dataset.confirm) return true;
+        if (btn.dataset.armed === '1') return true;
+        btn.dataset.armed = '1';
+        btn.dataset.label = btn.textContent;
+        btn.textContent = btn.dataset.confirm;
+        setTimeout(function () { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = btn.dataset.label; } }, 4000);
+        return false;
+    }
+    function changes() {
+        const out = {};
+        root.querySelectorAll('[data-path]').forEach(function (el) {
+            const k = el.dataset.kind;
+            if (k === 'bool') { if (JSON.stringify(el.checked) !== el.dataset.initial) out[el.dataset.path] = el.checked; return; }
+            if (k === 'secret') { if (el.value !== '') out[el.dataset.path] = el.value; return; }
+            if (JSON.stringify(el.value) !== el.dataset.initial) out[el.dataset.path] = el.value;
+        });
+        return out;
+    }
+    root.addEventListener('input', function (e) {
+        if (!e.target.classList.contains('cfg-filter')) return;
+        const q = e.target.value.toLowerCase();
+        root.querySelectorAll('.cfg-field').forEach(function (f) { f.hidden = q !== '' && !f.dataset.key.includes(q); });
+        root.querySelectorAll('.cfg-section[data-section]').forEach(function (s) {
+            s.hidden = !s.querySelector('.cfg-field:not([hidden])');
+        });
+    });
+    root.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-cact]');
+        if (!btn) return;
+        const row = btn.closest('tr[data-sid]');
+        const sid = row ? row.dataset.sid : btn.dataset.sid;
+        let r = null;
+        switch (btn.dataset.cact) {
+        case 'save': {
+            const c = changes();
+            if (Object.keys(c).length === 0) { say('Nothing changed.'); return; }
+            r = await post('', { changes: JSON.stringify(c) });
+            break;
+        }
+        case 'snapshot':
+            r = await post('/snapshots', { label: document.getElementById('cfg-snap-label').value });
+            break;
+        case 'diff': {
+            const box = root.querySelector('tr[data-for="' + sid + '"]');
+            if (!box.hidden) { box.hidden = true; return; }
+            box.hidden = false;
+            box.firstElementChild.textContent = 'Comparing with the live settings…';
+            try {
+                const resp = await fetch('/admin/engines/' + id + '/config/snapshots/' + sid + '/diff');
+                if (resp.status === 401) { location.href = '/'; return; }
+                if (!resp.ok) { const d = await resp.json().catch(() => ({})); box.firstElementChild.textContent = d.message || ('Failed (' + resp.status + ')'); return; }
+                box.firstElementChild.innerHTML = await resp.text();
+            } catch (err) { box.firstElementChild.textContent = 'Could not reach the gateway.'; }
+            return;
+        }
+        case 'norestore': btn.closest('tr').hidden = true; return;
+        case 'restore': r = await post('/snapshots/' + sid + '/restore', {}); break;
+        case 'snapdelete': if (!armed(btn)) return; r = await post('/snapshots/' + sid + '/delete', {}); break;
+        case 'reload': r = await post('/reload', {}); break;
+        case 'clear-stats': if (!armed(btn)) return; r = await post('/clear-stats', {}); break;
+        case 'keycreate': r = await post('', { name: document.getElementById('cfg-key-name').value }, '/subkeys'); break;
+        case 'keyrotate': if (!armed(btn)) return; r = await post('/' + btn.closest('tr').dataset.fp + '/rotate', {}, '/subkeys'); break;
+        case 'keydelete': if (!armed(btn)) return; r = await post('/' + btn.closest('tr').dataset.fp + '/delete', {}, '/subkeys'); break;
+        default: return;
+        }
+        if (!r) return;
+        if (r.key) {
+            // Shown once, first, and outside the body the reload replaces:
+            // a failed reload must not take the only copy of the key with it.
+            document.getElementById('cfg-newkey-value').textContent = r.key;
+            document.getElementById('cfg-newkey').hidden = false;
+        }
+        if (r.ok) await load(r.message); else say(r.message, true);
+    });
+    document.getElementById('cfg-copykey').addEventListener('click', async function (e) {
+        const v = document.getElementById('cfg-newkey-value').textContent;
+        try { await navigator.clipboard.writeText(v); e.target.textContent = 'Copied'; } catch (err) { e.target.textContent = 'Select and copy'; }
+    });
+    document.getElementById('cfg-newkey-done').addEventListener('click', function () {
+        document.getElementById('cfg-newkey-value').textContent = '';
+        document.getElementById('cfg-newkey').hidden = true;
+    });
+    load();
+})();
+// Service tab: status, host readings (every 5 s) and the log (every 3 s while
+// Follow is on) load after the page. Start runs at once; Restart and Stop say
+// what they will do and ask in place first.
+(function () {
+    const root = document.getElementById('service');
+    if (!root) return;
+    const id = root.dataset.engineId;
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const status = document.getElementById('svc-status');
+    const hostBox = document.getElementById('svc-host');
+    const logBox = document.getElementById('svc-log');
+    const level = document.getElementById('svc-log-level');
+    const q = document.getElementById('svc-log-q');
+    const follow = document.getElementById('svc-log-follow');
+    function say(text, bad) {
+        const f = document.getElementById('svc-flash');
+        f.textContent = text || '';
+        f.classList.toggle('is-error', !!bad);
+    }
+    async function into(box, path) {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/service' + path);
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            box.innerHTML = await resp.text();
+            box.removeAttribute('aria-busy');
+        } catch (e) {
+            if (box.getAttribute('aria-busy') === 'true') box.textContent = 'Could not reach the gateway — retrying…';
+        }
+    }
+    function loadLog() {
+        const keep = logBox.querySelector('.svc-log-box');
+        const atEnd = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
+        return into(logBox, '/log?level=' + encodeURIComponent(level.value) + '&q=' + encodeURIComponent(q.value)).then(function () {
+            const b = logBox.querySelector('.svc-log-box');
+            if (b && atEnd) b.scrollTop = b.scrollHeight;
+        });
+    }
+    let qTimer = null;
+    level.addEventListener('change', loadLog);
+    q.addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(loadLog, 300); });
+    async function run(verb) {
+        status.querySelectorAll('[data-svc]').forEach(function (b) { b.disabled = true; });
+        say(verb === 'stop' ? 'Stopping oMLX…' : 'Running ' + verb + ', then waiting for oMLX to answer (up to a minute)…');
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/service/' + verb, { method: 'POST', headers: { 'X-CSRF-Token': token } });
+            if (resp.status === 401) { location.href = '/'; return; }
+            const data = await resp.json().catch(() => ({}));
+            say(data.message || (resp.ok ? 'Done.' : 'Failed (' + resp.status + ')'), !resp.ok);
+        } catch (e) {
+            say('Could not reach the gateway.', true);
+        }
+        into(status, '');
+        loadLog();
+    }
+    status.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-svc], [data-svcconfirm], [data-svccancel]');
+        if (!btn) return;
+        const box = status.querySelector('.svc-confirm');
+        if (btn.dataset.svccancel !== undefined) { box.hidden = true; return; }
+        if (btn.dataset.svcconfirm) { box.hidden = true; run(btn.dataset.svcconfirm); return; }
+        if (!btn.dataset.warn) { run(btn.dataset.svc); return; }
+        box.replaceChildren();
+        const p = document.createElement('p');
+        p.textContent = btn.dataset.warn;
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn btn-small' + (btn.dataset.svc === 'stop' ? ' btn-danger' : '');
+        yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.textContent.trim();
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn btn-outline btn-small';
+        no.dataset.svccancel = ''; no.textContent = 'Cancel';
+        box.append(p, yes, ' ', no);
+        box.hidden = false;
+    });
+    into(status, '');
+    into(hostBox, '/host');
+    loadLog();
+    setInterval(function () { into(hostBox, '/host'); }, 5000);
+    setInterval(function () { if (follow.checked) loadLog(); }, 3000);
 })();
 </script>
 {{end}}

@@ -40,6 +40,7 @@ type fakeOMLX struct {
 	mu       sync.Mutex
 	hits     map[string]int
 	override map[string]http.HandlerFunc
+	all      http.HandlerFunc // when set, serves every request
 }
 
 func newFake(t *testing.T) *fakeOMLX {
@@ -59,6 +60,9 @@ func (f *fakeOMLX) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.hits[r.URL.Path]++
 	h := f.override[r.URL.Path]
+	if f.all != nil {
+		h = f.all
+	}
 	f.mu.Unlock()
 	if h != nil {
 		h(w, r)

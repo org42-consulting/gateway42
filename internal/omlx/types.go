@@ -104,3 +104,51 @@ type ActivityPool struct {
 type Activity struct {
 	ActiveModels ActivityPool `json:"active_models"`
 }
+
+// UsageTotals is the token/request shape of GET /admin/api/usage. Its
+// CacheEfficiency is a 0-1 fraction (unlike /api/status, a percent).
+type UsageTotals struct {
+	Requests              int     `json:"requests"`
+	PromptTokens          int64   `json:"prompt_tokens"`
+	CompletionTokens      int64   `json:"completion_tokens"`
+	CachedTokens          int64   `json:"cached_tokens"`
+	TotalTokens           int64   `json:"total_tokens"`
+	CacheEfficiency       float64 `json:"cache_efficiency"` // 0-1 fraction
+	GenerationTPS         float64 `json:"generation_tps"`
+	PrefillTPS            float64 `json:"prefill_tps"`
+	AverageRequestSeconds float64 `json:"average_request_seconds"`
+}
+
+// UsageModel is one model's usage in the range.
+type UsageModel struct {
+	ModelID string `json:"model_id"`
+	UsageTotals
+}
+
+// HeatRow is one day of tokens in 24 hourly buckets.
+type HeatRow struct {
+	Date   string  `json:"date"`
+	Tokens []int64 `json:"tokens"`
+}
+
+// DailyRow is one day of usage.
+type DailyRow struct {
+	Date string `json:"date"`
+	UsageTotals
+}
+
+// Usage is GET /admin/api/usage. Enabled is true when the field is absent
+// (see UnmarshalJSON).
+type Usage struct {
+	Range         string       `json:"range"`
+	Start         string       `json:"start"`
+	End           string       `json:"end"`
+	Timezone      string       `json:"timezone"`
+	RetentionDays int          `json:"retention_days"`
+	Enabled       bool         `json:"-"`
+	Available     bool         `json:"available"`
+	Totals        UsageTotals  `json:"totals"`
+	Models        []UsageModel `json:"models"`
+	Heatmap       []HeatRow    `json:"heatmap"`
+	Daily         []DailyRow   `json:"daily"`
+}

@@ -17,6 +17,7 @@ import (
 
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
+	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"gateway42/internal/omlx"
@@ -64,6 +65,17 @@ type Server struct {
 	// omlx caches each oMLX engine's live overview for the Engines page and
 	// the dashboard tile (2s, so many open pages cost oMLX one round).
 	omlx *omlx.Cache
+	// loads runs oMLX model loads in the background for the Models tab.
+	loads *loadTracker
+
+	// The Service tab: the host's tools (swapped in tests), how long an
+	// action waits for oMLX to come up or go down and how often it looks,
+	// the server log to show ("" = oMLX's own), and per-engine state.
+	runner      host.Runner
+	svcWait     time.Duration
+	svcTick     time.Duration
+	omlxLogPath string
+	svc         *serviceState
 }
 
 // New returns a Server for opts, with its session store keyed and its page
@@ -82,6 +94,11 @@ func New(opts Options) *Server {
 		imageFS:    opts.Images,
 		devDir:     opts.DevDir,
 		omlx:       omlx.NewCache(2 * time.Second),
+		loads:      newLoadTracker(),
+		runner:     host.Exec,
+		svcWait:    60 * time.Second,
+		svcTick:    500 * time.Millisecond,
+		svc:        newServiceState(),
 	}
 	ws.initTemplates()
 	return ws
@@ -176,6 +193,29 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines", ws.handleEnginesPage).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview", ws.handleEngineOverviewFragment).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview.json", ws.handleEngineOverviewJSON).Methods("GET")
+	r.HandleFunc("/admin/engines/models", ws.handleModelsTab).Methods("GET")
+	r.HandleFunc("/admin/engines/usage", ws.handleUsageTab).Methods("GET")
+	r.HandleFunc("/admin/engines/config", ws.handleConfigTab).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config", ws.handleConfigFragment).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config", ws.handleSaveConfig).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots", ws.handleTakeSnapshot).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/diff", ws.handleSnapshotDiff).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/restore", ws.handleSnapshotRestore).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/delete", ws.handleSnapshotDelete).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/{act:reload|clear-stats}", ws.handleConfigAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys", ws.handleCreateSubKey).Methods("POST")
+	r.HandleFunc("/admin/engines/service", ws.handleServiceTab).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/service", ws.handleServiceStatus).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/host", ws.handleServiceHost).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/log", ws.handleServiceLog).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/{verb:[a-z]+}", ws.handleServiceAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys/{fp:[0-9a-f]{12}}/{act:rotate|delete}", ws.handleSubKeyAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/usage", ws.handleUsageFragment).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/models", ws.handleModelsFragment).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/action", ws.handleModelAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/settings", ws.handleModelSettings).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/settings", ws.handleSaveModelSettings).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/settings/reset", ws.handleResetModelSettings).Methods("POST")
 	r.HandleFunc("/admin/settings-page", ws.handleAdminSettingsPage).Methods("GET")
 	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")

@@ -43,16 +43,12 @@ func TestRenderSettingsPage(t *testing.T) {
 	}
 	out := sb.String()
 
-	// Each oMLX model carries its actions, bound to the right engine id:
-	// unload for a loaded model, load for one that is not, delete for both.
+	// oMLX models are managed on the Engines page's Models tab: each oMLX
+	// engine links there; a non-oMLX engine still lists its models.
 	for _, want := range []string{
-		`action="/admin/omlx-model-action"`,
-		`name="engine_id" value="1"`,
-		`name="model" value="Qwen3-8B-4bit"`,
-		`name="model" value="gemma-3-12b"`,
-		`name="action" value="unload"`,
-		`name="action" value="load"`,
-		`name="action" value="delete"`,
+		`href="/admin/engines/models?engine=1"`,
+		`href="/admin/engines/models?engine=3"`,
+		`qwen3-coder`,
 		`<option value="omlx">oMLX</option>`,
 		`<th>Actions</th>`,
 		`name="next" value="settings_page"`,
@@ -61,11 +57,10 @@ func TestRenderSettingsPage(t *testing.T) {
 			t.Errorf("rendered settings page missing %q", want)
 		}
 	}
-	if strings.Count(out, `name="action" value="unload"`) != 1 || strings.Count(out, `name="action" value="load"`) != 1 {
-		t.Error("load/unload must follow each model's state")
-	}
-	if strings.Contains(out, `name="model" value="qwen3-coder"`) {
-		t.Error("model actions rendered for a non-oMLX engine")
+	for _, gone := range []string{`action="/admin/omlx-model-action"`, `id="search-model-name"`, `href="/admin/engines/models?engine=2"`} {
+		if strings.Contains(out, gone) {
+			t.Errorf("settings page still contains %q (moved to the Models tab)", gone)
+		}
 	}
 	for _, gone := range []string{"ollama", "Ollama", `name="port"`} {
 		if strings.Contains(out, gone) {
@@ -73,20 +68,9 @@ func TestRenderSettingsPage(t *testing.T) {
 		}
 	}
 
-	// Every engine is editable, and the download target offers only oMLX hosts.
+	// Every engine is editable.
 	if got := strings.Count(out, `class="btn btn-outline btn-small engine-edit"`); got != 3 {
 		t.Errorf("got %d Edit buttons, want one per engine (3)", got)
-	}
-	for _, want := range []string{
-		`<option value="1">Download to: mac-studio</option>`,
-		`<option value="3">Download to: dead-engine</option>`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("download-target selector missing %q", want)
-		}
-	}
-	if strings.Contains(out, `Download to: lmstudio`) {
-		t.Error("download-target selector offers a non-oMLX engine")
 	}
 
 	// The stored upstream credential must never reach the page.

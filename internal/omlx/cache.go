@@ -23,10 +23,13 @@ type Cache struct {
 	entries  map[int]Overview
 	good     map[int]Overview // last overview with State running
 	inflight map[int]chan struct{}
+	gen      map[int]int  // bumped by Invalidate
+	expired  map[int]bool // entry answered a fetch that began before an Invalidate
 }
 
 func NewCache(ttl time.Duration) *Cache {
-	return &Cache{ttl: ttl, entries: map[int]Overview{}, good: map[int]Overview{}, inflight: map[int]chan struct{}{}}
+	return &Cache{ttl: ttl, entries: map[int]Overview{}, good: map[int]Overview{}, inflight: map[int]chan struct{}{},
+		gen: map[int]int{}, expired: map[int]bool{}}
 }
 
 // withLastGood returns a down overview o filled with the sections of the
@@ -47,7 +50,7 @@ func withLastGood(o, last Overview) Overview {
 // cached Overview or, with none, a "timed out" one.
 func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter) Overview {
 	c.mu.Lock()
-	if o, ok := c.entries[id]; ok && time.Since(o.FetchedAt) < c.ttl {
+	if o, ok := c.entries[id]; ok && !c.expired[id] && time.Since(o.FetchedAt) < c.ttl {
 		c.mu.Unlock()
 		return o
 	}
@@ -56,9 +59,11 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 	if !running {
 		done = make(chan struct{})
 		c.inflight[id] = done
+		started := c.gen[id]
 		go func() {
 			o := Snapshot(context.Background(), id, name, a)
 			c.mu.Lock()
+			c.expired[id] = c.gen[id] != started
 			if o.State == StateRunning {
 				c.good[id] = o
 			}
@@ -88,4 +93,24 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 	}
 	return Overview{EngineID: id, EngineName: name, FetchedAt: time.Now(), State: StateDown,
 		Errors: map[string]string{"status": "timed out"}}
+}
+
+// Invalidate drops engine id's cached overview, so the next Get reads oMLX
+// again — after a model action, the overview should show its effect at once.
+// The last running overview kept for down states stays.
+// A fetch already running still answers its callers, but its overview may
+// predate the action, so it is not reused.
+func (c *Cache) Invalidate(id int) {
+	c.mu.Lock()
+	delete(c.entries, id)
+	c.gen[id]++
+	c.mu.Unlock()
+}
+
+// Peek returns engine id's last overview, fresh or not, without fetching.
+func (c *Cache) Peek(id int) (Overview, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.entries[id]
+	return o, ok
 }

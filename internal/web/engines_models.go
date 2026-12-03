@@ -1,0 +1,294 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"gateway42/internal/engine"
+	"gateway42/internal/httpx"
+	"gateway42/internal/omlx"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/mux"
+)
+
+// The Engines page's Models tab (phase 2 of the oMLX control plane,
+// docs/superpowers/specs/2026-12-03-omlx-models-usage-design.md).
+
+// loadTimeout bounds a model load: big models take minutes.
+const loadTimeout = 10 * time.Minute
+
+// ModelRow is one model on the Models tab.
+type ModelRow struct {
+	ID, Size, Context, LastUsed, LoadErr, LoadingFor  string
+	SizeBytes                                         int64
+	Loaded, Loading, Pinned, Favorite, Hidden, Helper bool
+}
+
+// ModelsView is the Models tab's list and the figures its load preview uses.
+type ModelsView struct {
+	EngineID    int
+	Rows        []ModelRow
+	HiddenCount int
+	ShowHidden  bool
+	MemUsed     int64
+	MemCeiling  int64
+	SecPerGB    float64
+	AnyLoading  bool
+	Err         string
+}
+
+// contextLabel renders a context length as "128k".
+func contextLabel(n int) string {
+	switch {
+	case n >= 1024:
+		return strconv.Itoa(n/1024) + "k"
+	case n > 0:
+		return strconv.Itoa(n)
+	}
+	return ""
+}
+
+// buildModelsView orders the models favourites first, then loaded or
+// loading, then by name, leaving hidden ones out unless showHidden.
+func buildModelsView(engineID int, ms omlx.ModelsStatus, showHidden bool, loadErrs map[string]string, now time.Time) ModelsView {
+	v := ModelsView{EngineID: engineID, ShowHidden: showHidden, MemUsed: ms.CurrentModelMemory,
+		MemCeiling: ms.FinalCeiling, SecPerGB: ms.LoadSecondsPerGb}
+	nowSec := float64(now.UnixNano()) / 1e9
+	for _, m := range ms.Models {
+		if m.IsHidden {
+			v.HiddenCount++
+			if !showHidden {
+				continue
+			}
+		}
+		size := m.EstimatedSize
+		if size == 0 {
+			size = max(m.ActualSize, m.ResidentEstimated)
+		}
+		row := ModelRow{ID: m.ID, SizeBytes: size, Size: engine.FormatBytes(size),
+			Context: contextLabel(cmp.Or(m.MaxContextWindow, m.ModelContextLength)),
+			Loaded:  m.Loaded, Loading: m.IsLoading, Pinned: m.Pinned, Favorite: m.IsFavorite,
+			Hidden: m.IsHidden, Helper: m.IsHelper, LoadErr: loadErrs[m.ID]}
+		if m.LastAccess > 0 {
+			row.LastUsed = "used " + humanDuration(nowSec-m.LastAccess)
+		}
+		if m.IsLoading {
+			v.AnyLoading = true
+			if m.LoadingStartedAt != nil {
+				row.LoadingFor = humanDuration(nowSec - *m.LoadingStartedAt)
+			}
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	rank := func(r ModelRow) int {
+		switch {
+		case r.Favorite:
+			return 0
+		case r.Loaded || r.Loading:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(v.Rows, func(a, b ModelRow) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.ToLower(a.ID), strings.ToLower(b.ID)))
+	})
+	return v
+}
+
+// loadTracker runs model loads in the background, one at a time per engine
+// and model, and remembers the ones that failed until dismissed.
+type loadTracker struct {
+	mu       sync.Mutex
+	inflight map[string]bool
+	errs     map[int]map[string]string
+}
+
+func newLoadTracker() *loadTracker {
+	return &loadTracker{inflight: map[string]bool{}, errs: map[int]map[string]string{}}
+}
+
+func loadKey(id int, model string) string { return strconv.Itoa(id) + "\x00" + model }
+
+// Start runs run in the background with its own loadTimeout context — not
+// the request's, so leaving the page does not cancel the load. It returns
+// false, running nothing, when that model's load is already in flight.
+func (lt *loadTracker) Start(id int, model string, run func(context.Context) error) bool {
+	k := loadKey(id, model)
+	lt.mu.Lock()
+	if lt.inflight[k] {
+		lt.mu.Unlock()
+		return false
+	}
+	lt.inflight[k] = true
+	delete(lt.errs[id], model)
+	lt.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+		defer cancel()
+		err := run(ctx)
+		lt.mu.Lock()
+		defer lt.mu.Unlock()
+		delete(lt.inflight, k)
+		if err != nil {
+			if lt.errs[id] == nil {
+				lt.errs[id] = map[string]string{}
+			}
+			lt.errs[id][model] = omlxErrMessage(err)
+		}
+	}()
+	return true
+}
+
+// Errors returns a copy of engine id's failed loads, by model.
+func (lt *loadTracker) Errors(id int) map[string]string {
+	lt.mu.Lock()
+	defer lt.mu.Unlock()
+	out := make(map[string]string, len(lt.errs[id]))
+	for k, v := range lt.errs[id] {
+		out[k] = v
+	}
+	return out
+}
+
+// Dismiss forgets a failed load.
+func (lt *loadTracker) Dismiss(id int, model string) {
+	lt.mu.Lock()
+	delete(lt.errs[id], model)
+	lt.mu.Unlock()
+}
+
+// modelsView reads engine id's models for the tab.
+func (ws *Server) modelsView(ctx context.Context, id int, a *engine.OpenAICompatAdapter, showHidden bool) ModelsView {
+	ms, err := omlx.Models(ctx, a)
+	if err != nil {
+		return ModelsView{EngineID: id, ShowHidden: showHidden, Err: omlxErrMessage(err)}
+	}
+	v := buildModelsView(id, ms, showHidden, ws.loads.Errors(id), time.Now())
+	markInflight(&v, ws.loads.Inflight(id))
+	return v
+}
+
+func (ws *Server) handleModelsTab(w http.ResponseWriter, r *http.Request) {
+	data, ok := ws.enginesPageData(w, r, "models")
+	if !ok {
+		return
+	}
+	// The list arrives from handleModelsFragment once the page has loaded, so
+	// a slow oMLX never holds up the page.
+	ws.renderPage(w, "engines", data)
+}
+
+// omlxTarget resolves the {id} of a Models route to its oMLX engine,
+// answering 401 or 404 itself when it cannot.
+func (ws *Server) omlxTarget(w http.ResponseWriter, r *http.Request) (int, *engine.OpenAICompatAdapter, bool) {
+	if !ws.IsAdmin(r) {
+		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return 0, nil, false
+	}
+	id, _ := strconv.Atoi(mux.Vars(r)["id"])
+	var a *engine.OpenAICompatAdapter
+	if id > 0 {
+		a = ws.engines.OMLXEngine(id)
+	}
+	if a == nil {
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "not an oMLX engine"})
+		return 0, nil, false
+	}
+	return id, a, true
+}
+
+func (ws *Server) handleModelsFragment(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.omlxTarget(w, r)
+	if !ok {
+		return
+	}
+	v := ws.modelsView(r.Context(), id, a, r.URL.Query().Get("hidden") == "1")
+	ws.renderFragment(w, "models-list", &v)
+}
+
+type actionResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// handleModelAction runs one model action: load (in the background, 202),
+// dismiss (forget a failed load), or a synchronous unload, delete or flag.
+func (ws *Server) handleModelAction(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.omlxTarget(w, r)
+	if !ok {
+		return
+	}
+	model, action := r.FormValue("model"), r.FormValue("action")
+	if model == "" {
+		httpx.JSON(w, http.StatusBadRequest, actionResult{Message: "No model given"})
+		return
+	}
+	logAction := func(ok bool) {
+		slog.Info("omlx admin action", "engine", id, "action", action, "model", model, "ok", ok)
+	}
+	switch action {
+	case "dismiss":
+		ws.loads.Dismiss(id, model)
+		httpx.JSON(w, http.StatusOK, actionResult{OK: true})
+		return
+	case "load":
+		started := ws.loads.Start(id, model, func(ctx context.Context) error {
+			err := omlx.ModelAction(ctx, a, "load", model)
+			ws.omlx.Invalidate(id)
+			logAction(err == nil)
+			return err
+		})
+		if !started {
+			httpx.JSON(w, http.StatusConflict, actionResult{Message: model + " is already loading"})
+			return
+		}
+		httpx.JSON(w, http.StatusAccepted, actionResult{OK: true, Message: "Loading " + model + "…"})
+		return
+	}
+	err := omlx.ModelAction(r.Context(), a, action, model)
+	switch {
+	case errors.Is(err, omlx.ErrUnknownAction):
+		httpx.JSON(w, http.StatusBadRequest, actionResult{Message: "Unknown model action"})
+		return
+	case err != nil:
+		logAction(false)
+		httpx.JSON(w, http.StatusBadGateway, actionResult{Message: omlxErrMessage(err)})
+		return
+	}
+	ws.omlx.Invalidate(id)
+	logAction(true)
+	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: fmt.Sprintf("%s: %s done", model, action)})
+}
+
+// Inflight returns the models of engine id whose load is running.
+func (lt *loadTracker) Inflight(id int) map[string]bool {
+	prefix := loadKey(id, "")
+	lt.mu.Lock()
+	defer lt.mu.Unlock()
+	out := map[string]bool{}
+	for k := range lt.inflight {
+		if model, ok := strings.CutPrefix(k, prefix); ok {
+			out[model] = true
+		}
+	}
+	return out
+}
+
+// markInflight shows a load the gateway started as loading until it ends,
+// covering the moments before oMLX reports is_loading and after it stops,
+// so the list keeps polling and a failure shows up.
+func markInflight(v *ModelsView, inflight map[string]bool) {
+	for i := range v.Rows {
+		if r := &v.Rows[i]; inflight[r.ID] && !r.Loaded {
+			r.Loading, v.AnyLoading = true, true
+		}
+	}
+}

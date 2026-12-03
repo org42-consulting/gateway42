@@ -204,6 +204,16 @@ func (s *Store) createSchema() error {
 			expires_at TEXT NOT NULL,
 			created_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS omlx_config_snapshots(
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			engine_id      INTEGER NOT NULL DEFAULT 0,
+			engine_name    TEXT NOT NULL,
+			label          TEXT NOT NULL DEFAULT '',
+			kind           TEXT NOT NULL,
+			taken_at       TEXT NOT NULL,
+			server_version TEXT NOT NULL DEFAULT '',
+			settings       TEXT NOT NULL
+		)`,
 		`CREATE INDEX IF NOT EXISTS idx_logs_user_id ON logs(user_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_api_key ON users(api_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_rate_limit_user_timestamp ON rate_limit_entries(user_id, timestamp)`,
@@ -347,6 +357,23 @@ func (s *Store) createSchema() error {
 				return err
 			}
 		}
+	}
+
+	// Migration: oMLX config snapshots follow the engine's id, not its name
+	// (a rename kept them orphaned; a reused name inherited them). Rows from
+	// before keep engine_id 0 and so belong to no engine.
+	if has, err := tableHasColumn(tx, "omlx_config_snapshots", "engine_id"); err != nil {
+		return err
+	} else if !has {
+		if _, err := tx.Exec("ALTER TABLE omlx_config_snapshots ADD COLUMN engine_id INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("DROP INDEX IF EXISTS idx_omlx_config_snapshots_engine"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("CREATE INDEX IF NOT EXISTS idx_omlx_config_snapshots_engine_id ON omlx_config_snapshots(engine_id, id)"); err != nil {
+		return err
 	}
 
 	// Migration: hash any plaintext API keys.
@@ -881,6 +908,33 @@ type UsageRow struct {
 	Unreported int
 	UserID     sql.NullInt64
 	Status     sql.NullString
+}
+
+// TokensByModel sums the relayed tokens per model (served, else requested)
+// for engineName's chat requests since since (RFC 3339, UTC).
+func (s *Store) TokensByModel(since, engineName string) (map[string]int64, error) {
+	rows, err := s.r.Query(
+		`SELECT COALESCE(NULLIF(model_served,''), NULLIF(model_requested,''), '(unknown)'),
+			SUM(in_tokens) + SUM(out_tokens)
+		FROM request_logs
+		WHERE ts >= ? AND engine_name = ? AND path IN ('/v1/chat/completions','/v1/messages')
+		GROUP BY 1`,
+		since, engineName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var model string
+		var n int64
+		if err := rows.Scan(&model, &n); err != nil {
+			return nil, err
+		}
+		out[model] = n
+	}
+	return out, rows.Err()
 }
 
 // UsageByClient aggregates token usage per client and model for rows at or
