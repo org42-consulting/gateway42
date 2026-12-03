@@ -139,6 +139,9 @@ func routeTo(t *testing.T, f *fakeOMLX) func(path, body string, headers ...strin
 	withTestDB(t)
 	withMaxMsgLen(t, 1<<20)
 	foSeedUser(t, "mcp-user", "sk-gw-mcp", 6000)
+	if _, err := db.Exec("UPDATE users SET mcp_enabled=1 WHERE name='mcp-user'"); err != nil {
+		t.Fatalf("enable mcp: %v", err)
+	}
 	ec := engine.Config{ID: 1, Name: "omlx", Type: engine.TypeOpenAICompat, BaseURL: f.srv.URL}
 	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 4)})
 	engineReg.SetRoutes(map[string][]int{"m": {1}})
@@ -315,6 +318,59 @@ func TestMCPOff(t *testing.T) {
 	}
 	if rec := post("/v1/mcp/tools", ""); rec.Code != 404 {
 		t.Errorf("/v1/mcp/tools with MCP off: %d", rec.Code)
+	}
+}
+
+// A key without the MCP permission (the default) is treated as with
+// GW42_MCP=off: the engine's tool call reaches the client unrun, and the
+// relay endpoints refuse with 403.
+func TestMCPNotPermittedForKey(t *testing.T) {
+	f := newFakeOMLX(t, readThenAnswer)
+	post := routeTo(t, f)
+	if _, err := db.Exec("UPDATE users SET mcp_enabled=0 WHERE name='mcp-user'"); err != nil {
+		t.Fatal(err)
+	}
+	rec := post("/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"x"}]}`)
+	if !strings.Contains(rec.Body.String(), `"name":"fs__read"`) || len(f.executions()) != 0 {
+		t.Errorf("without MCP permission the call must reach the client unrun: %s", rec.Body.String())
+	}
+	rec = post("/v1/messages", `{"model":"m","max_tokens":50,"messages":[{"role":"user","content":"x"}]}`)
+	if len(f.executions()) != 0 {
+		t.Errorf("/v1/messages ran an MCP tool for a key without permission: %s", rec.Body.String())
+	}
+	for _, c := range []struct{ path, body string }{
+		{"/v1/mcp/tools", ""},
+		{"/v1/mcp/servers", ""},
+		{"/v1/mcp/execute", `{"tool_name":"fs__read","arguments":{"path":"b.txt"}}`},
+	} {
+		rec := post(c.path, c.body)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "permission_error") {
+			t.Errorf("%s without MCP permission: %d %s", c.path, rec.Code, rec.Body.String())
+		}
+	}
+	if len(f.executions()) != 0 {
+		t.Errorf("execute ran a tool for a key without permission")
+	}
+}
+
+// New keys start without the MCP permission.
+func TestNewKeyHasNoMCP(t *testing.T) {
+	withTestDB(t)
+	foSeedUser(t, "fresh", "sk-gw-fresh", 10)
+	u, err := st.UserByAPIKey("sk-gw-fresh")
+	if err != nil || u == nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if u.MCPEnabled {
+		t.Error("a new key must not have MCP enabled")
+	}
+	if err := st.SetUserMCP(u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	// SetUserMCP must invalidate the cached user, or the change would wait
+	// for the cache TTL.
+	if u, _ := st.UserByAPIKey("sk-gw-fresh"); u == nil || !u.MCPEnabled {
+		t.Error("SetUserMCP(true) not visible through the key lookup")
 	}
 }
 

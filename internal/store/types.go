@@ -13,6 +13,9 @@ type User struct {
 	// via auth.KeyIsExpired, so it has to reach the handlers in the struct, not
 	// just be scanned into a throwaway row.
 	KeyExpiresAt string
+	// MCPEnabled lets this key use the backend's MCP tools (internal/api
+	// mcp.go). Off by default; an admin turns it on under Registered Clients.
+	MCPEnabled bool
 }
 
 // LogRow represents a log entry for system logs

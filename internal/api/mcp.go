@@ -27,8 +27,10 @@ package api
 // (for example on /v1/responses, which is passed through unchanged).
 //
 // Running a backend MCP tool can have side effects (a filesystem or shell
-// server). Through the gateway any API key can cause one, just as any caller
-// with the engine's own key could. GW42_MCP=off turns all of this off.
+// server), so it is opt-in per key: only a user with MCPEnabled (set under
+// Registered Clients, off by default) gets any of this. For other keys the
+// gateway behaves as with GW42_MCP=off, and the relay endpoints answer 403.
+// GW42_MCP=off turns all of it off for every key.
 
 import (
 	"context"
@@ -37,6 +39,7 @@ import (
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/reqlog"
+	"gateway42/internal/store"
 	"gateway42/internal/wire"
 	"log/slog"
 	"net/http"
@@ -170,8 +173,12 @@ type mcpSession struct {
 }
 
 // newMCPSession returns nil when the request cannot involve backend MCP
-// tools: MCP is off, the engine has none, or the client disabled tools.
-func (srv *Server) newMCPSession(e engine.Engine, data map[string]interface{}, userID int) *mcpSession {
+// tools: MCP is off, the user's key may not use it, the engine has none, or
+// the client disabled tools.
+func (srv *Server) newMCPSession(e engine.Engine, data map[string]interface{}, user *store.User) *mcpSession {
+	if user == nil || !user.MCPEnabled {
+		return nil
+	}
 	tools := srv.mcpToolsFor(e)
 	if len(tools) == 0 {
 		return nil
@@ -179,7 +186,7 @@ func (srv *Server) newMCPSession(e engine.Engine, data map[string]interface{}, u
 	if tc, _ := data["tool_choice"].(string); tc == "none" {
 		return nil
 	}
-	return &mcpSession{adapter: e.(*engine.OpenAICompatAdapter), tools: tools, client: clientToolNames(data), userID: userID}
+	return &mcpSession{adapter: e.(*engine.OpenAICompatAdapter), tools: tools, client: clientToolNames(data), userID: user.ID}
 }
 
 func (s *mcpSession) isMCP(name string) bool {
@@ -519,12 +526,30 @@ func (srv *Server) mcpEngines() []*engine.OpenAICompatAdapter {
 	return out
 }
 
+// mcpAllowed answers the request with an error and returns false unless MCP
+// is on and the caller's key may use it.
+func (srv *Server) mcpAllowed(w http.ResponseWriter, r *http.Request) bool {
+	user := userFromContext(r)
+	if user == nil {
+		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
+		return false
+	}
+	if !srv.mcpEnabled() {
+		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
+		return false
+	}
+	if !user.MCPEnabled {
+		writeOpenAIError(w, 403, "MCP is not enabled for this API key", "permission_error")
+		return false
+	}
+	return true
+}
+
 // handleMCPTools serves GET /v1/mcp/tools: every engine's MCP tools, each
 // tagged with the engine that has it. The first engine wins a duplicate name,
 // as it does for execution.
 func (srv *Server) handleMCPTools(w http.ResponseWriter, r *http.Request) {
-	if !srv.mcpEnabled() {
-		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
+	if !srv.mcpAllowed(w, r) {
 		return
 	}
 	seen := map[string]bool{}
@@ -548,8 +573,7 @@ func (srv *Server) handleMCPTools(w http.ResponseWriter, r *http.Request) {
 
 // handleMCPServers serves GET /v1/mcp/servers: every engine's MCP servers.
 func (srv *Server) handleMCPServers(w http.ResponseWriter, r *http.Request) {
-	if !srv.mcpEnabled() {
-		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
+	if !srv.mcpAllowed(w, r) {
 		return
 	}
 	servers := []interface{}{}
@@ -580,15 +604,10 @@ func (srv *Server) handleMCPServers(w http.ResponseWriter, r *http.Request) {
 // handleMCPExecute serves POST /v1/mcp/execute ({"tool_name", "arguments"}),
 // running the tool on the engine that exposes it.
 func (srv *Server) handleMCPExecute(w http.ResponseWriter, r *http.Request) {
+	if !srv.mcpAllowed(w, r) {
+		return
+	}
 	user := userFromContext(r)
-	if user == nil {
-		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
-		return
-	}
-	if !srv.mcpEnabled() {
-		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
-		return
-	}
 	body, ok := srv.decodeAPIBody(w, r, writeOpenAIError)
 	if !ok {
 		return

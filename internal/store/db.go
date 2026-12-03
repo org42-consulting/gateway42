@@ -142,7 +142,8 @@ func (s *Store) createSchema() error {
 			status         TEXT NOT NULL DEFAULT 'pending',
 			rate_limit     INTEGER NOT NULL DEFAULT 10,
 			created_at     TEXT NOT NULL,
-			key_expires_at TEXT NOT NULL DEFAULT ''
+			key_expires_at TEXT NOT NULL DEFAULT '',
+			mcp_enabled    INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE TABLE IF NOT EXISTS admin_user(
 			id                   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,6 +273,19 @@ func (s *Store) createSchema() error {
 	}
 	if !hasQuotaCol {
 		if _, err := tx.Exec("ALTER TABLE users ADD COLUMN quota_daily_tokens INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+
+	// Migration: add mcp_enabled to users. Backend MCP tools (internal/api
+	// mcp.go) can have side effects, so a key may use them only once an admin
+	// turns this on under Registered Clients. Existing keys start off.
+	hasMCPCol, err := tableHasColumn(tx, "users", "mcp_enabled")
+	if err != nil {
+		return err
+	}
+	if !hasMCPCol {
+		if _, err := tx.Exec("ALTER TABLE users ADD COLUMN mcp_enabled INTEGER NOT NULL DEFAULT 0"); err != nil {
 			return err
 		}
 	}
@@ -579,7 +593,7 @@ func (s *Store) UserByAPIKey(rawKey string) (*User, error) {
 
 	// Fast path: the user's current key.
 	row := s.r.QueryRow(
-		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users WHERE api_key=?", hash,
+		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at, mcp_enabled FROM users WHERE api_key=?", hash,
 	)
 	u, err := scanUser(row)
 	if err == nil {
@@ -602,7 +616,7 @@ func (s *Store) UserByID(id int) (*User, error) {
 		return u, nil
 	}
 	row := s.r.QueryRow(
-		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users WHERE id=?", id,
+		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at, mcp_enabled FROM users WHERE id=?", id,
 	)
 	u, err := scanUser(row)
 	if err == sql.ErrNoRows {
@@ -617,7 +631,7 @@ func (s *Store) UserByID(id int) (*User, error) {
 
 func scanUser(row *sql.Row) (*User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Name, &u.APIKey, &u.Status, &u.RateLimit, &u.CreatedAt, &u.KeyExpiresAt)
+	err := row.Scan(&u.ID, &u.Name, &u.APIKey, &u.Status, &u.RateLimit, &u.CreatedAt, &u.KeyExpiresAt, &u.MCPEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -626,7 +640,7 @@ func scanUser(row *sql.Row) (*User, error) {
 
 func (s *Store) AllUsers() ([]User, error) {
 	rows, err := s.r.Query(
-		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users ORDER BY created_at DESC",
+		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at, mcp_enabled FROM users ORDER BY created_at DESC",
 	)
 	if err != nil {
 		return nil, err
@@ -635,7 +649,7 @@ func (s *Store) AllUsers() ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Name, &u.APIKey, &u.Status, &u.RateLimit, &u.CreatedAt, &u.KeyExpiresAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.APIKey, &u.Status, &u.RateLimit, &u.CreatedAt, &u.KeyExpiresAt, &u.MCPEnabled); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -672,6 +686,15 @@ func (s *Store) UpdateUserRateLimit(userID, rateLimit int) error {
 	if err == nil {
 		s.invalidateUser(userID)
 		s.userLimitsChanged(userID)
+	}
+	return err
+}
+
+// SetUserMCP turns backend MCP tool use on or off for one user's key.
+func (s *Store) SetUserMCP(userID int, enabled bool) error {
+	_, err := s.w.Exec("UPDATE users SET mcp_enabled=? WHERE id=?", enabled, userID)
+	if err == nil {
+		s.invalidateUser(userID)
 	}
 	return err
 }

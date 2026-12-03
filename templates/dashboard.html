@@ -235,7 +235,7 @@
 <!-- Registered Clients -->
 <div class="card card-mt">
     <h2>Registered Clients</h2>
-    <p class="section-desc">New clients are disabled by default. Click the status button to activate them.</p>
+    <p class="section-desc">New clients are disabled by default. Click the status button to activate them. MCP tools are off for every client until you turn them on.</p>
     <div>
         <table id="users-table" class="data-table">
             <thead>
@@ -244,6 +244,7 @@
                     <th class="col-badge">Status</th>
                     <th>Rate / min</th>
                     <th>Token quota</th>
+                    <th class="col-badge" title="Backend MCP tools can have side effects; off by default">MCP tools</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -272,6 +273,15 @@
                         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                         <input type="number" name="quota_tokens" min="0" class="rate-input">
                         <button type="submit" class="btn btn-small">Set</button>
+                    </form>
+                </td>
+                <td>
+                    <form action="/admin/set-mcp/{{.ID}}" method="post" class="form-inline">
+                        <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                        <input type="hidden" name="mcp" value="{{if .MCPEnabled}}off{{else}}on{{end}}">
+                        <button type="submit" class="badge {{if .MCPEnabled}}badge-active{{else}}badge-disabled{{end}}" title="{{if .MCPEnabled}}Click to turn MCP tools off for this key{{else}}Click to let this key use backend MCP tools{{end}}">
+                            {{if .MCPEnabled}}ON{{else}}OFF{{end}}
+                        </button>
                     </form>
                 </td>
                 <td>
