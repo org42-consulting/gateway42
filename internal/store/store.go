@@ -14,6 +14,7 @@ import (
 	"container/list"
 	"database/sql"
 	"errors"
+	"gateway42/internal/auth"
 	"sync"
 	"sync/atomic"
 )
@@ -29,6 +30,10 @@ type Options struct {
 	MaxMsgLen int
 	// LogRetentionDays bounds how long log rows are kept; 0 disables pruning.
 	LogRetentionDays int
+	// KeyCipher, when set, keeps an encrypted copy of every API key issued
+	// (users.api_key_enc) so StoredAPIKey can return it. Nil stores the hash
+	// only, as before.
+	KeyCipher *auth.KeyCipher
 }
 
 // Store is an open Gateway42 database.

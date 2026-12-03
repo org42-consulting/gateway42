@@ -17,10 +17,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"gateway42/internal/api"
+	"gateway42/internal/auth"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
@@ -49,6 +51,35 @@ var imageFS embed.FS
 var staticFS embed.FS
 
 // ─────────────────────────────── Background tasks ─────────────────────────────
+
+// keyCipher builds the cipher that keeps API keys readable for generated
+// client configs: from GW42_KEY_ENCRYPTION_KEY, else from api_key.secret
+// beside the database (created on first start). It returns nil, logging why,
+// when neither works: keys are then stored as hashes only, as before, and the
+// console cannot export them.
+func keyCipher(cfg config.Config) *auth.KeyCipher {
+	secret := []byte(cfg.KeyEncryptionKey)
+	if len(secret) == 0 {
+		dir := filepath.Dir(cfg.DBPath)
+		path := filepath.Join(dir, "api_key.secret")
+		// This runs before store.Open creates the database directory, so on
+		// a first start it must create it itself (with store.Open's mode).
+		var err error
+		if err = os.MkdirAll(dir, 0755); err == nil {
+			secret, err = auth.LoadOrCreateKeySecret(path)
+		}
+		if err != nil {
+			slog.Error("API key encryption disabled: could not load key secret", "path", path, "err", err)
+			return nil
+		}
+	}
+	c, err := auth.NewKeyCipher(secret)
+	if err != nil {
+		slog.Error("API key encryption disabled", "err", err)
+		return nil
+	}
+	return c
+}
 
 func startBackgroundTasks(st *store.Store, apiSrv *api.Server, retentionDays int) {
 	// One-shot: drain the legacy DB-backed rate-limit table left over from
@@ -205,6 +236,7 @@ func main() {
 		AdminPassword:    cfg.AdminPassword,
 		MaxMsgLen:        cfg.MaxMsgLen,
 		LogRetentionDays: cfg.LogRetentionDays,
+		KeyCipher:        keyCipher(cfg),
 	})
 	if err != nil {
 		slog.Error("Database initialization failed", "err", err)

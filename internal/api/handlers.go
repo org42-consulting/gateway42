@@ -771,12 +771,7 @@ func isContextOverflow(msg string) bool {
 // modelContextWindow reads a model's context window from an engine's model
 // listing entry, under each name engines use for it; 0 when none is present.
 func modelContextWindow(m map[string]interface{}) int {
-	for _, key := range []string{"max_input_tokens", "max_model_len", "max_context_length", "context_length", "context_window"} {
-		if n := wire.ToInt(m[key]); n > 0 {
-			return n
-		}
-	}
-	return 0
+	return engine.ContextWindow(m)
 }
 
 func stringField(m map[string]interface{}, key string) string {
