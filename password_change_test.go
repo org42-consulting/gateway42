@@ -11,22 +11,6 @@ import (
 // mustChangePassword / SetMustChangePassword (auth.go) and the
 // requirePasswordChanged redirect applied by the admin panel (handlers.go).
 
-func TestIsDefaultPassword(t *testing.T) {
-	// The literal, not just the constant: the login handler and the docs pin
-	// this exact string as the well-known default.
-	if !isDefaultPassword("admin123") {
-		t.Error(`isDefaultPassword("admin123") = false, want true`)
-	}
-	if !isDefaultPassword(defaultAdminPassword) {
-		t.Errorf("isDefaultPassword(%q) = false, want true", defaultAdminPassword)
-	}
-	for _, other := range []string{"", "admin12", "admin1234", "Admin123", "password", "changeme"} {
-		if isDefaultPassword(other) {
-			t.Errorf("isDefaultPassword(%q) = true, want false", other)
-		}
-	}
-}
-
 func TestMustChangePasswordFlag(t *testing.T) {
 	withTestDB(t)
 

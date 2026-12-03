@@ -1,77 +1,14 @@
 package main
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
-	"encoding/hex"
-	"fmt"
+	"gateway42/internal/auth"
 	"log/slog"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
-
-	gocrypto "golang.org/x/crypto/pbkdf2"
 )
 
-// hashPassword creates a Werkzeug-compatible pbkdf2:sha256 hash.
-func hashPassword(password string) string {
-	saltBytes := make([]byte, 16)
-	rand.Read(saltBytes)
-	salt := hex.EncodeToString(saltBytes)
-	iterations := 260000
-	dk := gocrypto.Key([]byte(password), []byte(salt), iterations, 32, sha256.New)
-	hash := hex.EncodeToString(dk)
-	return fmt.Sprintf("pbkdf2:sha256:%d$%s$%s", iterations, salt, hash)
-}
-
-// verifyPassword checks a Werkzeug pbkdf2:sha256 hash.
-func verifyPassword(hashStr, password string) bool {
-	parts := strings.SplitN(hashStr, "$", 3)
-	if len(parts) != 3 {
-		return false
-	}
-	methodParts := strings.Split(parts[0], ":")
-	if len(methodParts) < 3 || methodParts[0] != "pbkdf2" || methodParts[1] != "sha256" {
-		return false
-	}
-	iterations, err := strconv.Atoi(methodParts[2])
-	if err != nil || iterations <= 0 {
-		return false
-	}
-	dk := gocrypto.Key([]byte(password), []byte(parts[1]), iterations, 32, sha256.New)
-	computed := hex.EncodeToString(dk)
-	return subtle.ConstantTimeCompare([]byte(computed), []byte(parts[2])) == 1
-}
-
-// generateAPIKey returns a URL-safe random API key (~27 chars).
-func generateAPIKey() string {
-	b := make([]byte, 20)
-	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
 // ── API key rotation ──────────────────────────────────────────────────────────
-
-// keyIsExpired checks whether a user's API key is past its expiry. An empty key_expires_at means the key has no expiry (normal case).
-// A non-empty value is an RFC 3339 timestamp; if now is past it, the key
-// is dead even if the row still exists.
-func keyIsExpired(expiresAt string) bool {
-	if expiresAt == "" {
-		return false
-	}
-	t, err := time.Parse(time.RFC3339, expiresAt)
-	if err != nil {
-		// Unparseable timestamp: treat as expired (fail closed).
-		return true
-	}
-	return time.Now().After(t)
-}
 
 // RotateAPIKey replaces the user's API key with a new one, effective at once:
 // users.api_key holds a single hash, so the old key stops resolving the
@@ -82,10 +19,10 @@ func keyIsExpired(expiresAt string) bool {
 // never stored (only its SHA-256 hash is, via sha256Hex, the same hashing
 // used when keys are first created).
 func RotateAPIKey(userID int) (newKey string, err error) {
-	newPlain := generateAPIKey()
+	newPlain := auth.GenerateAPIKey()
 	res, err := db.Exec(
 		"UPDATE users SET api_key = ?, key_expires_at = '' WHERE id = ?",
-		sha256Hex(newPlain), userID,
+		auth.HashAPIKey(newPlain), userID,
 	)
 	if err != nil {
 		return "", err
@@ -197,15 +134,6 @@ func (g *loginGuard) succeeded() {
 
 // ── Admin default-password flag ───────────────────────────────────────────────
 
-const defaultAdminPassword = "admin123"
-
-// isDefaultPassword reports whether the stored admin hash corresponds to the
-// well-known default. Used at login to decide whether to set the
-// must_change_password flag.
-func isDefaultPassword(password string) bool {
-	return password == defaultAdminPassword
-}
-
 // MustChangePassword returns true if the admin account still has the default
 // password and hasn't changed it yet. The flag is set to 1 when the admin
 // logs in with the default password ("admin123") or when ADMIN_PASSWORD is
@@ -232,34 +160,12 @@ func SetMustChangePassword(mustChange bool) {
 	}
 }
 
-func validateName(name string) bool {
-	n := strings.TrimSpace(name)
-	return len(n) >= 1 && len(n) <= 100
-}
-
-// validatePassword checks password complexity using unicode categories instead of regexes.
-func validatePassword(password string) (bool, string) {
-	if len(password) < 8 {
-		return false, "Password must be at least 8 characters"
-	}
-	if strings.IndexFunc(password, unicode.IsUpper) < 0 {
-		return false, "Password must contain at least one uppercase letter"
-	}
-	if strings.IndexFunc(password, unicode.IsLower) < 0 {
-		return false, "Password must contain at least one lowercase letter"
-	}
-	if strings.IndexFunc(password, unicode.IsDigit) < 0 {
-		return false, "Password must contain at least one digit"
-	}
-	return true, ""
-}
-
 // truncateInput caps text at MaxMsgLen bytes, backing off to the previous rune
 // boundary so the cut never lands mid-sequence. A byte-exact slice would leave
 // a partial UTF-8 rune at the tail, which json.Marshal silently replaces with
 // U+FFFD in the audit log rather than rejecting.
 func truncateInput(text string) string {
-	return truncateAt(text, cfg.MaxMsgLen)
+	return auth.TruncateAt(text, cfg.MaxMsgLen)
 }
 
 // truncateEngineInput caps the text of a message sent to an engine at
@@ -273,16 +179,6 @@ func truncateEngineInput(text string) string {
 	if cfg.MaxInputLen <= 0 {
 		return text
 	}
-	return truncateAt(text, cfg.MaxInputLen)
+	return auth.TruncateAt(text, cfg.MaxInputLen)
 }
 
-func truncateAt(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
-}

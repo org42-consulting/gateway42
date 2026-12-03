@@ -2,11 +2,10 @@ package main
 
 import (
 	"container/list"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"gateway42/internal/auth"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -57,12 +56,6 @@ func txCount(tx *sql.Tx, query string) (int, error) {
 	return n, nil
 }
 
-// sha256Hex returns the hex-encoded SHA-256 hash of s.
-func sha256Hex(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:])
-}
-
 // fts5Enabled is set during initDB. When false, log search falls back to LIKE
 // (slow on large tables, but correct).
 var fts5Enabled bool
@@ -72,21 +65,6 @@ var fts5Enabled bool
 // gives substring-equivalent matching.
 func ftsPhrase(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
-}
-
-// looksHashed reports whether s looks like a 64-char lower-hex SHA-256.
-func looksHashed(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for _, c := range s {
-		isDigit := c >= '0' && c <= '9'
-		isLowerHex := c >= 'a' && c <= 'f'
-		if !isDigit && !isLowerHex {
-			return false
-		}
-	}
-	return true
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -275,7 +253,7 @@ func createSchema() error {
 
 	// Migration: add key_expires_at to users (API key rotation / revocation).
 	// Empty string means "no expiry"; a non-empty RFC3339 UTC timestamp is
-	// checked on every key lookup (keyIsExpired in auth.go) and rejects the
+	// checked on every key lookup (auth.KeyIsExpired in auth.go) and rejects the
 	// key once now is past it.
 	hasKeyExpiry, err := tableHasColumn(tx, "users", "key_expires_at")
 	if err != nil {
@@ -362,7 +340,7 @@ func createSchema() error {
 		var id int
 		var key string
 		if err := krows.Scan(&id, &key); err == nil {
-			if !looksHashed(key) {
+			if !auth.LooksHashed(key) {
 				toHash = append(toHash, kv{id, key})
 			}
 		}
@@ -375,7 +353,7 @@ func createSchema() error {
 		return fmt.Errorf("api key migration: releasing scan cursor: %w", err)
 	}
 	for _, k := range toHash {
-		if _, err := tx.Exec("UPDATE users SET api_key=? WHERE id=?", sha256Hex(k.raw), k.id); err != nil {
+		if _, err := tx.Exec("UPDATE users SET api_key=? WHERE id=?", auth.HashAPIKey(k.raw), k.id); err != nil {
 			return fmt.Errorf("api key migration: %w", err)
 		}
 	}
@@ -505,7 +483,7 @@ func createSchema() error {
 		}
 		if _, err := tx.Exec(
 			"INSERT INTO admin_user(email, password_hash, created_at) VALUES(?,?,?)",
-			"admin", hashPassword(pw), time.Now().UTC().Format(time.RFC3339),
+			"admin", auth.HashPassword(pw), time.Now().UTC().Format(time.RFC3339),
 		); err != nil {
 			return err
 		}
@@ -603,7 +581,7 @@ func invalidateUserCache(userID int) {
 // Only the user's current key matches: a rotated-out key stops working at
 // once (legacy api_key_rotations rows are ignored).
 func getUserByAPIKey(rawKey string) (*User, error) {
-	hash := sha256Hex(rawKey)
+	hash := auth.HashAPIKey(rawKey)
 	cacheKey := "api:" + hash
 	if u := userCacheGet(cacheKey); u != nil {
 		return u, nil
@@ -616,7 +594,7 @@ func getUserByAPIKey(rawKey string) (*User, error) {
 	u, err := scanUser(row)
 	if err == nil {
 		// A key with an explicit expiry in the past is rejected.
-		if keyIsExpired(u.KeyExpiresAt) {
+		if auth.KeyIsExpired(u.KeyExpiresAt) {
 			return nil, errors.New("api key expired")
 		}
 		userCacheSet(cacheKey, u)
@@ -679,7 +657,7 @@ func getAllUsers() ([]User, error) {
 func createUser(name, rawKey string, rateLimit int) error {
 	_, err := db.Exec(
 		"INSERT INTO users(name, api_key, status, rate_limit, created_at) VALUES(?,?,?,?,?)",
-		name, sha256Hex(rawKey), "disabled", rateLimit, time.Now().UTC().Format(time.RFC3339),
+		name, auth.HashAPIKey(rawKey), "disabled", rateLimit, time.Now().UTC().Format(time.RFC3339),
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {

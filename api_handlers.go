@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/config"
 	"gateway42/internal/wire"
 	"io"
 	"log/slog"
@@ -780,7 +781,7 @@ func stringField(m map[string]interface{}, key string) string {
 
 // defaultMaxRequestBytes is the GW42_MAX_REQUEST_BYTES default: 32 MiB, the
 // Anthropic Messages API's own request limit. See Config.MaxRequestBytes.
-const defaultMaxRequestBytes = 32 << 20
+const defaultMaxRequestBytes = config.DefaultMaxRequestBytes
 
 // maxRequestBytes is the configured body bound, or the default when the
 // setting is unset or not positive (a zero Config, as in tests, included).

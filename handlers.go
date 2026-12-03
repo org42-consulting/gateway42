@@ -12,6 +12,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"gateway42/internal/auth"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -77,7 +78,7 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	if admin == nil || !verifyPassword(admin.PasswordHash, password) {
+	if admin == nil || !auth.VerifyPassword(admin.PasswordHash, password) {
 		if lockout := adminLogin.failed(time.Now()); lockout > 0 {
 			slog.Warn("admin login locked out", "ip", clientIP(r), "lockout", lockout)
 		}
@@ -106,7 +107,7 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	// default's. Flip the flag here rather than at startup — an operator who
 	// pre-set a different password is never nagged, and one who left the
 	// default is nagged from their very first login.
-	if isDefaultPassword(password) {
+	if auth.IsDefaultPassword(password) {
 		SetMustChangePassword(true)
 		addFlash(w, r, "error",
 			"You logged in with the default admin password. Change it in Change Admin Password on the Settings page — until you do, the rest of the dashboard stays locked.")
@@ -636,7 +637,7 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	confirm := r.FormValue("confirm")
 
 	admin, err := getAdmin()
-	if err != nil || admin == nil || !verifyPassword(admin.PasswordHash, current) {
+	if err != nil || admin == nil || !auth.VerifyPassword(admin.PasswordHash, current) {
 		addFlash(w, r, "error", "Invalid current password")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
@@ -646,13 +647,13 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
-	valid, msg := validatePassword(newPw)
+	valid, msg := auth.ValidatePassword(newPw)
 	if !valid {
 		addFlash(w, r, "error", msg)
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
-	if err := updateAdminPassword(admin.ID, hashPassword(newPw)); err != nil {
+	if err := updateAdminPassword(admin.ID, auth.HashPassword(newPw)); err != nil {
 		slog.Error("change password", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -693,13 +694,13 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	name := truncateInput(r.FormValue("name"))
 
-	if !validateName(name) {
+	if !auth.ValidateName(name) {
 		addFlash(w, r, "error", "Client name must be between 1 and 100 characters")
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
 
-	apiKey := generateAPIKey()
+	apiKey := auth.GenerateAPIKey()
 	if err := createUser(name, apiKey, cfg.DefaultRL); err != nil {
 		addFlash(w, r, "error", err.Error())
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)

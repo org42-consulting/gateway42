@@ -2,11 +2,12 @@ package main
 
 import (
 	"container/list"
+	"gateway42/internal/auth"
 	"testing"
 	"time"
 )
 
-// Tests for API key rotation: keyIsExpired / RotateAPIKey in auth.go and the
+// Tests for API key rotation: auth.KeyIsExpired / RotateAPIKey in auth.go and the
 // key lookup in getUserByAPIKey (db.go). A new key is effective at once.
 
 // Every withTestDB test starts its AUTOINCREMENT at 1, so an id:1 entry the
@@ -35,26 +36,6 @@ func testUserID(t *testing.T, name string) int {
 		t.Fatalf("lookup user %q: %v", name, err)
 	}
 	return id
-}
-
-func TestKeyIsExpired(t *testing.T) {
-	now := time.Now().UTC()
-	cases := []struct {
-		name      string
-		expiresAt string
-		want      bool
-	}{
-		{"empty means no expiry", "", false},
-		{"future timestamp", now.Add(24 * time.Hour).Format(time.RFC3339), false},
-		{"past timestamp", now.Add(-24 * time.Hour).Format(time.RFC3339), true},
-		// A corrupted expiry must reject the key, not grant it forever.
-		{"unparseable fails closed", "not-an-rfc3339-timestamp", true},
-	}
-	for _, c := range cases {
-		if got := keyIsExpired(c.expiresAt); got != c.want {
-			t.Errorf("%s: keyIsExpired(%q) = %v, want %v", c.name, c.expiresAt, got, c.want)
-		}
-	}
 }
 
 // A rotation is immediate: the old key stops resolving the moment it
@@ -107,7 +88,7 @@ func TestLegacyRotationRowIsIgnored(t *testing.T) {
 	future := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
 	if _, err := db.Exec(
 		"INSERT INTO api_key_rotations (user_id, key_hash, expires_at, created_at) VALUES (?, ?, ?, ?)",
-		uid, sha256Hex(oldKey), future, future,
+		uid, auth.HashAPIKey(oldKey), future, future,
 	); err != nil {
 		t.Fatalf("insert legacy rotation row: %v", err)
 	}
@@ -119,7 +100,7 @@ func TestLegacyRotationRowIsIgnored(t *testing.T) {
 
 // A key issued after an expiry was set must work on first use: RotateAPIKey
 // resets users.key_expires_at, or the fresh key would inherit the old
-// timestamp and be rejected by keyIsExpired on its very first lookup.
+// timestamp and be rejected by auth.KeyIsExpired on its very first lookup.
 func TestRotationClearsStaleKeyExpiry(t *testing.T) {
 	withTestDB(t)
 	resetUserCacheForTest(t)
