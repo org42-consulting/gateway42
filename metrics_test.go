@@ -1,6 +1,8 @@
 package main
 
 import (
+	"gateway42/internal/httpx"
+	"gateway42/internal/metrics"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,36 +21,21 @@ import (
 // outerTwo wraps h in the outermost two production middlewares, read out of the
 // same slice setupRoutes applies. Swapping metrics and recovery back around
 // therefore fails these tests instead of silently un-fixing the metrics. The
-// rest of the chain is left off because apiAuthMiddleware would reject an
+// rest of the chain is left off because the API auth middleware (api.Server.Auth) would reject an
 // unauthenticated /v1/ request long before the handler could panic.
 func outerTwo(h http.Handler) http.Handler {
-	chain := middlewareChain()
+	chain := middlewareChain(apiSrv, webSrv)
 	return chain[0](chain[1](h))
 }
 
 // Reading deltas rather than absolute values keeps these tests independent of
 // each other and of whatever else has touched the global registry.
 func counted(path, method, status string) float64 {
-	return testutil.ToFloat64(metricRequestsTotal.WithLabelValues(path, method, status))
+	return testutil.ToFloat64(metrics.RequestsTotal.WithLabelValues(path, method, status))
 }
 
 func panicsCounted(path string) float64 {
-	return testutil.ToFloat64(metricPanics.WithLabelValues(path))
-}
-
-// drainRequestLog empties the audit queue and returns what was in it. The
-// flusher goroutine that would normally consume the channel is not running
-// under test, so entries accumulate in its buffer and can be read back.
-func drainRequestLog() []requestLogEntry {
-	var out []requestLogEntry
-	for {
-		select {
-		case e := <-chRequest:
-			out = append(out, e)
-		default:
-			return out
-		}
-	}
+	return testutil.ToFloat64(metrics.Panics.WithLabelValues(path))
 }
 
 func TestPanicBeforeCommitIsCountedAs500(t *testing.T) {
@@ -107,32 +94,32 @@ func TestMidStreamPanicIsCountedAsTheCommittedStatus(t *testing.T) {
 
 func TestInFlightGaugeUnwindsOnPanic(t *testing.T) {
 	const bucket = "/v1/chat/completions"
-	before := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket))
+	before := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket))
 
 	rr := httptest.NewRecorder()
 	outerTwo(panicOn(nil)).ServeHTTP(rr, httptest.NewRequest(http.MethodPost, bucket, nil))
 
-	if got := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket)); got != before {
+	if got := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket)); got != before {
 		t.Errorf("gw42_inflight_requests = %v, want %v; a leaked in-flight count "+
 			"drifts the gauge up permanently, one per panic", got, before)
 	}
 }
 
-// A panic can also get past recoveryMiddleware — one raised above it, or in it.
+// A panic can also get past the recovery middleware (httpx.Recovery) — one raised above it, or in it.
 // net/http drops that connection, so no status ever reaches the client and the
 // recorder is left holding an untouched 200. Recording the 500 it would have
 // been is the closer answer, and either way the request must not go unrecorded:
-// this is the case metricsMiddleware's defer exists for, since the reorder alone
+// this is the case metrics.Middleware's defer exists for, since the reorder alone
 // does nothing here.
 func TestPanicEscapingRecoveryIsStillCounted(t *testing.T) {
 	const bucket = "/v1/models"
 	before500 := counted(bucket, "GET", "500")
 	before200 := counted(bucket, "GET", "200")
-	beforeGauge := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket))
+	beforeGauge := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket))
 
 	func() {
 		defer func() { _ = recover() }() // stand in for net/http's own recovery
-		metricsMiddleware(panicOn(nil)).
+		metrics.Middleware(panicOn(nil)).
 			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, bucket, nil))
 	}()
 
@@ -144,7 +131,7 @@ func TestPanicEscapingRecoveryIsStillCounted(t *testing.T) {
 		t.Errorf("unrecovered panic counted as 200 (delta %v); no status reached "+
 			"the client at all", got)
 	}
-	if got := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket)); got != beforeGauge {
+	if got := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket)); got != beforeGauge {
 		t.Errorf("gw42_inflight_requests = %v, want %v", got, beforeGauge)
 	}
 }
@@ -156,7 +143,7 @@ func TestNormalRequestLeavesPanicCounterAlone(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	outerTwo(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, http.StatusOK, map[string]string{"object": "list"})
+		httpx.JSON(w, http.StatusOK, map[string]string{"object": "list"})
 	})).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, bucket, nil))
 
 	if got := panicsCounted(bucket) - beforePanics; got != 0 {
@@ -177,7 +164,7 @@ func TestChainInstallsExactlyOneStatusRecorder(t *testing.T) {
 
 	outerTwo(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for {
-			rec, ok := w.(*statusRecorder)
+			rec, ok := w.(*httpx.Recorder)
 			if !ok {
 				return
 			}
@@ -187,7 +174,7 @@ func TestChainInstallsExactlyOneStatusRecorder(t *testing.T) {
 	})).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 
 	if depth != 1 {
-		t.Errorf("handler saw %d nested statusRecorders, want 1", depth)
+		t.Errorf("handler saw %d nested httpx.Recorders, want 1", depth)
 	}
 }
 
@@ -199,7 +186,7 @@ func TestPanickedRequestStillProducesAuditRow(t *testing.T) {
 
 	const path = "/v1/chat/completions"
 	rr := httptest.NewRecorder()
-	recoveryMiddleware(requestLoggingMiddleware(panicOn(nil))).
+	httpx.Recovery(nil)(apiSrv.RequestLog(panicOn(nil))).
 		ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 
 	rows := drainRequestLog()
@@ -220,7 +207,7 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 	drainRequestLog()
 
 	rr := httptest.NewRecorder()
-	recoveryMiddleware(requestLoggingMiddleware(panicOn(func(w http.ResponseWriter) {
+	httpx.Recovery(nil)(apiSrv.RequestLog(panicOn(func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("data: {}\n\n"))
@@ -233,26 +220,5 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 	if rows[0].status != http.StatusOK {
 		t.Errorf("audit row status = %d, want 200; the status was committed before "+
 			"the panic, so that is what the client saw", rows[0].status)
-	}
-}
-
-func TestPanicStatusReflectsCommitment(t *testing.T) {
-	fresh := newStatusRecorder(httptest.NewRecorder())
-	if got := panicStatus(fresh); got != http.StatusInternalServerError {
-		t.Errorf("uncommitted: panicStatus = %d, want 500", got)
-	}
-
-	committed := newStatusRecorder(httptest.NewRecorder())
-	committed.WriteHeader(http.StatusOK)
-	if got := panicStatus(committed); got != http.StatusOK {
-		t.Errorf("committed: panicStatus = %d, want 200", got)
-	}
-
-	// An implicit 200 from a bare Write counts as committed too, which is the
-	// case a rendered template hits.
-	implicit := newStatusRecorder(httptest.NewRecorder())
-	implicit.Write([]byte("half a page"))
-	if got := panicStatus(implicit); got != http.StatusOK {
-		t.Errorf("implicit commit: panicStatus = %d, want 200", got)
 	}
 }

@@ -304,7 +304,7 @@ print(response.choices[0].message.content)
 
 ## Implementation Details
 
-The `/v1` handlers live in `api_handlers.go`, kept apart from the admin web UI in `handlers.go` so a
+The `/v1` handlers live in `internal/api`, kept apart from the admin web UI in `internal/web` so a
 change to the admin panel cannot alter this contract.
 
 Every engine speaks OpenAI's wire format, so there is no translation layer on this path:
@@ -314,14 +314,15 @@ error envelope above. The response bodies the gateway authors are typed structs 
 OpenAI-compatible engines stay as maps on purpose, so unrecognised parameters and unmodelled
 response fields pass through instead of being dropped.
 
-Engine transport is in `engine.go`, behind the `Engine` interface implemented by
+Engine transport is in `internal/engine`, behind the `Engine` interface implemented by
 `OpenAICompatAdapter` for both engine types (oMLX and OpenAI-compatible). Streaming crosses that
-interface as a `ChatStream` (`Recv() ([]byte, chunkMeta, error)`, terminated by `io.EOF`) rather
-than an `http.ResponseWriter`, and `api_handlers.go` owns the SSE framing, flushing and `[DONE]`.
-oMLX's model management lives in `omlx.go`.
+interface as a `ChatStream` (`Recv() ([]byte, reqlog.ChunkMeta, error)`, terminated by `io.EOF`)
+rather than an `http.ResponseWriter`, and `internal/api` owns the SSE framing, flushing and
+`[DONE]`. oMLX's model management is split between its client calls (`internal/engine/omlx.go`) and
+the console pages (`internal/web/omlx.go`).
 
-Model-name routing is in `routing.go`; `selectEngine` resolves a model to an adapter against the
-cached routing index.
+Model-name routing is in `internal/engine/routing.go`; `Registry.SelectEngine` resolves a model to
+an adapter against the cached routing index.
 
 ## Security Features
 

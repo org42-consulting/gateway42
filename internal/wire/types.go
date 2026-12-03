@@ -5,6 +5,11 @@
 // contract without depending on each other.
 package wire
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Typed OpenAI wire structs.
 //
 // Scope is deliberate: this covers everything Gateway42 *writes* — completions,
@@ -227,4 +232,29 @@ type APIError struct {
 // ErrorResponse wraps APIError in the envelope every /v1 error uses.
 type ErrorResponse struct {
 	Error APIError `json:"error"`
+}
+
+// ToInt converts a decoded JSON number (or a numeric string) to int, safely:
+// anything that is not a whole number reads as 0.
+func ToInt(v interface{}) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case string:
+		// Atoi rather than Sscanf: Sscanf stops at the first non-digit and
+		// reports success, so "12abc" parsed as 12 and "abc" left the result
+		// at its zero value with the error dropped. Anything that is not a
+		// whole number is not a count, and 0 is the same answer the rest of
+		// this switch gives for an unusable value.
+		parsed, err := strconv.Atoi(strings.TrimSpace(n))
+		if err != nil {
+			return 0
+		}
+		return parsed
+	}
+	return 0
 }

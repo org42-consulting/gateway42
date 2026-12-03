@@ -1047,7 +1047,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 The template test matters more than it sounds: `html/template` resolves field names at render time,
 so a mistyped `{{.FieldName}}` is invisible until someone loads the page.
 
-`metrics_test.go` drives requests through `middlewareChain()` — the same slice the router applies —
+`metrics_test.go` drives requests through `middlewareChain` — the same slice the router applies —
 rather than a hand-rebuilt copy of it, so reordering metrics and recovery fails the suite instead of
 silently reopening the gap they were ordered to close.
 
@@ -1059,40 +1059,32 @@ the launchd plists with `plutil -lint`, both of which need macOS tooling.
 
 ### Source layout
 
-Single `package main`, one file per concern:
+`main.go` embeds the console's assets and wires the components together; everything else lives in
+packages under `internal/`. Each component receives what it needs through an `Options` struct, so
+there is no shared package state, and each package's tests sit beside its code.
 
-| File | Lines | Responsibility |
-| ---- | ----- | -------------- |
-| `main.go` | 1369 | Config, routing table, middleware chain, panic recovery, rate limiting, trusted-proxy client-IP resolution, server lifecycle, graceful shutdown. |
-| `handlers.go` | 1275 | Admin web UI handlers only. |
-| `api_handlers.go` | 1259 | The `/v1/*` OpenAI-compatible surface, including `/v1/whoami` and the completion-path quota checks. Separate from the admin UI so a change to one cannot alter the other's contract. |
-| `engine.go` | 1143 | The `Engine` interface and its two adapters, plus the probe cache, stream implementations and the streaming deadline. |
-| `routing.go` | 370 | Model-name → ordered engine lists (primary plus failover targets) and the cached routing index. |
-| `openai.go` | 44 | Small OpenAI-side helpers shared by the handlers. |
-| `anthropic.go` | 1085 | The Anthropic Messages API front-end: both translation directions and the streaming block sequencer. |
-| `embeddings.go` | 126 | `/v1/embeddings`: the engine's embedding call and the handler. |
-| `passthrough.go` | 296 | `/v1/responses`, `/v1/completions`, audio, images and moderations relayed to the engine, with SSE relay and usage capture. |
-| `remote_images.go` | 225 | Fetching `http(s)` images for oMLX behind a public-address-only dialer, with a small cache. |
-| `mcp.go` | 789 | Backend MCP tools: the per-engine tool catalogue, execution through `/v1/mcp/execute`, the non-streaming round loop, the OpenAI stream filter, Anthropic MCP blocks and the relayed `/v1/mcp/*` endpoints. |
-| `omlx.go` | 389 | oMLX model management through its own API: status, Hugging Face search, download with SSE progress, load, unload, delete. |
-| `engine_migration.go` | 70 | Startup migration of engines saved with the removed Ollama type. |
-| `types.go` | 168 | Typed structs for responses Gateway42. authors. |
-| `db.go` | 1203 | Schema, migrations, both connection pools, queries, FTS5 setup and its startup consistency check, retention pruning, and the daily SQLite maintenance sweep. |
-| `request_detail.go` | 220 | The per-request detail collector handlers fill and the request log reads. |
-| `logwriter.go` | 334 | Asynchronous batched log writers. |
-| `usage.go` | 204 | The dashboard's token-usage panel: window allow-list, per-client grouping, quantized bar widths, count abbreviation. Reads the request log rather than capturing anything new. |
-| `quota.go` | 233 | Daily token quota enforcement (the fail-open check on both completion paths) and the dashboard quota panel's rows. |
-| `auth.go` | 332 | Password hashing, API-key generation and immediate rotation, the default-password flag, and the admin login throttle. |
-| `csrf.go` | 116 | CSRF token issue and verification. |
-| `ratelimit.go` | 149 | Per-user token buckets. |
-| `metrics.go` | 210 | Prometheus collectors and the path bucketer. |
+| Package | Responsibility |
+| ------- | -------------- |
+| `.` (`main.go`) | Embedded assets, the routing table, the middleware chain (`middlewareChain`), background tasks, server lifecycle and graceful shutdown. |
+| `internal/api` | The client-facing `/v1` API (`api.Server`): the OpenAI-compatible handlers, the Anthropic Messages API and its streaming block sequencer, backend MCP tools, embeddings, the passthrough paths, remote-image inlining, and the API's middlewares (CORS, API-key auth, per-user rate limiting, request logging). |
+| `internal/web` | The admin console (`web.Server`): page handlers, cookie sessions and flash messages, CSRF, the login throttle, oMLX model management pages, and the dashboard's summary, usage and quota panels. |
+| `internal/engine` | Engines (`engine.Registry`): the `Engine` interface and its adapter, HTTP clients, stream deadlines, the probe cache, model-name routing with failover order, the Ollama migration, and the oMLX client calls. |
+| `internal/store` | SQLite (`store.Store`): schema and migrations, both connection pools, users and keys, settings, the batched async log writers, usage and quota queries, FTS5 and its consistency check, retention pruning and maintenance. |
+| `internal/auth` | Password hashing, API-key generation and hashing, key expiry, input validation. |
+| `internal/config` | Settings read from the environment. |
+| `internal/reqlog` | The per-request detail collector handlers fill and the request log reads. |
+| `internal/httpx` | The shared status recorder, panic recovery and client-IP resolution. |
+| `internal/metrics` | Prometheus collectors, the path bucketer and the `/metrics` handler. |
+| `internal/logging` | The `slog` handler chain and the in-memory buffer behind the System Logs page. |
+| `internal/ratelimit` | Per-user token buckets. |
+| `internal/wire` | Typed structs for the response bodies Gateway42 authors. |
 
 Templates, static images and the stylesheet are compiled into the binary with `embed.FS`, so
 deployment is a single file with no asset directory to ship alongside it.
 
 All page styling lives in one file, `static/gateway42.css`, served at `/static/gateway42.css` and
 linked by both layouts (`base.html` and the standalone `login.html`). Templates carry no `<style>`
-blocks or `style` attributes, and `static_css_test.go` keeps it that way. Two cascade rules to keep in
+blocks or `style` attributes, and `internal/web/static_css_test.go` keeps it that way. Two cascade rules to keep in
 mind when editing it:
 
 - **The `<link>` must stay above Tailwind's.** The Play CDN appends its own stylesheet at the end of
