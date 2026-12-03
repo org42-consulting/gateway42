@@ -1306,6 +1306,45 @@ html {
     gap: 6px;
 }
 
+/* A form in a table cell (an input and its icon button) is a small flex row:
+   an icon-only button has no text baseline to share with the input, so
+   centre the two on each other instead. */
+.data-table .form-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Icon-only row actions: round 32px buttons, the name in aria-label and the
+   explanation in title. Icons come from the dashboard's .icon-sprite and are
+   stroked like the sidebar's. */
+.btn-icon {
+    width: 32px;
+    padding: 0;
+}
+
+.btn-icon svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* The action still answers (with a flash saying why), but looks unavailable. */
+.btn-icon-muted {
+    opacity: .5;
+}
+
+.icon-sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
 /* Token usage. The window switcher reuses .pagination .page-btn rather than
    inventing a second pill style; only its baseline alignment is its own. */
 .flex-row.usage-toolbar {

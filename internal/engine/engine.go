@@ -560,6 +560,18 @@ func ModelName(m map[string]interface{}) string {
 	return n
 }
 
+// ContextWindow reads a model's context window, in tokens, from an engine's
+// raw model entry: the first positive value among the field names engines
+// use for it (oMLX, vLLM, LM Studio and others differ). 0 means unknown.
+func ContextWindow(m map[string]interface{}) int {
+	for _, key := range []string{"max_input_tokens", "max_model_len", "max_context_length", "context_length", "context_window"} {
+		if n := wire.ToInt(m[key]); n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
 // ModelDetail is one model as the admin console lists it.
 type ModelDetail struct {
 	Name string

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"gateway42/internal/auth"
 	"log/slog"
 )
@@ -11,14 +12,19 @@ import (
 // moment the update commits. key_expires_at is cleared so the fresh key
 // cannot inherit a stale expiry and be rejected on first use.
 //
-// The returned key is the new plaintext key — shown to the admin once and
-// never stored (only its SHA-256 hash is, via auth.HashAPIKey, the same hashing
-// used when keys are first created).
+// The returned key is the new plaintext key. Authentication only ever sees
+// its SHA-256 hash (auth.HashAPIKey, as when keys are first created); with a
+// KeyCipher an encrypted copy is kept too, for StoredAPIKey. Without one the
+// encrypted column is cleared, so it can never hold the old key.
 func (s *Store) RotateAPIKey(userID int) (newKey string, err error) {
 	newPlain := auth.GenerateAPIKey()
+	enc, err := s.encryptKey(newPlain)
+	if err != nil {
+		return "", err
+	}
 	res, err := s.w.Exec(
-		"UPDATE users SET api_key = ?, key_expires_at = '' WHERE id = ?",
-		auth.HashAPIKey(newPlain), userID,
+		"UPDATE users SET api_key = ?, api_key_enc = ?, key_expires_at = '' WHERE id = ?",
+		auth.HashAPIKey(newPlain), enc, userID,
 	)
 	if err != nil {
 		return "", err
@@ -30,6 +36,35 @@ func (s *Store) RotateAPIKey(userID int) (newKey string, err error) {
 	// would otherwise keep the old key working until the cache TTL.
 	s.invalidateUser(userID)
 	return newPlain, nil
+}
+
+// ErrNoStoredKey means the user's current API key cannot be read back: it
+// was issued before keys were stored encrypted, or while no KeyCipher was
+// configured. Issuing a new key (RotateAPIKey) fixes it.
+var ErrNoStoredKey = errors.New("no stored copy of this client's API key; issue a new key first")
+
+// encryptKey returns the api_key_enc value for raw: its ciphertext, or ""
+// when the store has no KeyCipher.
+func (s *Store) encryptKey(raw string) (string, error) {
+	if s.opts.KeyCipher == nil {
+		return "", nil
+	}
+	return s.opts.KeyCipher.Encrypt(raw)
+}
+
+// StoredAPIKey returns the user's current API key in plaintext, decrypted
+// from users.api_key_enc. It returns sql.ErrNoRows for an unknown user,
+// ErrNoStoredKey when no copy is kept, and auth.ErrKeyDecrypt when the copy
+// does not decrypt under the configured secret.
+func (s *Store) StoredAPIKey(userID int) (string, error) {
+	var enc string
+	if err := s.r.QueryRow("SELECT api_key_enc FROM users WHERE id = ?", userID).Scan(&enc); err != nil {
+		return "", err
+	}
+	if enc == "" || s.opts.KeyCipher == nil {
+		return "", ErrNoStoredKey
+	}
+	return s.opts.KeyCipher.Decrypt(enc)
 }
 
 // MustChangePassword returns true if the admin account still has the default

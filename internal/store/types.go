@@ -16,6 +16,10 @@ type User struct {
 	// MCPEnabled lets this key use the backend's MCP tools (internal/api
 	// mcp.go). Off by default; an admin turns it on under Registered Clients.
 	MCPEnabled bool
+	// HasStoredKey reports that an encrypted copy of the current key is kept
+	// (users.api_key_enc), so StoredAPIKey can return it. False for keys
+	// issued before the column existed or while no KeyCipher was configured.
+	HasStoredKey bool
 }
 
 // LogRow represents a log entry for system logs

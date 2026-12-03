@@ -720,7 +720,7 @@ func (ws *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 // The key must not travel any other way. A flash would put it in the session
 // cookie, which the browser keeps re-sending until the flash is next rendered
 // — encrypted, but still a copy stored outside this response; the database
-// only ever holds its hash. No
+// holds its hash and, for the OpenCode config export, an encrypted copy. No
 // caching, for the same reason: this page is the key's only plaintext copy.
 // It renders in the shared layout, so flashes queued before the call show on
 // this page.

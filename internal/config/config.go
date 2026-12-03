@@ -72,6 +72,12 @@ type Config struct {
 	// is the safer default, since a forgotten key is also an unrotated one.
 	SessionKey string
 
+	// KeyEncryptionKey (GW42_KEY_ENCRYPTION_KEY) is the secret that encrypts
+	// stored API keys, so the console can read a client's key back for a
+	// generated client config. Unset, main uses a random secret kept in
+	// api_key.secret beside the database (see auth.LoadOrCreateKeySecret).
+	KeyEncryptionKey string
+
 	// TrustedProxies, when non-empty, bounds which hops may assert a caller's
 	// identity through X-Forwarded-For: httpx.ClientIP then walks the chain
 	// from the closest hop outward and returns the first entry not in this
@@ -136,6 +142,7 @@ func Load() Config {
 		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),
 		SessionKey:          getEnv("GW42_SESSION_KEY", ""),
+		KeyEncryptionKey:    getEnv("GW42_KEY_ENCRYPTION_KEY", ""),
 		TrustedProxies:      trustedProxies,
 	}
 }
