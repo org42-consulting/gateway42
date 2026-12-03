@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/engine"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,20 +18,20 @@ import (
 
 // storedEngines reads the engine list through the writer pool, which stays
 // usable after a test has broken the reader.
-func storedEngines(t *testing.T) []EngineConfig {
+func storedEngines(t *testing.T) []engine.Config {
 	t.Helper()
 	var val string
 	if err := db.QueryRow("SELECT value FROM settings WHERE key='engines'").Scan(&val); err != nil {
 		t.Fatalf("read engines: %v", err)
 	}
-	var out []EngineConfig
+	var out []engine.Config
 	if err := json.Unmarshal([]byte(val), &out); err != nil {
 		t.Fatalf("decode engines: %v", err)
 	}
 	return out
 }
 
-// breakReads makes every getEngines call fail the way a transient read error
+// breakReads makes every engineReg.Load call fail the way a transient read error
 // would, while leaving writes working.
 func breakReads(t *testing.T) {
 	t.Helper()
@@ -47,21 +48,21 @@ func adminPost(t *testing.T, target string, form url.Values) *http.Request {
 	return r
 }
 
-var twoEngines = []EngineConfig{
-	{ID: 1, Name: "mac-a", Type: EngineOMLX, BaseURL: "http://10.0.0.1:8000"},
-	{ID: 2, Name: "mac-b", Type: EngineOMLX, BaseURL: "http://10.0.0.2:8000"},
+var twoEngines = []engine.Config{
+	{ID: 1, Name: "mac-a", Type: engine.TypeOMLX, BaseURL: "http://10.0.0.1:8000"},
+	{ID: 2, Name: "mac-b", Type: engine.TypeOMLX, BaseURL: "http://10.0.0.2:8000"},
 }
 
 func TestAddEngineDoesNotWipeListWhenReadFails(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
-	if err := saveEngines(twoEngines); err != nil {
+	if err := engineReg.Save(twoEngines); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	breakReads(t)
 
 	handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
-		"engine_type": {EngineOMLX}, "engine_name": {"mac-c"},
+		"engine_type": {engine.TypeOMLX}, "engine_name": {"mac-c"},
 		"base_url": {"http://10.0.0.3:8000"},
 	}))
 
@@ -76,7 +77,7 @@ func TestAddEngineOnFreshDatabase(t *testing.T) {
 	withTestDB(t)
 
 	handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
-		"engine_type": {EngineOMLX}, "engine_name": {"first"},
+		"engine_type": {engine.TypeOMLX}, "engine_name": {"first"},
 		"base_url": {"http://10.0.0.1:8000"}, "api_key": {"sk-omlx"},
 	}))
 
@@ -89,7 +90,7 @@ func TestAddEngineOnFreshDatabase(t *testing.T) {
 func TestRemoveEngineReportsReadFailure(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
-	if err := saveEngines(twoEngines); err != nil {
+	if err := engineReg.Save(twoEngines); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	breakReads(t)

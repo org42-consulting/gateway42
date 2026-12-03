@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/config"
+	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
@@ -52,19 +53,6 @@ var cfg config.Config
 
 // ─────────────────────────────── Types ─────────────────────────────────────────
 
-// ModelDetail holds information about a model
-type ModelDetail struct {
-	Name string
-	Size string
-	// oMLX models: Manageable when the engine is oMLX (load, unload, delete
-	// apply), Loaded / Loading from its /v1/models/status. Downloads is a
-	// Hugging Face search result's download count.
-	Manageable bool
-	Loaded     bool
-	Loading    bool
-	Downloads  int
-}
-
 // FlashMsg represents a flash message for UI notifications
 type FlashMsg struct {
 	Category string `json:"c"`
@@ -78,7 +66,7 @@ type BaseData struct {
 	Flashes     []FlashMsg
 	CurrentPath string
 	CSRFToken   string
-	NavEngines  []NavEngine // sidebar engine box; nil when not an admin session
+	NavEngines  []engine.NavEngine // sidebar engine box; nil when not an admin session
 }
 
 // LoginData holds data for the standalone login page. It carries BaseData for
@@ -92,7 +80,7 @@ type LoginData struct {
 type DashboardData struct {
 	BaseData
 	Users        []store.User
-	Engines      []EngineConfig
+	Engines      []engine.Config
 	EngineURLs   map[string]string   // engineID → "host:port"
 	EngineStatus map[string]bool     // engineID → reachable
 	EngineModels map[string][]string // engineID → model names
@@ -113,11 +101,11 @@ type DashboardData struct {
 // SettingsData holds data for the settings page
 type SettingsData struct {
 	BaseData
-	Engines            []EngineConfig
+	Engines            []engine.Config
 	EngineURLs         map[string]string
 	EngineStatus       map[string]bool
-	EngineModelDetails map[string][]ModelDetail // engineID → model details
-	SearchResults      []ModelDetail
+	EngineModelDetails map[string][]engine.ModelDetail // engineID → model details
+	SearchResults      []engine.ModelDetail
 }
 
 // LogsData holds data for the logs page
@@ -150,6 +138,7 @@ type APIKeyData struct {
 // Global variables. Transitional: each moves into the component that owns it.
 var (
 	st           *store.Store
+	engineReg    *engine.Registry
 	sessionStore *sessions.CookieStore
 	syslogBuf    *logging.Buffer
 	tmpls        map[string]*template.Template
@@ -187,7 +176,7 @@ func newBaseData(w http.ResponseWriter, r *http.Request) BaseData {
 	// Admin pages only: the login page must not be a way for anonymous
 	// visitors to trigger probes against the upstream engines.
 	if isAdminSession(r) {
-		bd.NavEngines = navEngines()
+		bd.NavEngines = engineReg.NavEngines()
 	}
 	return bd
 }
@@ -230,7 +219,7 @@ func consumeFlashes(w http.ResponseWriter, r *http.Request, sess *sessions.Sessi
 // ── Engine helpers ─────────────────────────────────────────────────────────────
 
 // getEngineURLs returns a map of engineID → "host:port" for all configured engines.
-func getEngineURLs(engines []EngineConfig) map[string]string {
+func getEngineURLs(engines []engine.Config) map[string]string {
 	urls := make(map[string]string)
 	for _, e := range engines {
 		urls[fmt.Sprintf("%d", e.ID)] = engineEndpoint(e)
@@ -239,7 +228,7 @@ func getEngineURLs(engines []EngineConfig) map[string]string {
 }
 
 // engineEndpoint returns the full endpoint for an engine config.
-func engineEndpoint(cfg EngineConfig) string {
+func engineEndpoint(cfg engine.Config) string {
 	host := cfg.BaseURL
 	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
 		host = "http://" + host
@@ -749,18 +738,23 @@ func main() {
 	// Engine cache (engines + their HTTP adapters). No engines configured yet
 	// is not an error; one here means the list could not be read, so the
 	// gateway starts with none rather than refusing to start.
-	if n, err := migrateLegacyEngines(); err != nil {
+	engineReg = engine.New(engine.Options{
+		Settings:           st,
+		Concurrency:        cfg.UpstreamConcurrency,
+		UpstreamTimeoutSec: cfg.UpstreamTimeoutSec,
+	})
+	if n, err := engineReg.MigrateLegacy(); err != nil {
 		slog.Error("could not migrate legacy engines", "err", err)
 	} else if n > 0 {
 		slog.Warn("legacy engines migrated", "count", n)
 	}
-	if err := reloadEngineCache(); err != nil {
+	if err := engineReg.Reload(); err != nil {
 		slog.Error("could not load engines on startup", "err", err)
 	}
 	// Pre-build the routing index off the startup path: without this the
 	// first routed request after a restart pays for every engine's probe
 	// synchronously (currentRouteIndex's cold-start wait).
-	go refreshRouteIndexAsync()
+	go engineReg.RefreshRoutesAsync()
 
 	// Templates
 	initTemplates()

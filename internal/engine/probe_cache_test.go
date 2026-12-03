@@ -1,4 +1,4 @@
-package main
+package engine
 
 import (
 	"context"
@@ -18,12 +18,12 @@ type fakeEngine struct {
 	models []string
 	gate   chan struct{}
 	stream ChatStream
-	*concurrencyLimiter
+	*Limiter
 }
 
-func (f *fakeEngine) Type() string          { return EngineOpenAICompat }
+func (f *fakeEngine) Type() string          { return TypeOpenAICompat }
 func (f *fakeEngine) Name() string          { return "fake" }
-func (f *fakeEngine) baseURL() string       { return "http://fake" }
+func (f *fakeEngine) BaseURL() string       { return "http://fake" }
 func (f *fakeEngine) Status() (bool, error) { return true, nil }
 func (f *fakeEngine) ListModels() ([]map[string]interface{}, error) {
 	if f.gate != nil {
@@ -42,25 +42,19 @@ func (f *fakeEngine) StreamChat(context.Context, map[string]interface{}) (ChatSt
 	return f.stream, nil
 }
 
-func resetProbeCache(t *testing.T) {
-	t.Helper()
-	invalidateProbeCache()
-	t.Cleanup(invalidateProbeCache)
-}
-
 func TestProbeStartedBeforeInvalidationIsNotCached(t *testing.T) {
-	resetProbeCache(t)
+	withRegistry(t)
 	stale := &fakeEngine{models: []string{"old"}, gate: make(chan struct{})}
 
-	done := make(chan probeData)
-	go func() { done <- probeEngineCached(7, stale) }()
+	done := make(chan ProbeData)
+	go func() { done <- reg.Probe(7, stale) }()
 
 	// Wait until the probe has published its in-flight marker.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		probeCacheMu.Lock()
-		_, inflight := probeCache[7]
-		probeCacheMu.Unlock()
+		reg.probeMu.Lock()
+		_, inflight := reg.probes[7]
+		reg.probeMu.Unlock()
 		if inflight {
 			break
 		}
@@ -70,15 +64,15 @@ func TestProbeStartedBeforeInvalidationIsNotCached(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	invalidateProbeCache() // e.g. a pull just finished
+	reg.invalidateProbes() // e.g. a pull just finished
 	close(stale.gate)
 	<-done
 
 	fresh := &fakeEngine{models: []string{"new"}}
-	got := probeEngineCached(7, fresh)
-	if len(got.models) != 1 || got.models[0] != "new" {
+	got := reg.Probe(7, fresh)
+	if len(got.Models) != 1 || got.Models[0] != "new" {
 		t.Errorf("models = %v after invalidation, want a fresh probe [new]; "+
-			"the pre-invalidation probe repopulated the cache", got.models)
+			"the pre-invalidation probe repopulated the cache", got.Models)
 	}
 }
 
@@ -88,30 +82,29 @@ func TestProbeStartedBeforeInvalidationIsNotCached(t *testing.T) {
 // from pre-invalidation probes may not overwrite the stale-marked index,
 // while a build started after the invalidation may.
 func TestRouteIndexBuiltBeforeInvalidationIsDiscarded(t *testing.T) {
-	invalidateRouteIndex()
-	t.Cleanup(invalidateRouteIndex)
+	withRegistry(t)
 
 	// An index published after the last invalidation is live…
-	gen := routeIndexGeneration()
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"live": {1}}, built: time.Now()}, gen)
+	gen := reg.routeGeneration()
+	reg.storeRouteIndex(&routeIndex{byModel: map[string][]int{"live": {1}}, built: time.Now()}, gen)
 
 	// …invalidation keeps it, marked stale…
-	gen = routeIndexGeneration()
-	invalidateRouteIndex()
-	if idx := routeIndexPtr.Load(); idx == nil || !idx.built.IsZero() {
+	gen = reg.routeGeneration()
+	reg.InvalidateRoutes()
+	if idx := reg.routeIdx.Load(); idx == nil || !idx.built.IsZero() {
 		t.Errorf("invalidation should leave the previous index in place with built zeroed, got %v", idx)
 	}
 
 	// …a build that started before the invalidation is rejected…
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"old": {1}}, built: time.Now()}, gen)
-	if idx := routeIndexPtr.Load(); idx.byModel["old"] != nil {
+	reg.storeRouteIndex(&routeIndex{byModel: map[string][]int{"old": {1}}, built: time.Now()}, gen)
+	if idx := reg.routeIdx.Load(); idx.byModel["old"] != nil {
 		t.Errorf("stale index stored after invalidation: %v", idx.byModel)
 	}
 
 	// …and a build that started after it is accepted.
-	gen = routeIndexGeneration()
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"new": {1}}, built: time.Now()}, gen)
-	if idx := routeIndexPtr.Load(); idx.byModel["new"] == nil {
+	gen = reg.routeGeneration()
+	reg.storeRouteIndex(&routeIndex{byModel: map[string][]int{"new": {1}}, built: time.Now()}, gen)
+	if idx := reg.routeIdx.Load(); idx.byModel["new"] == nil {
 		t.Error("an index built after the last invalidation must be stored")
 	}
 }
@@ -120,16 +113,16 @@ func TestRouteIndexBuiltBeforeInvalidationIsDiscarded(t *testing.T) {
 // matters most is the first probe still in flight: its entry has a zero
 // status, which must read as "unknown", not as an engine that is down.
 func TestPeekProbeState(t *testing.T) {
-	resetProbeCache(t)
+	withRegistry(t)
 	now := time.Now()
 	running := make(chan struct{})
-	probeCacheMu.Lock()
-	probeCache[1] = probeEntry{inflight: running}
-	probeCache[2] = probeEntry{probeData: probeData{status: true}, expiry: now.Add(time.Minute)}
-	probeCache[3] = probeEntry{probeData: probeData{status: false}, expiry: now.Add(time.Minute)}
-	probeCache[4] = probeEntry{probeData: probeData{status: true}, expiry: now.Add(-time.Second)}
-	probeCache[5] = probeEntry{probeData: probeData{status: false}, expiry: now.Add(-time.Second), inflight: running}
-	probeCacheMu.Unlock()
+	reg.probeMu.Lock()
+	reg.probes[1] = probeEntry{inflight: running}
+	reg.probes[2] = probeEntry{ProbeData: ProbeData{Status: true}, expiry: now.Add(time.Minute)}
+	reg.probes[3] = probeEntry{ProbeData: ProbeData{Status: false}, expiry: now.Add(time.Minute)}
+	reg.probes[4] = probeEntry{ProbeData: ProbeData{Status: true}, expiry: now.Add(-time.Second)}
+	reg.probes[5] = probeEntry{ProbeData: ProbeData{Status: false}, expiry: now.Add(-time.Second), inflight: running}
+	reg.probeMu.Unlock()
 
 	tests := []struct {
 		name      string
@@ -145,7 +138,7 @@ func TestPeekProbeState(t *testing.T) {
 		{"expired, refresh running", 5, "offline", false},
 	}
 	for _, tt := range tests {
-		state, stale := peekProbeState(tt.id)
+		state, stale := reg.peekProbeState(tt.id)
 		if state != tt.wantState || stale != tt.wantStale {
 			t.Errorf("%s: got (%q, %v), want (%q, %v)", tt.name, state, stale, tt.wantState, tt.wantStale)
 		}

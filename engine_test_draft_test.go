@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,8 +45,8 @@ func TestEngineTestDraft(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
 	srv := fakeOpenAI(t, "sk-saved")
-	if err := saveEngines([]EngineConfig{
-		{ID: 1, Name: "omlx", Type: EngineOpenAICompat, BaseURL: srv.URL + "/v1", APIKey: "sk-saved"},
+	if err := engineReg.Save([]engine.Config{
+		{ID: 1, Name: "omlx", Type: engine.TypeOpenAICompat, BaseURL: srv.URL + "/v1", APIKey: "sk-saved"},
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -57,19 +58,19 @@ func TestEngineTestDraft(t *testing.T) {
 		want   string
 	}{
 		{"new engine, right key", url.Values{
-			"engine_type": {EngineOpenAICompat}, "base_url": {srv.URL}, "api_key": {"sk-saved"},
+			"engine_type": {engine.TypeOpenAICompat}, "base_url": {srv.URL}, "api_key": {"sk-saved"},
 		}, true, "Connected. 2 model(s) available."},
 		{"new engine, wrong key", url.Values{
-			"engine_type": {EngineOpenAICompat}, "base_url": {srv.URL}, "api_key": {"sk-wrong"},
+			"engine_type": {engine.TypeOpenAICompat}, "base_url": {srv.URL}, "api_key": {"sk-wrong"},
 		}, false, ""},
 		{"edit, blank key keeps the saved one", url.Values{
-			"engine_type": {EngineOpenAICompat}, "base_url": {srv.URL}, "engine_id": {"1"},
+			"engine_type": {engine.TypeOpenAICompat}, "base_url": {srv.URL}, "engine_id": {"1"},
 		}, true, "Connected. 2 model(s) available."},
 		{"invalid form is rejected before any request", url.Values{
 			"engine_type": {"ollama"}, "base_url": {"http://127.0.0.1"},
 		}, false, "Invalid engine type"},
 		{"missing base URL is rejected", url.Values{
-			"engine_type": {EngineOMLX},
+			"engine_type": {engine.TypeOMLX},
 		}, false, "Base URL is required"},
 	}
 	for _, tt := range tests {

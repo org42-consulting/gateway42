@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"gateway42/internal/engine"
 	"gateway42/internal/reqlog"
 	"gateway42/internal/store"
 	"net/http"
@@ -42,8 +44,9 @@ func withTestDB(t *testing.T) {
 		_ = s.Close()
 		st, db, dbRead, cfg.DBPath = prevSt, prevDB, prevRead, prevPath
 	})
-	prevCache := engineCachePtr.Load()
-	t.Cleanup(func() { engineCachePtr.Store(prevCache) })
+	// A registry backed by the new database, so engine edits made through
+	// the admin handlers persist to it.
+	useEngines(t, nil, nil)
 }
 
 // interactionLogEntry and requestLogEntry are the rows the audit capture
@@ -101,4 +104,61 @@ func drainInteractionLog() []interactionLogEntry {
 	out := testAudit.interactions
 	testAudit.interactions = nil
 	return out
+}
+
+// Tests that never call useEngines still route through engineReg: give them
+// an empty registry rather than a nil one.
+func init() { engineReg = engine.New(engine.Options{}) }
+
+// useEngines installs a fresh engine registry holding configs and adapters for
+// the duration of a test. It is backed by the test database when withTestDB
+// ran first. Being fresh, its probe cache and route index start empty, so no
+// test sees another's probes.
+func useEngines(t *testing.T, configs []engine.Config, adapters map[int]engine.Engine) *engine.Registry {
+	t.Helper()
+	opts := engine.Options{Concurrency: cfg.UpstreamConcurrency, UpstreamTimeoutSec: cfg.UpstreamTimeoutSec}
+	if st != nil {
+		opts.Settings = st
+	}
+	reg := engine.New(opts)
+	reg.SetEngines(configs, adapters)
+	prev := engineReg
+	engineReg = reg
+	t.Cleanup(func() { engineReg = prev })
+	return reg
+}
+
+// fakeEngine is an Engine whose probe answers are scripted. ListModels
+// returns raw when set, otherwise one {"id": m} entry per models; it blocks
+// on gate, when set, so a test can hold a probe in flight.
+type fakeEngine struct {
+	models []string
+	raw    []map[string]interface{}
+	gate   chan struct{}
+	stream engine.ChatStream
+	*engine.Limiter
+}
+
+func (f *fakeEngine) Type() string          { return engine.TypeOpenAICompat }
+func (f *fakeEngine) Name() string          { return "fake" }
+func (f *fakeEngine) BaseURL() string       { return "http://fake" }
+func (f *fakeEngine) Status() (bool, error) { return true, nil }
+func (f *fakeEngine) ListModels() ([]map[string]interface{}, error) {
+	if f.gate != nil {
+		<-f.gate
+	}
+	if f.raw != nil {
+		return f.raw, nil
+	}
+	out := make([]map[string]interface{}, 0, len(f.models))
+	for _, m := range f.models {
+		out = append(out, map[string]interface{}{"id": m})
+	}
+	return out, nil
+}
+func (f *fakeEngine) Chat(context.Context, map[string]interface{}) (map[string]interface{}, error) {
+	return nil, nil
+}
+func (f *fakeEngine) StreamChat(context.Context, map[string]interface{}) (engine.ChatStream, error) {
+	return f.stream, nil
 }

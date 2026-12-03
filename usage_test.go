@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"gateway42/internal/engine"
 	"gateway42/internal/store"
 	"net/http"
 	"net/http/httptest"
@@ -178,7 +179,7 @@ func TestUsagePanelRendersIntoTheDashboard(t *testing.T) {
 	var sb strings.Builder
 	err := tmpl.ExecuteTemplate(&sb, "base.html", DashboardData{
 		BaseData:     BaseData{CurrentPath: "/admin/panel", CSRFToken: "tok"},
-		Engines:      []EngineConfig{{ID: 1, Name: "local", Type: EngineOMLX, BaseURL: "http://127.0.0.1:8000"}},
+		Engines:      []engine.Config{{ID: 1, Name: "local", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:8000"}},
 		EngineURLs:   map[string]string{"1": "http://127.0.0.1:8000"},
 		EngineStatus: map[string]bool{"1": true},
 		EngineModels: map[string][]string{"1": {"qwen3-coder:30b"}},

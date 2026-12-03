@@ -34,6 +34,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/reqlog"
 	"gateway42/internal/wire"
@@ -73,12 +74,12 @@ const mcpCatalogTTL = 30 * time.Second
 // Any engine may expose them; oMLX does when started with an MCP config.
 // The list is cached briefly, failures included, so an engine without the
 // endpoint costs one probe per TTL rather than one per request.
-func mcpToolsFor(e Engine) map[string]string {
-	a, ok := e.(*OpenAICompatAdapter)
+func mcpToolsFor(e engine.Engine) map[string]string {
+	a, ok := e.(*engine.OpenAICompatAdapter)
 	if !ok || !mcpEnabled() {
 		return nil
 	}
-	key := a.upstream("/v1/mcp/tools")
+	key := a.Upstream("/v1/mcp/tools")
 	mcpCatalogs.Lock()
 	c, cached := mcpCatalogs.m[key]
 	mcpCatalogs.Unlock()
@@ -100,21 +101,21 @@ type mcpToolInfo struct {
 	Parameters  map[string]interface{} `json:"parameters"`
 }
 
-func fetchMCPToolList(a *OpenAICompatAdapter) ([]mcpToolInfo, error) {
-	req, err := http.NewRequest(http.MethodGet, a.upstream("/v1/mcp/tools"), nil)
+func fetchMCPToolList(a *engine.OpenAICompatAdapter) ([]mcpToolInfo, error) {
+	req, err := http.NewRequest(http.MethodGet, a.Upstream("/v1/mcp/tools"), nil)
 	if err != nil {
 		return nil, err
 	}
-	if a.cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+	if a.Config().APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+a.Config().APIKey)
 	}
-	resp, err := controlClient.Do(req)
+	resp, err := engine.ControlClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, newUpstreamStatusError(resp)
+		return nil, engine.NewUpstreamStatusError(resp)
 	}
 	var body struct {
 		Tools []mcpToolInfo `json:"tools"`
@@ -125,7 +126,7 @@ func fetchMCPToolList(a *OpenAICompatAdapter) ([]mcpToolInfo, error) {
 	return body.Tools, nil
 }
 
-func fetchMCPTools(a *OpenAICompatAdapter) (map[string]string, error) {
+func fetchMCPTools(a *engine.OpenAICompatAdapter) (map[string]string, error) {
 	list, err := fetchMCPToolList(a)
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -162,7 +163,7 @@ func clientToolNames(data map[string]interface{}) map[string]bool {
 
 // mcpSession is the per-request view: which calls belong to the backend.
 type mcpSession struct {
-	adapter *OpenAICompatAdapter
+	adapter *engine.OpenAICompatAdapter
 	tools   map[string]string // backend MCP tools, name → server
 	client  map[string]bool   // the client's own tools
 	userID  int
@@ -170,7 +171,7 @@ type mcpSession struct {
 
 // newMCPSession returns nil when the request cannot involve backend MCP
 // tools: MCP is off, the engine has none, or the client disabled tools.
-func newMCPSession(e Engine, data map[string]interface{}, userID int) *mcpSession {
+func newMCPSession(e engine.Engine, data map[string]interface{}, userID int) *mcpSession {
 	tools := mcpToolsFor(e)
 	if len(tools) == 0 {
 		return nil
@@ -178,7 +179,7 @@ func newMCPSession(e Engine, data map[string]interface{}, userID int) *mcpSessio
 	if tc, _ := data["tool_choice"].(string); tc == "none" {
 		return nil
 	}
-	return &mcpSession{adapter: e.(*OpenAICompatAdapter), tools: tools, client: clientToolNames(data), userID: userID}
+	return &mcpSession{adapter: e.(*engine.OpenAICompatAdapter), tools: tools, client: clientToolNames(data), userID: userID}
 }
 
 func (s *mcpSession) isMCP(name string) bool {
@@ -215,9 +216,9 @@ func (s *mcpSession) execute(ctx context.Context, call mcpCall) mcpResult {
 			return mcpResult{Content: "Invalid tool arguments (not a JSON object): " + err.Error(), IsError: true}
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, upstreamChatTimeout())
+	ctx, cancel := context.WithTimeout(ctx, engineReg.UpstreamChatTimeout())
 	defer cancel()
-	res, err := postJSON(ctx, s.adapter.Type(), "mcp_execute", s.adapter.upstream("/v1/mcp/execute"), s.adapter.cfg.APIKey,
+	res, err := s.adapter.PostJSON(ctx, "mcp_execute", "/v1/mcp/execute",
 		map[string]interface{}{"tool_name": call.Name, "arguments": args})
 	out := mcpResult{}
 	switch {
@@ -331,7 +332,7 @@ type mcpRound struct {
 // must run its calls before the model can continue, so the response carries
 // only the client's calls and the backend ones are dropped unrun — the model
 // can call them again on the next turn.
-func chatWithMCP(ctx context.Context, adapter Engine, session *mcpSession, data map[string]interface{},
+func chatWithMCP(ctx context.Context, adapter engine.Engine, session *mcpSession, data map[string]interface{},
 	messages []map[string]interface{}, firstReq map[string]interface{}) (map[string]interface{}, []mcpRound, error) {
 
 	result, err := adapter.Chat(ctx, firstReq)
@@ -509,10 +510,10 @@ func mcpRoundBlocks(rounds []mcpRound, s *mcpSession, show bool) []AnthropicCont
 
 // mcpEngines lists the OpenAI-compatible engines, the only ones that can
 // expose MCP tools.
-func mcpEngines() []*OpenAICompatAdapter {
-	var out []*OpenAICompatAdapter
-	for _, ec := range cachedEngines() {
-		if a, ok := cachedAdapter(ec.ID).(*OpenAICompatAdapter); ok {
+func mcpEngines() []*engine.OpenAICompatAdapter {
+	var out []*engine.OpenAICompatAdapter
+	for _, ec := range engineReg.Configs() {
+		if a, ok := engineReg.Adapter(ec.ID).(*engine.OpenAICompatAdapter); ok {
 			out = append(out, a)
 		}
 	}
@@ -555,11 +556,11 @@ func handleMCPServers(w http.ResponseWriter, r *http.Request) {
 	servers := []interface{}{}
 	for _, a := range mcpEngines() {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, a.upstream("/v1/mcp/servers"), nil)
-		if a.cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, a.Upstream("/v1/mcp/servers"), nil)
+		if a.Config().APIKey != "" {
+			req.Header.Set("Authorization", "Bearer "+a.Config().APIKey)
 		}
-		resp, err := controlClient.Do(req)
+		resp, err := engine.ControlClient.Do(req)
 		if err == nil {
 			var body struct {
 				Servers []map[string]interface{} `json:"servers"`

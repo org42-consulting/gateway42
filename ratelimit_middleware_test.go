@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,13 +88,9 @@ func TestRateLimitCoversModelsRoute(t *testing.T) {
 	withTestDB(t)
 	// One engine with a scripted model list, so the admitted requests answer
 	// 200 from the probe cache without touching a network.
-	resetProbeCache(t)
 	eng := &fakeEngine{models: []string{"rl-model"}}
-	engineCachePtr.Store(&engineCache{
-		engines:  []EngineConfig{{ID: 1, Name: "rl-engine", Type: EngineOpenAICompat, BaseURL: "http://rl-fake"}},
-		adapters: map[int]Engine{1: eng},
-	})
-	probeEngineCached(1, eng)
+	useEngines(t, []engine.Config{{ID: 1, Name: "rl-engine", Type: engine.TypeOpenAICompat, BaseURL: "http://rl-fake"}}, map[int]engine.Engine{1: eng})
+	engineReg.Probe(1, eng)
 
 	rlSeedUser(t, "rl-models", "sk-gw-rl-models", 2)
 	for i := 1; i <= 2; i++ {

@@ -6,14 +6,11 @@ package main
 // max_tokens sized for the model, and the gateway is only a translator.
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestMaxTokensPassesThroughUnchanged(t *testing.T) {
@@ -70,50 +67,5 @@ func TestRequestBodyBoundIsIndependentOfMessageLength(t *testing.T) {
 	t.Cleanup(func() { cfg.MaxRequestBytes = prev })
 	if code := decode(); code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("over GW42_MAX_REQUEST_BYTES: status %d, want 413", code)
-	}
-}
-
-// oMLX keeps a stream alive during a long prefill with SSE comments, which
-// the frame parser skips. Those bytes must still count as engine activity, or
-// a prompt that takes longer than streamIdle to prefill is cut off.
-func TestKeepAliveCommentsHoldTheIdleDeadline(t *testing.T) {
-	d := newStreamDeadline(t.Context(), 80*time.Millisecond, time.Minute)
-	defer d.stop()
-
-	pr, pw := io.Pipe()
-	go func() {
-		for i := 0; i < 8; i++ { // 8 × 30ms = 240ms of "prefill", 3× the idle gap
-			time.Sleep(30 * time.Millisecond)
-			pw.Write([]byte(": keep-alive\n\n"))
-		}
-		pw.Write([]byte(`data: {"choices":[{"delta":{"content":"hi"}}]}` + "\n\n"))
-		pw.Close()
-	}()
-
-	body := touchOnRead(d.ctx, pr)
-	s := &passthroughStream{body: io.NopCloser(body), scanner: newStreamScanner(body)}
-	payload, _, err := s.Recv()
-	if err != nil || !bytes.Contains(payload, []byte(`"hi"`)) {
-		t.Fatalf("Recv = %q, %v", payload, err)
-	}
-	if cause := d.cause(); cause != nil {
-		t.Fatalf("deadline fired during keep-alives: %v", cause)
-	}
-}
-
-// Silence still ends a stream: the wrapper counts bytes, not time.
-func TestSilentEngineStillHitsIdleDeadline(t *testing.T) {
-	d := newStreamDeadline(t.Context(), 40*time.Millisecond, time.Minute)
-	defer d.stop()
-	pr, pw := io.Pipe()
-	defer pw.Close()
-	_ = touchOnRead(d.ctx, pr)
-	select {
-	case <-d.ctx.Done():
-	case <-time.After(time.Second):
-		t.Fatal("idle deadline never fired")
-	}
-	if d.cause() != errStreamIdle {
-		t.Fatalf("cause = %v, want errStreamIdle", d.cause())
 	}
 }

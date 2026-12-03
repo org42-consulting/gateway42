@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/config"
+	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/metrics"
 	"gateway42/internal/reqlog"
@@ -57,7 +58,7 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	engines := cachedEngines()
+	engines := engineReg.Configs()
 	if len(engines) == 0 {
 		httpx.JSON(w, 502, openaiError("No engines configured", "api_error"))
 		return
@@ -72,17 +73,17 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 	// client on the slowest engine for up to the warm budget, and then on any
 	// probe that had started earlier with no deadline of its own. Expired
 	// cache data still answers here; the refresh runs behind the response.
-	snap, stale := cachedProbeSnapshot()
+	snap, stale := engineReg.ProbeSnapshot()
 	if len(snap) == 0 {
 		// Nothing cached at all (cold start): pay one bounded wait so the
 		// first client after a restart gets a catalogue rather than a 502.
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 5*time.Second)
-		warmProbeCache(warmCtx)
+		engineReg.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = cachedProbeSnapshot()
+		snap, stale = engineReg.ProbeSnapshot()
 	}
 	if stale {
-		go warmProbeCache(context.Background())
+		go engineReg.WarmProbes(context.Background())
 	}
 
 	modelList := make([]wire.Model, 0, 16)
@@ -91,15 +92,15 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 
 	for _, e := range engines {
 		pd, ok := snap[e.ID]
-		if !ok || !pd.status {
+		if !ok || !pd.Status {
 			continue
 		}
 		reachable++
-		for _, m := range pd.raw {
-			name := modelName(m)
+		for _, m := range pd.Raw {
+			name := engine.ModelName(m)
 			if name == "" || seen[name] {
 				// Same model on two engines is one entry in the catalogue;
-				// selectEngine decides which host serves it.
+				// engineReg.SelectEngine decides which host serves it.
 				continue
 			}
 			seen[name] = true
@@ -210,11 +211,11 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	messages := sanitizeMessages(rawMsgs)
 	model, _ := data["model"].(string)
 
-	// Failover routing: routeModelOrdered returns every engine that holds the
+	// Failover routing: engineReg.RouteModel returns every engine that holds the
 	// model, primary first, and each engine's TryAcquire takes a concurrency
 	// slot — so a busy or down primary falls through to its failover targets
 	// instead of the client seeing a 503.
-	engines := routeModelOrdered(model)
+	engines := engineReg.RouteModel(model)
 	if len(engines) == 0 {
 		// nil: nothing is configured, or no engine could be probed at all;
 		// empty: engines were probed and none holds the model. Either way no
@@ -227,7 +228,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		selected Engine
+		selected engine.Engine
 		found    bool
 	)
 	for _, eng := range engines {
@@ -264,7 +265,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		selected.Release()
 	}()
 
-	if isOMLX(selected) {
+	if engine.IsOMLX(selected) {
 		// oMLX takes images only as data: URIs; see remote_images.go.
 		messages = inlineRemoteImages(r.Context(), messages)
 	}
@@ -279,7 +280,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// Non-streaming. Passing the request context means a client that hangs up
 	// cancels the upstream call, which releases the concurrency slot now
-	// instead of up to upstreamChatTimeout later.
+	// instead of up to the upstream timeout later.
 	result, rounds, err := chatWithMCP(r.Context(), selected, session, data, messages, engineReq)
 	if err != nil {
 		// Client gone: nothing to write, and this is not an upstream fault —
@@ -357,7 +358,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	if isOMLX(adapter) {
+	if engine.IsOMLX(adapter) {
 		// oMLX takes images only as data: URIs; see remote_images.go.
 		messages = inlineRemoteImages(r.Context(), messages)
 	}
@@ -409,7 +410,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 // streamMessages relays a streaming completion as Anthropic SSE events. It
 // mirrors streamCompletion — same deadline, disconnect and audit handling —
 // with anthropicStream turning each OpenAI chunk into typed events.
-func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
+func streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
 	engineReq map[string]interface{}, userID int, model string,
 	messages []map[string]interface{}, thinking bool, session *mcpSession, data map[string]interface{}, showMCP bool) {
 
@@ -419,10 +420,10 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 		return
 	}
 
-	deadline := newStreamDeadline(r.Context(), streamIdle, streamMax)
-	defer deadline.stop()
+	deadline := engine.NewStreamDeadline(r.Context(), engine.StreamIdle, engine.StreamMax)
+	defer deadline.Stop()
 
-	stream, err := adapter.StreamChat(deadline.ctx, engineReq)
+	stream, err := adapter.StreamChat(deadline.Context(), engineReq)
 	if err != nil {
 		if r.Context().Err() != nil {
 			slog.Info("client disconnected before stream started", "model", model, "user", userID)
@@ -498,7 +499,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 		meta    reqlog.ChunkMeta
 		err     error
 	}
-	relay := func(stream ChatStream) bool {
+	relay := func(stream engine.ChatStream) bool {
 		results := make(chan recvResult)
 		done := make(chan struct{})
 		defer close(done)
@@ -506,7 +507,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 			for {
 				payload, meta, err := stream.Recv()
 				if err == nil {
-					deadline.touch()
+					deadline.Touch()
 				}
 				select {
 				case results <- recvResult{payload, meta, err}:
@@ -540,7 +541,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 				// capped the stream, so the audit can tell that from a
 				// transport failure.
 				why := res.err
-				if cause := deadline.cause(); cause != nil {
+				if cause := deadline.Cause(); cause != nil {
 					why = cause
 				}
 				slog.Error("engine stream read", "err", why, "model", model)
@@ -578,7 +579,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 		}
 		// Tools can take a while; keep pinging meanwhile.
 		resCh := make(chan []mcpResult, 1)
-		go func() { resCh <- session.executeAll(deadline.ctx, calls) }()
+		go func() { resCh <- session.executeAll(deadline.Context(), calls) }()
 		var results []mcpResult
 	wait:
 		for {
@@ -592,14 +593,14 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 				}
 			}
 		}
-		deadline.touch()
+		deadline.Touch()
 		if showMCP && !send(tr.mcpBlockEvents(calls, results)...) {
 			outcome = "client disconnected"
 			return
 		}
 		messages = appendMCPRound(messages, text, calls, results)
 		engineReq = buildEngineRequest(adapter, data, messages)
-		next, err := adapter.StreamChat(deadline.ctx, engineReq)
+		next, err := adapter.StreamChat(deadline.Context(), engineReq)
 		if err != nil {
 			slog.Error("engine stream (mcp round)", "err", err, "model", model)
 			status, msg, errType := engineFailure(err)
@@ -652,9 +653,9 @@ func handleCountTokens(w http.ResponseWriter, r *http.Request) {
 // count the request's tokens. The billing header is stripped first, as for a
 // completion, so the count is of the prompt the engine will actually see.
 func engineTokenCount(ctx context.Context, model string, body map[string]interface{}) (int, bool) {
-	var adapter *OpenAICompatAdapter
-	for _, e := range routeModelOrdered(model) {
-		if a, ok := e.(*OpenAICompatAdapter); ok {
+	var adapter *engine.OpenAICompatAdapter
+	for _, e := range engineReg.RouteModel(model) {
+		if a, ok := e.(*engine.OpenAICompatAdapter); ok {
 			adapter = a
 			break
 		}
@@ -671,7 +672,7 @@ func engineTokenCount(ctx context.Context, model string, body map[string]interfa
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	result, err := postJSON(ctx, adapter.Type(), "count_tokens", adapter.upstream("/v1/messages/count_tokens"), adapter.cfg.APIKey, req)
+	result, err := adapter.PostJSON(ctx, "count_tokens", "/v1/messages/count_tokens", req)
 	if err != nil {
 		return 0, false
 	}
@@ -696,14 +697,14 @@ func writeAnthropicError(w http.ResponseWriter, status int, message, errType str
 
 // engineFailure decides how a failed engine call reaches the client.
 //
-// An engine that refused the request (upstreamStatusError) passes its
+// An engine that refused the request (engine.UpstreamStatusError) passes its
 // verdict on when the verdict is about the request: 400 and 422 as 400, plus
 // 404, 413 and 429, each with the engine's own reason. Everything else — an
 // unreachable engine, a 5xx, or a 401/403 that means the gateway's engine
 // credentials are wrong, not the caller's — stays the 502 it always was, so
 // no engine-side secret or misconfiguration detail leaks to API users.
 func engineFailure(err error) (status int, message, errType string) {
-	var ue *upstreamStatusError
+	var ue *engine.UpstreamStatusError
 	if errors.As(err, &ue) {
 		msg := ue.Message
 		switch ue.Status {
@@ -820,27 +821,27 @@ func decodeAPIBody(w http.ResponseWriter, r *http.Request, writeErr apiErrorWrit
 // It fails over like handleChatCompletions: every engine that holds the
 // model is tried in priority order, so a busy primary falls through to the
 // next one instead of the client seeing a 503. Only when no engine reports
-// the model does selectEngine decide, keeping its answers for those cases —
+// the model does engineReg.SelectEngine decide, keeping its answers for those cases —
 // the default engine for an empty model name or when no probe succeeded, a
 // 404 for a model the probed fleet does not have, a 502 when nothing is
 // configured.
 func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
-	writeErr apiErrorWriter) (adapter Engine, release func(), ok bool) {
+	writeErr apiErrorWriter) (adapter engine.Engine, release func(), ok bool) {
 
-	candidates := routeModelOrdered(model)
+	candidates := engineReg.RouteModel(model)
 	if len(candidates) == 0 {
-		fallback, rerr := selectEngine(model)
+		fallback, rerr := engineReg.SelectEngine(model)
 		switch rerr {
-		case routeNoEngines:
+		case engine.RouteNoEngines:
 			writeErr(w, 502, "No engines configured", "api_error")
 			return nil, nil, false
-		case routeModelNotFound:
+		case engine.RouteModelNotFound:
 			writeErr(w, 404,
 				fmt.Sprintf("Model '%s' is not available on any configured engine", model),
 				"invalid_request_error")
 			return nil, nil, false
 		}
-		candidates = []Engine{fallback}
+		candidates = []engine.Engine{fallback}
 	}
 	// Cap upstream concurrency. Wait up to 250ms per engine for a slot —
 	// long enough to absorb a momentary spike, short enough that clients see
@@ -874,12 +875,12 @@ func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 // buildEngineRequest builds the engine request body from the OpenAI-shaped
 // request: the allow-listed parameters, minus the local-engine extensions
 // when the engine is the OpenAI platform.
-func buildEngineRequest(adapter Engine, data map[string]interface{}, messages []map[string]interface{}) map[string]interface{} {
+func buildEngineRequest(adapter engine.Engine, data map[string]interface{}, messages []map[string]interface{}) map[string]interface{} {
 	req := openAICompatRequest(data, messages)
 	// chat_template_kwargs is a local-engine extension (vLLM, oMLX, LM Studio,
 	// llama.cpp); the OpenAI platform rejects unknown parameters, and the
 	// Anthropic translation sends it on every request.
-	if a, ok := adapter.(*OpenAICompatAdapter); ok && isOpenAIPlatform(a.cfg.BaseURL) {
+	if a, ok := adapter.(*engine.OpenAICompatAdapter); ok && isOpenAIPlatform(a.Config().BaseURL) {
 		for _, key := range localOnlyParams {
 			delete(req, key)
 		}
@@ -965,7 +966,7 @@ func openAICompatRequest(data map[string]interface{}, messages []map[string]inte
 // now hand back a ChatStream of OpenAI-shaped payloads, so framing, flushing,
 // the terminating [DONE] and the audit record are written once instead of
 // being duplicated (and drifting) per adapter.
-func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
+func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
 	engineReq map[string]interface{}, userID int, model string,
 	messages []map[string]interface{}, session *mcpSession, data map[string]interface{}) {
 
@@ -976,14 +977,14 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 	}
 
 	// The adapter's stream outlives StreamChat, so the deadline is owned here.
-	// It bounds silence rather than total duration (see streamDeadline): the
+	// It bounds silence rather than total duration (see engine.StreamDeadline): the
 	// old whole-stream cap cut healthy generations. Deriving from r.Context()
 	// still means a client hanging up cancels the upstream read immediately,
 	// which releases the engine's concurrency slot at once.
-	deadline := newStreamDeadline(r.Context(), streamIdle, streamMax)
-	defer deadline.stop()
+	deadline := engine.NewStreamDeadline(r.Context(), engine.StreamIdle, engine.StreamMax)
+	defer deadline.Stop()
 
-	stream, err := adapter.StreamChat(deadline.ctx, engineReq)
+	stream, err := adapter.StreamChat(deadline.Context(), engineReq)
 	if err != nil {
 		// Nothing has been written yet, so a real status code is still
 		// possible — better than a 200 carrying an error-shaped SSE frame,
@@ -1055,7 +1056,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 	}
 
 	// relay copies one engine stream; false means the response is over.
-	relay := func(stream ChatStream) bool {
+	relay := func(stream engine.ChatStream) bool {
 		for {
 			payload, meta, err := stream.Recv()
 			if err == io.EOF {
@@ -1071,7 +1072,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 				// read, which would hide that this was a timeout rather than
 				// a network failure.
 				why := err
-				if cause := deadline.cause(); cause != nil {
+				if cause := deadline.Cause(); cause != nil {
 					why = cause
 				}
 				slog.Error("engine stream read", "err", why, "model", model)
@@ -1083,7 +1084,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			// Touched on the read, not after the write: the bound measures
 			// whether the engine is alive, and a client that drains slowly
 			// must not get its own completion killed for reading it carefully.
-			deadline.touch()
+			deadline.Touch()
 			detail.ApplyMeta(meta)
 			if filter != nil {
 				if payload = filter.filter(payload); payload == nil {
@@ -1116,7 +1117,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 		// Tools can take a while; SSE comments keep the connection alive
 		// (OpenAI clients ignore them).
 		resCh := make(chan []mcpResult, 1)
-		go func() { resCh <- session.executeAll(deadline.ctx, calls) }()
+		go func() { resCh <- session.executeAll(deadline.Context(), calls) }()
 		keepAlive := time.NewTicker(pingInterval)
 		var results []mcpResult
 	wait:
@@ -1134,10 +1135,10 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			}
 		}
 		keepAlive.Stop()
-		deadline.touch()
+		deadline.Touch()
 		messages = appendMCPRound(messages, text, calls, results)
 		engineReq = buildEngineRequest(adapter, data, messages)
-		next, err := adapter.StreamChat(deadline.ctx, engineReq)
+		next, err := adapter.StreamChat(deadline.Context(), engineReq)
 		if err != nil {
 			slog.Error("engine stream (mcp round)", "err", err, "model", model)
 			outcome = "stream interrupted"

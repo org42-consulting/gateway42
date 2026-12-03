@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"gateway42/internal/engine"
 	"gateway42/internal/reqlog"
 	"io"
 	"mime/multipart"
@@ -25,11 +26,10 @@ func engineFixture(t *testing.T, engineType, model string, handler http.HandlerF
 	foSeedUser(t, "gap3-"+engineType, key, 6000)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	ec := EngineConfig{ID: 1, Name: "gap3", Type: engineType, BaseURL: srv.URL}
-	var a Engine = &OpenAICompatAdapter{cfg: ec, concurrencyLimiter: newConcurrencyLimiter(4)}
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec}, adapters: map[int]Engine{1: a}})
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{model: {1}}, built: time.Now(), probed: true}, routeIndexGeneration())
-	t.Cleanup(invalidateRouteIndex)
+	ec := engine.Config{ID: 1, Name: "gap3", Type: engineType, BaseURL: srv.URL}
+	var a engine.Engine = engine.NewAdapter(ec, 4)
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: a})
+	engineReg.SetRoutes(map[string][]int{model: {1}})
 	return func(method, path, contentType, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -50,14 +50,14 @@ func TestNewParamsForwardedAndLocalOnesWithheldFromOpenAI(t *testing.T) {
 	data := map[string]interface{}{"model": "m", "verbosity": "low", "metadata": map[string]interface{}{"a": "b"},
 		"store": false, "functions": []interface{}{}, "top_k": 20.0, "min_p": 0.1, "repetition_penalty": 1.05,
 		"thinking_budget": 512.0, "chat_template_kwargs": map[string]interface{}{"enable_thinking": true}}
-	local := &OpenAICompatAdapter{cfg: EngineConfig{BaseURL: "http://127.0.0.1:8000"}}
+	local := engine.NewAdapter(engine.Config{BaseURL: "http://127.0.0.1:8000"}, 0)
 	req := buildEngineRequest(local, data, nil)
 	for _, k := range []string{"verbosity", "metadata", "store", "functions", "top_k", "min_p", "repetition_penalty", "thinking_budget", "chat_template_kwargs"} {
 		if _, ok := req[k]; !ok {
 			t.Errorf("local engine missing %s", k)
 		}
 	}
-	openai := &OpenAICompatAdapter{cfg: EngineConfig{BaseURL: "https://api.openai.com/v1"}}
+	openai := engine.NewAdapter(engine.Config{BaseURL: "https://api.openai.com/v1"}, 0)
 	req = buildEngineRequest(openai, data, nil)
 	for _, k := range localOnlyParams {
 		if _, ok := req[k]; ok {
@@ -167,19 +167,6 @@ func init() { cfg.FetchImageURLs = true }
 
 // ── Timeout ──────────────────────────────────────────────────────────────────
 
-func TestUpstreamTimeoutConfigurable(t *testing.T) {
-	prev := cfg.UpstreamTimeoutSec
-	t.Cleanup(func() { cfg.UpstreamTimeoutSec = prev })
-	cfg.UpstreamTimeoutSec = 0
-	if d := upstreamChatTimeout(); d != 600*time.Second {
-		t.Errorf("default = %v, want 10m", d)
-	}
-	cfg.UpstreamTimeoutSec = 1800
-	if d := upstreamChatTimeout(); d != 30*time.Minute {
-		t.Errorf("1800 = %v", d)
-	}
-}
-
 // ── PDFs in tool results ─────────────────────────────────────────────────────
 
 func TestToolResultPDFBecomesFilePart(t *testing.T) {
@@ -268,7 +255,7 @@ func TestNonStreamStopSequence(t *testing.T) {
 
 func TestCountTokensFromEngine(t *testing.T) {
 	var forwarded map[string]interface{}
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages/count_tokens" {
 			http.NotFound(w, r)
 			return
@@ -287,7 +274,7 @@ func TestCountTokensFromEngine(t *testing.T) {
 }
 
 func TestCountTokensFallsBackToEstimate(t *testing.T) {
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	rec := post("POST", "/v1/messages/count_tokens", "application/json", `{"model":"m","messages":[{"role":"user","content":"hello there"}]}`)
 	var got map[string]int
 	json.Unmarshal(rec.Body.Bytes(), &got)
@@ -301,7 +288,7 @@ func TestCountTokensFallsBackToEstimate(t *testing.T) {
 func TestPassthroughResponsesNonStreaming(t *testing.T) {
 	var path, auth string
 	var body map[string]interface{}
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		path, auth = r.URL.Path, r.Header.Get("Authorization")
 		json.NewDecoder(r.Body).Decode(&body)
 		w.Header().Set("Content-Type", "application/json")
@@ -325,7 +312,7 @@ func TestPassthroughResponsesStreaming(t *testing.T) {
 	sse := "event: response.created\ndata: {\"type\":\"response.created\"}\n\n" +
 		"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n" +
 		"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":20,\"output_tokens\":5}}}\n\n"
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Write([]byte(sse))
 	})
@@ -345,7 +332,7 @@ func TestPassthroughResponsesStreaming(t *testing.T) {
 
 func TestPassthroughCompletionsAsksForUsageOnStreams(t *testing.T) {
 	var body map[string]interface{}
-	post := engineFixture(t, EngineOMLX, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOMLX, "m", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/completions" {
 			t.Errorf("engine path = %s, want /v1/completions", r.URL.Path)
 		}
@@ -373,7 +360,7 @@ func TestPassthroughAudioTranscriptionMultipart(t *testing.T) {
 
 	var gotFile string
 	var gotType string
-	post := engineFixture(t, EngineOpenAICompat, "whisper", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "whisper", func(w http.ResponseWriter, r *http.Request) {
 		gotType = r.Header.Get("Content-Type")
 		if f, _, err := r.FormFile("file"); err == nil {
 			b, _ := io.ReadAll(f)
@@ -392,7 +379,7 @@ func TestPassthroughAudioTranscriptionMultipart(t *testing.T) {
 }
 
 func TestPassthroughBinarySpeech(t *testing.T) {
-	post := engineFixture(t, EngineOpenAICompat, "tts", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "tts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "audio/mpeg")
 		w.Write([]byte{0xFF, 0xFB, 0x90, 0x00})
 	})
@@ -403,7 +390,7 @@ func TestPassthroughBinarySpeech(t *testing.T) {
 }
 
 func TestPassthroughErrors(t *testing.T) {
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 		w.Write([]byte(`{"detail":"Not Found"}`))
 	})
@@ -419,7 +406,7 @@ func TestPassthroughErrors(t *testing.T) {
 }
 
 func TestPassthroughModerationsWithoutModelUsesDefaultEngine(t *testing.T) {
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"results":[{"flagged":false}]}`))
 	})
@@ -446,24 +433,14 @@ func TestPassthroughUsageShapes(t *testing.T) {
 	}
 }
 
-// Non-streaming calls must not inherit the 30s header limit: an engine sends
-// a non-streaming answer's headers only when the answer is complete.
-func TestCompletionClientHasNoHeaderTimeout(t *testing.T) {
-	if got := completionClient.Transport.(*http.Transport).ResponseHeaderTimeout; got != 0 {
-		t.Errorf("completion client header timeout = %v, want none", got)
-	}
-	if sharedTransport.ResponseHeaderTimeout == 0 {
-		t.Error("the shared (streaming) transport lost its header timeout")
-	}
-}
-
 // End to end: an engine that holds its headers past a short shared limit
 // still answers a non-streaming chat.
 func TestSlowNonStreamingEngineNotCutByHeaderLimit(t *testing.T) {
-	prev := sharedTransport.ResponseHeaderTimeout
-	sharedTransport.ResponseHeaderTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { sharedTransport.ResponseHeaderTimeout = prev })
-	post := engineFixture(t, EngineOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
+	shared := engine.SharedClient.Transport.(*http.Transport)
+	prev := shared.ResponseHeaderTimeout
+	shared.ResponseHeaderTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { shared.ResponseHeaderTimeout = prev })
+	post := engineFixture(t, engine.TypeOpenAICompat, "m", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(200 * time.Millisecond)
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`))

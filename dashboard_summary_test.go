@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gateway42/internal/engine"
 	"gateway42/internal/store"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestCompactCount(t *testing.T) {
 }
 
 func TestBuildDashboardSummary(t *testing.T) {
-	engines := []EngineConfig{{ID: 1, Name: "mac"}, {ID: 2, Name: "lab"}, {ID: 3, Name: "gpu"}}
+	engines := []engine.Config{{ID: 1, Name: "mac"}, {ID: 2, Name: "lab"}, {ID: 3, Name: "gpu"}}
 	status := map[string]bool{"1": true, "2": true, "3": false}
 	users := []store.User{{Name: "a", Status: "active"}, {Name: "b", Status: "active"}, {Name: "c", Status: "disabled"}}
 	usage := &UsagePanel{
@@ -81,7 +82,7 @@ func TestDashboardRendersSummary(t *testing.T) {
 	data := DashboardData{
 		BaseData: BaseData{CurrentPath: "/admin/panel", CSRFToken: "tok"},
 		Summary: buildDashboardSummary(
-			[]EngineConfig{{ID: 1, Name: "mac"}}, map[string]bool{"1": true},
+			[]engine.Config{{ID: 1, Name: "mac"}}, map[string]bool{"1": true},
 			[]store.User{{Name: "a", Status: "active"}},
 			&UsagePanel{WindowLabel: "24 hours", Totals: UsageTotals{Clients: 1, Requests: 12, InTokens: 900, OutTokens: 300}},
 		),

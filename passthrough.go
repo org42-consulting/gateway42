@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gateway42/internal/engine"
 	"gateway42/internal/metrics"
 	"gateway42/internal/reqlog"
 	"gateway42/internal/wire"
@@ -96,14 +97,14 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	// A stream is bounded by silence, as for chat (every byte counts as
 	// activity); anything else by the total upstream budget.
 	var ctx context.Context
-	var deadline *streamDeadline
+	var deadline *engine.StreamDeadline
 	if streaming {
-		deadline = newStreamDeadline(r.Context(), streamIdle, streamMax)
-		defer deadline.stop()
-		ctx = deadline.ctx
+		deadline = engine.NewStreamDeadline(r.Context(), engine.StreamIdle, engine.StreamMax)
+		defer deadline.Stop()
+		ctx = deadline.Context()
 	} else {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(r.Context(), upstreamChatTimeout())
+		ctx, cancel = context.WithTimeout(r.Context(), engineReg.UpstreamChatTimeout())
 		defer cancel()
 	}
 
@@ -122,9 +123,9 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	client := completionClient
+	client := engine.CompletionClient
 	if streaming {
-		client = sharedClient
+		client = engine.SharedClient
 	}
 	start := time.Now()
 	resp, err := client.Do(req)
@@ -140,7 +141,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		ue := newUpstreamStatusError(resp)
+		ue := engine.NewUpstreamStatusError(resp)
 		reqlog.FromContext(r).SetUpstreamErr(ue)
 		writeOpenAIEngineFailure(w, ue)
 		return
@@ -157,7 +158,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(respType, "text/event-stream"):
 		var src io.Reader = resp.Body
 		if deadline != nil {
-			src = touchOnRead(deadline.ctx, resp.Body)
+			src = engine.TouchOnRead(deadline.Context(), resp.Body)
 		}
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
@@ -235,9 +236,9 @@ func inspectPassthroughBody(path, contentType string, raw []byte) (model string,
 }
 
 // passthroughTarget is the engine URL for path: the engine's own route.
-func passthroughTarget(adapter Engine, path string) (url, apiKey string) {
-	if a, ok := adapter.(*OpenAICompatAdapter); ok {
-		return a.upstream(path), a.cfg.APIKey
+func passthroughTarget(adapter engine.Engine, path string) (url, apiKey string) {
+	if a, ok := adapter.(*engine.OpenAICompatAdapter); ok {
+		return a.Upstream(path), a.Config().APIKey
 	}
 	return "", ""
 }
@@ -247,7 +248,7 @@ func passthroughTarget(adapter Engine, path string) (url, apiKey string) {
 // usage, or the Responses API's response.completed event.
 func relaySSE(w http.ResponseWriter, src io.Reader, detail *reqlog.Detail) {
 	flusher, _ := w.(http.Flusher)
-	scanner := newStreamScanner(src)
+	scanner := engine.NewStreamScanner(src)
 	first := true
 	for scanner.Scan() {
 		line := scanner.Text()

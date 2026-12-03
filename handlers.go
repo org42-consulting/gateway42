@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/auth"
+	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"log/slog"
@@ -137,31 +138,31 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	engines := cachedEngines()
+	engines := engineReg.Configs()
 	enginesURLs := getEngineURLs(engines)
 	enginesStatus := make(map[string]bool)
 	enginesModels := make(map[string][]string)
 
 	// Render from whatever the probe cache holds; one bounded warm only on a
 	// completely cold cache. The old warm-then-probe loop advertised a "hard
-	// 3s budget" but could take far longer: probeEngineCached blocks on a probe
+	// 3s budget" but could take far longer: engineReg.Probe blocks on a probe
 	// another request started earlier, and that wait had no deadline. Expired
 	// data still renders here, with the refresh running behind it.
-	snap, stale := cachedProbeSnapshot()
+	snap, stale := engineReg.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		warmProbeCache(warmCtx)
+		engineReg.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = cachedProbeSnapshot()
+		snap, stale = engineReg.ProbeSnapshot()
 	}
 	if stale {
-		go warmProbeCache(context.Background())
+		go engineReg.WarmProbes(context.Background())
 	}
 
 	for _, e := range engines {
 		pd := snap[e.ID]
-		enginesStatus[fmt.Sprintf("%d", e.ID)] = pd.status
-		enginesModels[fmt.Sprintf("%d", e.ID)] = pd.models
+		enginesStatus[fmt.Sprintf("%d", e.ID)] = pd.Status
+		enginesModels[fmt.Sprintf("%d", e.ID)] = pd.Models
 	}
 
 	// Window comes from a query-string link, so it is validated against
@@ -210,16 +211,16 @@ func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
-	engines := cachedEngines()
-	snap, stale := cachedProbeSnapshot()
+	engines := engineReg.Configs()
+	snap, stale := engineReg.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		warmProbeCache(warmCtx)
+		engineReg.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = cachedProbeSnapshot()
+		snap, stale = engineReg.ProbeSnapshot()
 	}
 	if stale {
-		go warmProbeCache(context.Background())
+		go engineReg.WarmProbes(context.Background())
 	}
 	type engineStatus struct {
 		ID     int      `json:"id"`
@@ -232,7 +233,7 @@ func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 	out := make([]engineStatus, 0, len(engines))
 	for _, e := range engines {
 		pd := snap[e.ID]
-		models := pd.models
+		models := pd.Models
 		if models == nil {
 			models = []string{}
 		}
@@ -241,7 +242,7 @@ func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 			Name:   e.Name,
 			Type:   e.Type,
 			URL:    engineEndpoint(e),
-			Status: pd.status,
+			Status: pd.Status,
 			Models: models,
 		})
 	}
@@ -259,33 +260,33 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 	// Change Admin Password form and is changePasswordPage itself. Guarding
 	// it would turn the lockout into a redirect loop with no exit — the flag
 	// clears only in handleChangePassword, reachable only from this form.
-	engines := cachedEngines()
+	engines := engineReg.Configs()
 	engineURLs := getEngineURLs(engines)
 	engineStatus := make(map[string]bool)
-	engineModelDetails := make(map[string][]ModelDetail)
+	engineModelDetails := make(map[string][]engine.ModelDetail)
 
 	// Same peek-first policy as the dashboard: render cached state, refresh
 	// behind the response, block only on a cold cache.
-	snap, stale := cachedProbeSnapshot()
+	snap, stale := engineReg.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		warmProbeCache(warmCtx)
+		engineReg.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = cachedProbeSnapshot()
+		snap, stale = engineReg.ProbeSnapshot()
 	}
 	if stale {
-		go warmProbeCache(context.Background())
+		go engineReg.WarmProbes(context.Background())
 	}
 
 	for _, e := range engines {
 		pd := snap[e.ID]
-		engineStatus[fmt.Sprintf("%d", e.ID)] = pd.status
-		details := pd.details
+		engineStatus[fmt.Sprintf("%d", e.ID)] = pd.Status
+		details := pd.Details
 		// oMLX models are managed here (load, unload, delete), so the page
 		// shows which are loaded — a live, bounded read of /v1/models/status.
-		if a, ok := cachedAdapter(e.ID).(*OpenAICompatAdapter); ok && isOMLX(a) && pd.status {
+		if a, ok := engineReg.Adapter(e.ID).(*engine.OpenAICompatAdapter); ok && engine.IsOMLX(a) && pd.Status {
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			details = withOMLXStatus(ctx, a, details)
+			details = engine.WithOMLXStatus(ctx, a, details)
 			cancel()
 		}
 		engineModelDetails[fmt.Sprintf("%d", e.ID)] = details
@@ -297,7 +298,7 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 		EngineURLs:         engineURLs,
 		EngineStatus:       engineStatus,
 		EngineModelDetails: engineModelDetails,
-		SearchResults:      []ModelDetail{}, // Will be populated by search
+		SearchResults:      []engine.ModelDetail{}, // Will be populated by search
 	})
 }
 
@@ -306,7 +307,7 @@ func handleEngineTest(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	engines := cachedEngines()
+	engines := engineReg.Configs()
 	if len(engines) == 0 {
 		// Only saved engines are tested. The button sits in the add form, so
 		// say that, rather than leave the admin wondering why the engine they
@@ -317,7 +318,7 @@ func handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	}
 	var results []string
 	for _, e := range engines {
-		adapter := cachedAdapter(e.ID)
+		adapter := engineReg.Adapter(e.ID)
 		if adapter == nil {
 			results = append(results, fmt.Sprintf("%s: error (cached adapter missing)", e.Name))
 			continue
@@ -375,7 +376,7 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	engines, err := getEngines()
+	engines, err := engineReg.Load()
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
@@ -412,7 +413,7 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		// Named ec, not cfg: cfg is the package-level Config global and
 		// shadowing it here silently breaks every later cfg.* reference.
-		ec := EngineConfig{
+		ec := engine.Config{
 			ID:      newID,
 			Name:    engineName,
 			Type:    engineType,
@@ -423,7 +424,7 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		editID = newID
 	}
 
-	if err := saveEngines(engines); err != nil {
+	if err := engineReg.Save(engines); err != nil {
 		slog.Error("saveEngines", "err", err)
 		addFlash(w, r, "error", "Failed to save engine config")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
@@ -457,7 +458,7 @@ func engineFormFields(r *http.Request) (engineType, baseURL string, port int, ms
 	engineType = r.FormValue("engine_type")
 	baseURL = strings.TrimSpace(r.FormValue("base_url"))
 
-	if engineType != EngineOMLX && engineType != EngineOpenAICompat {
+	if engineType != engine.TypeOMLX && engineType != engine.TypeOpenAICompat {
 		return "", "", 0, "Invalid engine type"
 	}
 	if baseURL == "" {
@@ -492,9 +493,9 @@ func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	// Build the config exactly as saving would. When editing, start from the
 	// saved engine: a blank API key means "keep the current one", so the test
 	// must use that key too, or it would fail where the saved engine works.
-	ec := EngineConfig{Name: "draft"}
+	ec := engine.Config{Name: "draft"}
 	if id, err := strconv.Atoi(r.FormValue("engine_id")); err == nil {
-		for _, e := range cachedEngines() {
+		for _, e := range engineReg.Configs() {
 			if e.ID == id {
 				ec = e
 				break
@@ -503,7 +504,7 @@ func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	applyEngineEdit(&ec, engineType, "", baseURL, port, r.FormValue("api_key"))
 
-	adapter, err := newEngine(ec)
+	adapter, err := engineReg.NewEngine(ec)
 	if err != nil {
 		reply(false, err.Error())
 		return
@@ -525,7 +526,7 @@ func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	reply(true, fmt.Sprintf("Connected. %d model(s) available.", len(models)))
 }
 
-func applyEngineEdit(e *EngineConfig, engineType, name, baseURL string, port int, apiKey string) {
+func applyEngineEdit(e *engine.Config, engineType, name, baseURL string, port int, apiKey string) {
 	e.Type = engineType
 	e.BaseURL = baseURL
 	if name != "" {
@@ -560,14 +561,14 @@ func handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	engines, err := getEngines()
+	engines, err := engineReg.Load()
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
-	var filtered []EngineConfig
+	var filtered []engine.Config
 	for _, e := range engines {
 		if e.ID != editID {
 			filtered = append(filtered, e)
@@ -580,7 +581,7 @@ func handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := saveEngines(filtered); err != nil {
+	if err := engineReg.Save(filtered); err != nil {
 		slog.Error("saveEngines", "err", err)
 		addFlash(w, r, "error", "Failed to remove engine")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)

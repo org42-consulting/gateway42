@@ -54,7 +54,7 @@ func TestDownloadWithValidTokenProceeds(t *testing.T) {
 	withSessionStore(t)
 	// No oMLX engine: the handler gets past both checks and reports that
 	// over the event stream, which is what proves the token was accepted.
-	withEngines(t, nil)
+	useEngines(t, nil, nil)
 
 	rr := httptest.NewRecorder()
 	handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf="+testCSRF, true))

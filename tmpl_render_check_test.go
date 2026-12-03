@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gateway42/internal/engine"
 	"os"
 	"strings"
 	"testing"
@@ -20,20 +21,20 @@ func TestRenderSettingsPage(t *testing.T) {
 
 	data := SettingsData{
 		BaseData: BaseData{CurrentPath: "/admin/settings-page"},
-		Engines: []EngineConfig{
-			{ID: 1, Name: "mac-studio", Type: EngineOMLX, BaseURL: "http://127.0.0.1:8000"},
-			{ID: 2, Name: "lmstudio", Type: EngineOpenAICompat, BaseURL: "http://127.0.0.1:1234/v1"},
-			{ID: 3, Name: "dead-engine", Type: EngineOMLX, BaseURL: "http://127.0.0.1:9"},
+		Engines: []engine.Config{
+			{ID: 1, Name: "mac-studio", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:8000"},
+			{ID: 2, Name: "lmstudio", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1234/v1"},
+			{ID: 3, Name: "dead-engine", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:9"},
 		},
 		EngineURLs:   map[string]string{"1": "http://127.0.0.1:8000", "2": "http://127.0.0.1:1234/v1", "3": "http://127.0.0.1:9"},
 		EngineStatus: map[string]bool{"1": true, "2": true, "3": false},
-		EngineModelDetails: map[string][]ModelDetail{
+		EngineModelDetails: map[string][]engine.ModelDetail{
 			"1": {{Name: "Qwen3-8B-4bit", Size: "4.6 GB", Manageable: true, Loaded: true},
 				{Name: "gemma-3-12b", Size: "", Manageable: true}},
 			"2": {{Name: "qwen3-coder", Size: "N/A"}},
 			"3": {},
 		},
-		SearchResults: []ModelDetail{},
+		SearchResults: []engine.ModelDetail{},
 	}
 
 	var sb strings.Builder
@@ -138,7 +139,7 @@ func TestSidebarCarriesBrandNavAndLogout(t *testing.T) {
 	data := DashboardData{BaseData: BaseData{
 		CurrentPath: "/admin/panel",
 		CSRFToken:   "tok",
-		NavEngines:  []NavEngine{{Name: "oMLX", State: "online"}},
+		NavEngines:  []engine.NavEngine{{Name: "oMLX", State: "online"}},
 	}}
 	var sb strings.Builder
 	if err := tmpl.ExecuteTemplate(&sb, "base.html", data); err != nil {

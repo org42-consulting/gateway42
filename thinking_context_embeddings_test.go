@@ -2,12 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/engine"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 // ── Thinking reaches the engine ──────────────────────────────────────────────
@@ -45,11 +45,11 @@ func TestEffortBecomesReasoningEffort(t *testing.T) {
 func TestOpenAIPlatformNeverGetsTemplateKwargs(t *testing.T) {
 	data, raw := anthropicToOpenAI(decodeJSON(t, `{"model":"gpt-x","messages":[]}`).(map[string]interface{}))
 	msgs := sanitizeMessages(raw)
-	openai := &OpenAICompatAdapter{cfg: EngineConfig{Type: EngineOpenAICompat, BaseURL: "https://api.openai.com/v1"}}
+	openai := engine.NewAdapter(engine.Config{Type: engine.TypeOpenAICompat, BaseURL: "https://api.openai.com/v1"}, 0)
 	if req := buildEngineRequest(openai, data, msgs); req["chat_template_kwargs"] != nil {
 		t.Errorf("api.openai.com got chat_template_kwargs: %v", req)
 	}
-	local := &OpenAICompatAdapter{cfg: EngineConfig{Type: EngineOpenAICompat, BaseURL: "http://127.0.0.1:8000/v1"}}
+	local := engine.NewAdapter(engine.Config{Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:8000/v1"}, 0)
 	if req := buildEngineRequest(local, data, msgs); req["chat_template_kwargs"] == nil {
 		t.Errorf("local engine lost chat_template_kwargs: %v", req)
 	}
@@ -86,17 +86,15 @@ func TestModelContextWindow(t *testing.T) {
 func TestListModelsCarriesContextWindowAndTier(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
-	resetProbeCache(t)
 	foSeedUser(t, "ctx-user", "sk-gw-ctx", 60)
-	ec := EngineConfig{ID: 1, Name: "omlx", Type: EngineOpenAICompat, BaseURL: "http://omlx"}
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec}, adapters: map[int]Engine{1: &fakeEngine{}}})
-	probeCacheMu.Lock()
-	probeCache[1] = probeEntry{expiry: time.Now().Add(time.Minute), probeData: probeData{status: true, raw: []map[string]interface{}{
+	ec := engine.Config{ID: 1, Name: "omlx", Type: engine.TypeOpenAICompat, BaseURL: "http://omlx"}
+	fe := &fakeEngine{raw: []map[string]interface{}{
 		{"id": "qwen3-coder", "created": 1.0, "max_model_len": 262144.0},
 		{"id": "claude-sonnet-local", "created": 1.0, "anthropic_family_tier": "sonnet", "is_family_default": true},
 		{"id": "plain", "created": 1.0},
-	}}}
-	probeCacheMu.Unlock()
+	}}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: fe})
+	engineReg.Probe(1, fe)
 
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
@@ -135,11 +133,10 @@ func embedFixture(t *testing.T, engineType string, handler http.HandlerFunc) fun
 	foSeedUser(t, "emb-"+engineType, "sk-gw-emb-"+engineType, 600)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	ec := EngineConfig{ID: 1, Name: "emb", Type: engineType, BaseURL: srv.URL}
-	var a Engine = &OpenAICompatAdapter{cfg: ec, concurrencyLimiter: newConcurrencyLimiter(2)}
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec}, adapters: map[int]Engine{1: a}})
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"emb": {1}}, built: time.Now(), probed: true}, routeIndexGeneration())
-	t.Cleanup(invalidateRouteIndex)
+	ec := engine.Config{ID: 1, Name: "emb", Type: engineType, BaseURL: srv.URL}
+	var a engine.Engine = engine.NewAdapter(ec, 2)
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: a})
+	engineReg.SetRoutes(map[string][]int{"emb": {1}})
 	return func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/embeddings", strings.NewReader(body))
@@ -152,7 +149,7 @@ func embedFixture(t *testing.T, engineType string, handler http.HandlerFunc) fun
 func TestEmbeddingsOpenAICompatPassthrough(t *testing.T) {
 	var got map[string]interface{}
 	var path string
-	post := embedFixture(t, EngineOpenAICompat, func(w http.ResponseWriter, r *http.Request) {
+	post := embedFixture(t, engine.TypeOpenAICompat, func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &got)
@@ -171,7 +168,7 @@ func TestEmbeddingsOpenAICompatPassthrough(t *testing.T) {
 }
 
 func TestEmbeddingsValidationAndEngineErrors(t *testing.T) {
-	post := embedFixture(t, EngineOpenAICompat, func(w http.ResponseWriter, r *http.Request) {
+	post := embedFixture(t, engine.TypeOpenAICompat, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		w.Write([]byte(`{"error":{"message":"model emb is not an embedding model"}}`))
 	})

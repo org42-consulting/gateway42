@@ -1,4 +1,4 @@
-package main
+package engine
 
 import (
 	"bufio"
@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -44,18 +43,18 @@ var sharedTransport = &http.Transport{
 	ForceAttemptHTTP2: true,
 }
 
-// sharedClient has no Timeout — long-lived streaming responses must not
+// SharedClient has no Timeout — long-lived streaming responses must not
 // be cut off arbitrarily. Use context.WithTimeout for per-call deadlines.
-var sharedClient = &http.Client{Transport: sharedTransport}
+var SharedClient = &http.Client{Transport: sharedTransport}
 
-// completionClient is for non-streaming engine calls (chat, embeddings, the
+// CompletionClient is for non-streaming engine calls (chat, embeddings, the
 // non-streaming pass-through endpoints). It has no response-header timeout:
 // an engine answering a non-streaming request sends its headers only when the
 // whole answer is ready, so the shared 30s header limit would cut every
 // completion longer than 30s — whatever GW42_UPSTREAM_TIMEOUT says. Those
-// calls are bounded by upstreamChatTimeout's context instead. Streams keep
+// calls are bounded by UpstreamChatTimeout's context instead. Streams keep
 // the header limit: an engine starts a stream at once.
-var completionClient = &http.Client{Transport: completionTransport()}
+var CompletionClient = &http.Client{Transport: completionTransport()}
 
 func completionTransport() *http.Transport {
 	t := sharedTransport.Clone()
@@ -63,53 +62,60 @@ func completionTransport() *http.Transport {
 	return t
 }
 
-// controlClient applies a 5s deadline at the client level. Use for short
+// ControlClient applies a 5s deadline at the client level. Use for short
 // metadata calls (Status, ListModels, /v1/models on OpenAI-compat) where
 // the entire roundtrip including body read must complete quickly.
-var controlClient = &http.Client{Transport: sharedTransport, Timeout: 5 * time.Second}
+var ControlClient = &http.Client{Transport: sharedTransport, Timeout: 5 * time.Second}
 
-// upstreamChatTimeout caps a single non-streaming completion. A non-streaming
+// UpstreamChatTimeout caps a single non-streaming completion. A non-streaming
 // response sends nothing until it is finished, so elapsed time is the only
 // progress signal there is and a total budget is the only bound that can catch
 // a wedged engine. It is an upper bound, not a target; the request context is
 // the primary deadline, so a client that hangs up releases the engine's
 // concurrency slot immediately rather than holding it for the rest of this
 // budget. Streaming completions are bounded by silence instead — see
-// streamDeadline — because there a long generation is not a stalled one.
+// StreamDeadline — because there a long generation is not a stalled one.
 //
 // It is GW42_UPSTREAM_TIMEOUT seconds, default 600. The old fixed 120s was
 // about 7k output tokens at local-model speeds, after the prefill of a long
 // prompt — less than a legitimate answer to a large request needs.
-func upstreamChatTimeout() time.Duration {
-	if cfg.UpstreamTimeoutSec > 0 {
-		return time.Duration(cfg.UpstreamTimeoutSec) * time.Second
+func (reg *Registry) UpstreamChatTimeout() time.Duration {
+	return timeoutFor(reg.timeoutSec)
+}
+
+// defaultUpstreamTimeout applies when GW42_UPSTREAM_TIMEOUT is unset or 0.
+const defaultUpstreamTimeout = 600 * time.Second
+
+func timeoutFor(sec int) time.Duration {
+	if sec > 0 {
+		return time.Duration(sec) * time.Second
 	}
-	return 600 * time.Second
+	return defaultUpstreamTimeout
 }
 
 // A stream is bounded by inactivity rather than by total duration. Measured on
 // the local engine at ~58 generated tokens/s, 120s of wall clock is only ~6.9k
 // output tokens, which a single agent completion legitimately exceeds; a wedged
-// engine by contrast stops sending bytes. streamIdle is the gap that marks a
-// stream dead, and streamMax is the backstop for an engine that dribbles bytes
+// engine by contrast stops sending bytes. StreamIdle is the gap that marks a
+// stream dead, and StreamMax is the backstop for an engine that dribbles bytes
 // forever, since a stream holds a goroutine and one of the
 // GW42_UPSTREAM_CONCURRENCY slots for as long as it lives.
 //
 // Vars, not consts, so tests can drive both bounds without waiting on them.
 var (
-	streamIdle = 60 * time.Second
-	streamMax  = 30 * time.Minute
+	StreamIdle = 60 * time.Second
+	StreamMax  = 30 * time.Minute
 )
 
-// errStreamIdle and errStreamDeadline name the two ways a stream deadline gives
+// ErrStreamIdle and ErrStreamDeadline name the two ways a stream deadline gives
 // up. They exist so the audit record can tell "the gateway capped this" from
 // "the transport failed" — a bare context.Canceled from a timer cannot.
 var (
-	errStreamIdle     = errors.New("stream idle timeout")
-	errStreamDeadline = errors.New("stream duration limit")
+	ErrStreamIdle     = errors.New("stream idle timeout")
+	ErrStreamDeadline = errors.New("stream duration limit")
 )
 
-// streamDeadline bounds an in-flight stream by inactivity, with an overall
+// StreamDeadline bounds an in-flight stream by inactivity, with an overall
 // ceiling. The caller touches it after every chunk read; the derived context
 // cancels when the gap between touches exceeds idle, when max elapses from
 // construction, or when parent is cancelled — a client hanging up, which is
@@ -119,7 +125,7 @@ var (
 // Timer-driven cancel would reach every Recv as an undifferentiated
 // context.Canceled, which is exactly the ambiguity that made the old
 // whole-stream cap uninterpretable in the logs.
-type streamDeadline struct {
+type StreamDeadline struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	timer  *time.Timer
@@ -127,9 +133,9 @@ type streamDeadline struct {
 	max    time.Time // zero when unbounded
 }
 
-func newStreamDeadline(parent context.Context, idle, overall time.Duration) *streamDeadline {
+func NewStreamDeadline(parent context.Context, idle, overall time.Duration) *StreamDeadline {
 	ctx, cancel := context.WithCancelCause(parent)
-	d := &streamDeadline{ctx: ctx, cancel: cancel, idle: idle}
+	d := &StreamDeadline{ctx: ctx, cancel: cancel, idle: idle}
 	if overall > 0 {
 		d.max = time.Now().Add(overall)
 	}
@@ -139,18 +145,18 @@ func newStreamDeadline(parent context.Context, idle, overall time.Duration) *str
 	// connection alive during a long prefill with SSE comments (oMLX sends
 	// ": keep-alive" every 10s) that the frame parsers rightly skip; touching
 	// only per frame read those as silence, so a prompt that took more than
-	// streamIdle to prefill — a long Claude Code / Cowork session on a local
+	// StreamIdle to prefill — a long Claude Code / Cowork session on a local
 	// model — was cut off before the first token.
-	d.ctx = context.WithValue(ctx, streamActivityKey{}, d.touch)
+	d.ctx = context.WithValue(ctx, streamActivityKey{}, d.Touch)
 	return d
 }
 
 type streamActivityKey struct{}
 
-// touchOnRead wraps an upstream body so each read that returns data records
-// progress on the streamDeadline carried by ctx, if any. Reads happen on the
+// TouchOnRead wraps an upstream body so each read that returns data records
+// progress on the StreamDeadline carried by ctx, if any. Reads happen on the
 // goroutine that calls Recv, the same one that touches the deadline per frame.
-func touchOnRead(ctx context.Context, r io.Reader) io.Reader {
+func TouchOnRead(ctx context.Context, r io.Reader) io.Reader {
 	touch, ok := ctx.Value(streamActivityKey{}).(func())
 	if !ok {
 		return r
@@ -173,19 +179,19 @@ func (a activityReader) Read(p []byte) (int, error) {
 
 // fired runs on the timer goroutine. It can only have been armed for the sooner
 // of the two deadlines, so the elapsed one is decided by comparing against max.
-func (d *streamDeadline) fired() {
+func (d *StreamDeadline) fired() {
 	if !d.max.IsZero() && !time.Now().Before(d.max) {
-		d.cancel(errStreamDeadline)
+		d.cancel(ErrStreamDeadline)
 		return
 	}
-	d.cancel(errStreamIdle)
+	d.cancel(ErrStreamIdle)
 }
 
-// touch records progress, re-arming the timer for the sooner of the idle gap
+// Touch records progress, re-arming the timer for the sooner of the idle gap
 // and whatever is left of the overall ceiling.
-func (d *streamDeadline) touch() { d.timer.Reset(d.until()) }
+func (d *StreamDeadline) Touch() { d.timer.Reset(d.until()) }
 
-func (d *streamDeadline) until() time.Duration {
+func (d *StreamDeadline) until() time.Duration {
 	left := d.idle
 	if !d.max.IsZero() {
 		if until := time.Until(d.max); until < left {
@@ -198,21 +204,21 @@ func (d *streamDeadline) until() time.Duration {
 	return left
 }
 
-// cause reports why the deadline fired, or nil if it has not. Cancellation from
+// Cause reports why the deadline fired, or nil if it has not. Cancellation from
 // parent is deliberately not reported here — a client that hung up is not a
 // timeout, and the caller already knows by reading r.Context().
-func (d *streamDeadline) cause() error {
+func (d *StreamDeadline) Cause() error {
 	switch cause := context.Cause(d.ctx); {
-	case errors.Is(cause, errStreamIdle), errors.Is(cause, errStreamDeadline):
+	case errors.Is(cause, ErrStreamIdle), errors.Is(cause, ErrStreamDeadline):
 		return cause
 	default:
 		return nil
 	}
 }
 
-// stop disarms the timer. The cause of a cancel that already happened survives
+// Stop disarms the timer. The cause of a cancel that already happened survives
 // it, so a deferred stop does not erase the reason a stream was capped.
-func (d *streamDeadline) stop() {
+func (d *StreamDeadline) Stop() {
 	d.timer.Stop()
 	d.cancel(context.Canceled)
 }
@@ -222,8 +228,8 @@ func (d *streamDeadline) stop() {
 // a long token chunk or embedded base64.
 const maxStreamLineSize = 4 << 20 // 4 MiB
 
-// newStreamScanner returns a bufio.Scanner sized for streaming line input.
-func newStreamScanner(r io.Reader) *bufio.Scanner {
+// NewStreamScanner returns a bufio.Scanner sized for streaming line input.
+func NewStreamScanner(r io.Reader) *bufio.Scanner {
 	s := bufio.NewScanner(r)
 	s.Buffer(make([]byte, 0, 64<<10), maxStreamLineSize)
 	return s
@@ -232,53 +238,51 @@ func newStreamScanner(r io.Reader) *bufio.Scanner {
 // ── Engine cache ──────────────────────────────────────────────────────────────
 
 type engineCache struct {
-	engines  []EngineConfig
+	engines  []Config
 	adapters map[int]Engine // keyed by engine ID
 }
 
-var engineCachePtr atomic.Pointer[engineCache]
-
-// reloadEngineCache rebuilds the cached engines+adapters from the DB.
-// Call after any successful saveEngines() and once during startup.
-func reloadEngineCache() error {
-	engines, err := getEngines()
+// Reload rebuilds the cached engines+adapters from the DB.
+// Call after any successful reg.Save() and once during startup.
+func (reg *Registry) Reload() error {
+	engines, err := reg.Load()
 	if err != nil {
 		// Empty cache is valid (no engines configured yet).
-		engineCachePtr.Store(&engineCache{engines: nil, adapters: map[int]Engine{}})
+		reg.cache.Store(&engineCache{engines: nil, adapters: map[int]Engine{}})
 		return err
 	}
 	adapters := make(map[int]Engine, len(engines))
 	for _, e := range engines {
-		if a, err := newEngine(e); err == nil {
+		if a, err := reg.NewEngine(e); err == nil {
 			adapters[e.ID] = a
 		}
 	}
-	engineCachePtr.Store(&engineCache{engines: engines, adapters: adapters})
+	reg.cache.Store(&engineCache{engines: engines, adapters: adapters})
 	return nil
 }
 
-// cachedEngines returns the current snapshot of engine configs, or nil.
-func cachedEngines() []EngineConfig {
-	c := engineCachePtr.Load()
+// Configs returns the current snapshot of engine configs, or nil.
+func (reg *Registry) Configs() []Config {
+	c := reg.cache.Load()
 	if c == nil {
 		return nil
 	}
 	return c.engines
 }
 
-// cachedAdapter returns the cached adapter for an engine ID, or nil.
-func cachedAdapter(id int) Engine {
-	c := engineCachePtr.Load()
+// Adapter returns the cached adapter for an engine ID, or nil.
+func (reg *Registry) Adapter(id int) Engine {
+	c := reg.cache.Load()
 	if c == nil {
 		return nil
 	}
 	return c.adapters[id]
 }
 
-// cachedAdaptersByType returns all cached adapters of the given type, in the
+// AdaptersByType returns all cached adapters of the given type, in the
 // same order as the engine list.
-func cachedAdaptersByType(t string) []Engine {
-	c := engineCachePtr.Load()
+func (reg *Registry) AdaptersByType(t string) []Engine {
+	c := reg.cache.Load()
 	if c == nil {
 		return nil
 	}
@@ -295,23 +299,23 @@ func cachedAdaptersByType(t string) []Engine {
 
 // Engine type constants.
 //
-// EngineOMLX is oMLX, the first-class engine: OpenAI-compatible on the wire,
+// TypeOMLX is oMLX, the first-class engine: OpenAI-compatible on the wire,
 // plus what the gateway uses beyond that — its model management (Hugging
 // Face search and download, delete, load and unload; see omlx.go), backend
 // MCP tools, exact token counts, and the inlining of image URLs it does not
-// fetch itself. EngineOpenAICompat is any other OpenAI-compatible server
+// fetch itself. TypeOpenAICompat is any other OpenAI-compatible server
 // (vLLM, LM Studio, llama.cpp, the OpenAI API). Both use OpenAICompatAdapter.
 //
 // Ollama was a third type with its own adapter and wire translation; it was
-// replaced by oMLX. Engines saved with it are moved to EngineOpenAICompat on
+// replaced by oMLX. Engines saved with it are moved to TypeOpenAICompat on
 // Ollama's OpenAI-compatible /v1 endpoint at startup (engine_migration.go).
 const (
-	EngineOMLX         = "omlx"
-	EngineOpenAICompat = "openai_compat"
+	TypeOMLX         = "omlx"
+	TypeOpenAICompat = "openai_compat"
 )
 
-// EngineConfig holds per-engine settings, stored as JSON in the settings table.
-type EngineConfig struct {
+// Config holds per-engine settings, stored as JSON in the settings table.
+type Config struct {
 	ID      int    `json:"id,omitempty"`
 	Name    string `json:"name"`
 	Type    string `json:"type"`
@@ -328,7 +332,7 @@ type Engine interface {
 	ListModels() ([]map[string]interface{}, error)                                        // list available models
 	Chat(ctx context.Context, req map[string]interface{}) (map[string]interface{}, error) // non-streaming
 	StreamChat(ctx context.Context, req map[string]interface{}) (ChatStream, error)       // streaming
-	baseURL() string                                                                      // the engine's scheme://host[:port]/path, for display
+	BaseURL() string                                                                      // the engine's scheme://host[:port]/path, for display
 
 	// Upstream concurrency control. Acquire blocks until a slot is free OR
 	// ctx fires; Release returns the slot. Always pair them with defer.
@@ -452,21 +456,29 @@ func (s *passthroughStream) Recv() ([]byte, reqlog.ChunkMeta, error) {
 
 func (s *passthroughStream) Close() error { return s.body.Close() }
 
-// concurrencyLimiter caps simultaneous in-flight upstream requests per engine.
+// NewSSEStream wraps a response body that already speaks OpenAI SSE as a
+// ChatStream. Close closes body. StreamChat builds the same stream over a
+// live upstream; this is the constructor for a body obtained some other way.
+func NewSSEStream(body io.ReadCloser) ChatStream {
+	return &passthroughStream{body: body, scanner: NewStreamScanner(body)}
+}
+
+// Limiter caps simultaneous in-flight upstream requests per engine.
 // One local engine cannot serve many parallel streams without thrashing; the
 // cap returns 503 instead of letting the GPU run out of memory.
-type concurrencyLimiter struct {
+type Limiter struct {
 	sem chan struct{}
 }
 
-func newConcurrencyLimiter(n int) *concurrencyLimiter {
+// NewLimiter returns a Limiter with n slots; n <= 0 means the default, 8.
+func NewLimiter(n int) *Limiter {
 	if n <= 0 {
 		n = 8
 	}
-	return &concurrencyLimiter{sem: make(chan struct{}, n)}
+	return &Limiter{sem: make(chan struct{}, n)}
 }
 
-func (c *concurrencyLimiter) TryAcquire(ctx context.Context) bool {
+func (c *Limiter) TryAcquire(ctx context.Context) bool {
 	select {
 	case c.sem <- struct{}{}:
 		return true
@@ -475,7 +487,7 @@ func (c *concurrencyLimiter) TryAcquire(ctx context.Context) bool {
 	}
 }
 
-func (c *concurrencyLimiter) Release() {
+func (c *Limiter) Release() {
 	select {
 	case <-c.sem:
 	default:
@@ -484,62 +496,63 @@ func (c *concurrencyLimiter) Release() {
 
 // ── Engine CRUD ───────────────────────────────────────────────────────────────
 
-// getEngines returns all configured engines from the DB.
+// Load returns all configured engines from the DB.
 //
 // No row yet is the first-run state and comes back as an empty list, not an
 // error. Any other error must reach the caller: every engine edit is a
 // read-modify-write of this one value, so treating a failed read as "no
 // engines" and saving the result replaces the whole list.
-func getEngines() ([]EngineConfig, error) {
-	val, ok, err := st.Setting("engines")
+func (reg *Registry) Load() ([]Config, error) {
+	val, ok, err := reg.settings.Setting("engines")
 	if err != nil {
 		return nil, err
 	}
 	if !ok || val == "" {
 		return nil, nil
 	}
-	var engines []EngineConfig
+	var engines []Config
 	if err := json.Unmarshal([]byte(val), &engines); err != nil {
 		return nil, err
 	}
 	return engines, nil
 }
 
-// saveEngines persists the engine list to the DB settings table and refreshes
+// Save persists the engine list to the DB settings table and refreshes
 // the in-memory engine/adapter cache so subsequent requests see the change.
-func saveEngines(engines []EngineConfig) error {
+func (reg *Registry) Save(engines []Config) error {
 	b, err := json.Marshal(engines)
 	if err != nil {
 		return err
 	}
-	if err := st.SetSetting("engines", string(b)); err != nil {
+	if err := reg.settings.SetSetting("engines", string(b)); err != nil {
 		return err
 	}
-	if err := reloadEngineCache(); err != nil {
+	if err := reg.Reload(); err != nil {
 		return err
 	}
 	// After the reload, not before: the async warm reads the adapter cache, so
 	// a new engine must be in it by the time the warm lists engines. On a
 	// failed reload the in-memory set is unchanged, and leaving its probe data
 	// cached is exactly right.
-	onEnginesChanged()
+	reg.Changed()
 	return nil
 }
 
-// newEngine creates an Engine implementation from a config.
-func newEngine(cf EngineConfig) (Engine, error) {
-	cl := newConcurrencyLimiter(cfg.UpstreamConcurrency)
+// NewEngine creates an Engine implementation from a config.
+func (reg *Registry) NewEngine(cf Config) (Engine, error) {
 	switch cf.Type {
-	case EngineOMLX, EngineOpenAICompat:
-		return &OpenAICompatAdapter{cfg: cf, concurrencyLimiter: cl}, nil
+	case TypeOMLX, TypeOpenAICompat:
+		a := NewAdapter(cf, reg.concurrency)
+		a.timeout = reg.UpstreamChatTimeout()
+		return a, nil
 	default:
 		return nil, fmt.Errorf("unknown engine type: %s", cf.Type)
 	}
 }
 
-// modelName extracts the model identifier from a model listing entry: "id"
+// ModelName extracts the model identifier from a model listing entry: "id"
 // in OpenAI's shape, with "name" as a fallback for servers that use it.
-func modelName(m map[string]interface{}) string {
+func ModelName(m map[string]interface{}) string {
 	if n, _ := m["id"].(string); n != "" {
 		return n
 	}
@@ -547,23 +560,36 @@ func modelName(m map[string]interface{}) string {
 	return n
 }
 
+// ModelDetail is one model as the admin console lists it.
+type ModelDetail struct {
+	Name string
+	Size string
+	// oMLX models: Manageable when the engine is oMLX (load, unload, delete
+	// apply), Loaded / Loading from its /v1/models/status. Downloads is a
+	// Hugging Face search result's download count.
+	Manageable bool
+	Loaded     bool
+	Loading    bool
+	Downloads  int
+}
+
 // ── Probe cache ───────────────────────────────────────────────────────────────
 
 const probeCacheTTL = 10 * time.Second
 
-// probeData is everything one probe of an engine yields. raw keeps the
+// ProbeData is everything one probe of an engine yields. raw keeps the
 // unmodified ListModels payload so /v1/models can report per-model metadata
 // (created, size, owner) without a second round of upstream calls — the probe
 // already fetched it.
-type probeData struct {
-	status  bool
-	models  []string
-	details []ModelDetail
-	raw     []map[string]interface{}
+type ProbeData struct {
+	Status  bool
+	Models  []string
+	Details []ModelDetail
+	Raw     []map[string]interface{}
 }
 
 type probeEntry struct {
-	probeData
+	ProbeData
 	expiry time.Time
 
 	// inflight is non-nil while a refresh is running for this engine and is
@@ -572,19 +598,7 @@ type probeEntry struct {
 	inflight chan struct{}
 }
 
-var (
-	probeCacheMu sync.Mutex
-	probeCache   = map[int]probeEntry{}
-
-	// probeGen counts invalidations, guarded by probeCacheMu. A refresh
-	// records it when it starts and stores its result only if it has not
-	// moved: a probe that was already in flight when a pull or delete
-	// invalidated the cache read the engine as it was before, and storing
-	// that would undo the invalidation for another probeCacheTTL.
-	probeGen uint64
-)
-
-// probeEngineCached returns probe data for the given engine ID, refreshing
+// Probe returns probe data for the given engine ID, refreshing
 // from upstream only if the cache is stale.
 //
 // Concurrent callers for the same engine collapse onto a single upstream
@@ -592,29 +606,29 @@ var (
 // completion channel. Without that, one cold cache entry plus a burst of
 // dashboard loads would open one connection per request to an engine that
 // is, by definition, already slow to answer.
-func probeEngineCached(id int, e Engine) probeData {
+func (reg *Registry) Probe(id int, e Engine) ProbeData {
 	for {
-		probeCacheMu.Lock()
-		entry, ok := probeCache[id]
+		reg.probeMu.Lock()
+		entry, ok := reg.probes[id]
 		if ok && entry.inflight != nil {
 			// Someone else is already refreshing — wait, then re-read.
 			wait := entry.inflight
-			probeCacheMu.Unlock()
+			reg.probeMu.Unlock()
 			<-wait
 			continue
 		}
 		if ok && time.Now().Before(entry.expiry) {
-			probeCacheMu.Unlock()
-			return entry.probeData
+			reg.probeMu.Unlock()
+			return entry.ProbeData
 		}
 		// We own the refresh. Publish the in-flight marker, preserving any
 		// stale values already in the entry.
 		done := make(chan struct{})
 		entry.inflight = done
-		probeCache[id] = entry
-		gen := probeGen
-		probeCacheMu.Unlock()
-		return refreshProbe(id, e, done, gen)
+		reg.probes[id] = entry
+		gen := reg.probeGen
+		reg.probeMu.Unlock()
+		return reg.refreshProbe(id, e, done, gen)
 	}
 }
 
@@ -623,55 +637,55 @@ func probeEngineCached(id int, e Engine) probeData {
 // leaving an in-flight marker behind a closed channel, which would spin
 // waiters forever.
 //
-// gen is probeGen as it was when the refresh was published. If the cache has
+// gen is reg.probeGen as it was when the refresh was published. If the cache has
 // been invalidated since, the in-flight marker went with the old map: the
 // result is returned to this caller but not stored, and nothing is deleted,
 // since any entry now under id belongs to a newer refresh.
-func refreshProbe(id int, e Engine, done chan struct{}, gen uint64) probeData {
+func (reg *Registry) refreshProbe(id int, e Engine, done chan struct{}, gen uint64) ProbeData {
 	finished := false
 	defer func() {
 		if !finished {
-			probeCacheMu.Lock()
-			if probeGen == gen {
-				delete(probeCache, id)
+			reg.probeMu.Lock()
+			if reg.probeGen == gen {
+				delete(reg.probes, id)
 			}
-			probeCacheMu.Unlock()
+			reg.probeMu.Unlock()
 		}
 		close(done)
 	}()
 
 	data := probeEngineFull(e)
 
-	probeCacheMu.Lock()
-	if probeGen == gen {
-		probeCache[id] = probeEntry{
-			probeData: data,
+	reg.probeMu.Lock()
+	if reg.probeGen == gen {
+		reg.probes[id] = probeEntry{
+			ProbeData: data,
 			expiry:    time.Now().Add(probeCacheTTL),
 		}
 	}
 	finished = true
-	probeCacheMu.Unlock()
+	reg.probeMu.Unlock()
 	return data
 }
 
-// invalidateProbeCache clears the probe cache. Call after engine edits so
+// invalidateProbes clears the probe cache. Call after engine edits so
 // the admin sees fresh data immediately.
-func invalidateProbeCache() {
-	probeCacheMu.Lock()
-	probeCache = map[int]probeEntry{}
-	probeGen++
-	probeCacheMu.Unlock()
+func (reg *Registry) invalidateProbes() {
+	reg.probeMu.Lock()
+	reg.probes = map[int]probeEntry{}
+	reg.probeGen++
+	reg.probeMu.Unlock()
 	// The routing index is derived from probe data, so it is stale the moment
 	// the probes are. Dropping it here is what makes a freshly pulled model
 	// routable immediately instead of up to routeIndexTTL later.
-	invalidateRouteIndex()
+	reg.InvalidateRoutes()
 }
 
-// warmProbeCache runs probes for all engines in parallel, returning when
+// WarmProbes runs probes for all engines in parallel, returning when
 // every probe finishes or ctx fires, whichever is first. Stale entries are
 // refreshed; fresh ones are skipped.
-func warmProbeCache(ctx context.Context) {
-	engines := cachedEngines()
+func (reg *Registry) WarmProbes(ctx context.Context) {
+	engines := reg.Configs()
 	if len(engines) == 0 {
 		return
 	}
@@ -679,14 +693,14 @@ func warmProbeCache(ctx context.Context) {
 	go func() {
 		var wg sync.WaitGroup
 		for _, e := range engines {
-			a := cachedAdapter(e.ID)
+			a := reg.Adapter(e.ID)
 			if a == nil {
 				continue
 			}
 			wg.Add(1)
 			go func(id int, ad Engine) {
 				defer wg.Done()
-				probeEngineCached(id, ad)
+				reg.Probe(id, ad)
 			}(e.ID, a)
 		}
 		wg.Wait()
@@ -706,21 +720,21 @@ type NavEngine struct {
 	State string // "online", "offline" or "unknown"
 }
 
-// navEngines reports every configured engine's state from the probe cache
+// NavEngines reports every configured engine's state from the probe cache
 // without ever waiting on an upstream: the sidebar is on every admin page, and
 // one dead engine must not slow them all down. When the cache has gaps it
 // starts a background warm-up, so the next page load shows fresh states.
-func navEngines() []NavEngine {
-	engines := cachedEngines()
+func (reg *Registry) NavEngines() []NavEngine {
+	engines := reg.Configs()
 	out := make([]NavEngine, 0, len(engines))
 	refresh := false
 	for _, e := range engines {
-		state, stale := peekProbeState(e.ID)
+		state, stale := reg.peekProbeState(e.ID)
 		refresh = refresh || stale
 		out = append(out, NavEngine{Name: e.Name, State: state})
 	}
 	if refresh {
-		go warmProbeCache(context.Background())
+		go reg.WarmProbes(context.Background())
 	}
 	return out
 }
@@ -731,30 +745,30 @@ func navEngines() []NavEngine {
 // as "down with no models" rather than "not yet known". stale marks data past
 // its expiry; a refresh already in flight is not stale, since another warm
 // would only queue behind it.
-func peekProbeData(id int) (pd probeData, found, stale bool) {
-	probeCacheMu.Lock()
-	defer probeCacheMu.Unlock()
-	entry, ok := probeCache[id]
+func (reg *Registry) peekProbeData(id int) (pd ProbeData, found, stale bool) {
+	reg.probeMu.Lock()
+	defer reg.probeMu.Unlock()
+	entry, ok := reg.probes[id]
 	if !ok {
-		return probeData{}, false, true
+		return ProbeData{}, false, true
 	}
 	if entry.expiry.IsZero() {
-		return probeData{}, false, entry.inflight == nil
+		return ProbeData{}, false, entry.inflight == nil
 	}
-	return entry.probeData, true, entry.inflight == nil && !time.Now().Before(entry.expiry)
+	return entry.ProbeData, true, entry.inflight == nil && !time.Now().Before(entry.expiry)
 }
 
-// cachedProbeSnapshot returns probe data for every cached engine that has
+// ProbeSnapshot returns probe data for every cached engine that has
 // finished at least one probe, and whether any engine needs a refresh. It
 // never waits on an upstream: the point is that a page renders from what the
 // cache already holds — even expired data — while a refresh runs behind it,
 // instead of paying for a probe round on the request path.
-func cachedProbeSnapshot() (map[int]probeData, bool) {
-	engines := cachedEngines()
-	snap := make(map[int]probeData, len(engines))
+func (reg *Registry) ProbeSnapshot() (map[int]ProbeData, bool) {
+	engines := reg.Configs()
+	snap := make(map[int]ProbeData, len(engines))
 	stale := false
 	for _, e := range engines {
-		pd, found, needsRefresh := peekProbeData(e.ID)
+		pd, found, needsRefresh := reg.peekProbeData(e.ID)
 		if found {
 			snap[e.ID] = pd
 		}
@@ -763,7 +777,7 @@ func cachedProbeSnapshot() (map[int]probeData, bool) {
 	return snap, stale
 }
 
-// onEnginesChanged is what every engine or model mutation calls: it drops the
+// Changed is what every engine or model mutation calls: it drops the
 // probe cache and the routing index derived from it, then immediately starts
 // refilling both off the request path. Invalidation alone made the next reader
 // pay — a cold route index is a synchronous rebuild, and a cold probe cache
@@ -772,10 +786,10 @@ func cachedProbeSnapshot() (map[int]probeData, bool) {
 //
 // The warm runs detached (no caller context): a pull handler returning must
 // not cancel the refresh its own change just triggered.
-func onEnginesChanged() {
-	invalidateProbeCache()
-	go warmProbeCache(context.Background())
-	refreshRouteIndexAsync()
+func (reg *Registry) Changed() {
+	reg.invalidateProbes()
+	go reg.WarmProbes(context.Background())
+	reg.RefreshRoutesAsync()
 }
 
 // peekProbeState reads one engine's state from the probe cache without
@@ -786,10 +800,10 @@ func onEnginesChanged() {
 // more useful than "unknown", and the refresh it triggers replaces it. A
 // refresh already in flight is not stale; starting another would only queue
 // behind it.
-func peekProbeState(id int) (state string, stale bool) {
-	probeCacheMu.Lock()
-	defer probeCacheMu.Unlock()
-	entry, ok := probeCache[id]
+func (reg *Registry) peekProbeState(id int) (state string, stale bool) {
+	reg.probeMu.Lock()
+	defer reg.probeMu.Unlock()
+	entry, ok := reg.probes[id]
 	if !ok {
 		return "unknown", true
 	}
@@ -799,26 +813,26 @@ func peekProbeState(id int) (state string, stale bool) {
 		return "unknown", entry.inflight == nil
 	}
 	state = "offline"
-	if entry.status {
+	if entry.Status {
 		state = "online"
 	}
 	return state, entry.inflight == nil && !time.Now().Before(entry.expiry)
 }
 
 // probeEngineFull probes an engine adapter for status, model names, and model details.
-func probeEngineFull(e Engine) probeData {
+func probeEngineFull(e Engine) ProbeData {
 	status, err := e.Status()
 	if err != nil || !status {
-		return probeData{}
+		return ProbeData{}
 	}
 	models, err := e.ListModels()
 	if err != nil {
-		return probeData{status: true}
+		return ProbeData{Status: true}
 	}
 	var names []string
 	var details []ModelDetail
 	for _, m := range models {
-		n := modelName(m)
+		n := ModelName(m)
 		if n == "" {
 			continue
 		}
@@ -832,7 +846,7 @@ func probeEngineFull(e Engine) probeData {
 		}
 		details = append(details, ModelDetail{Name: n, Size: sizeStr})
 	}
-	return probeData{status: true, models: names, details: details, raw: models}
+	return ProbeData{Status: true, Models: names, Details: details, Raw: models}
 }
 
 // openUpstreamStream sends a streaming request and, once upstream has accepted
@@ -845,7 +859,7 @@ func probeEngineFull(e Engine) probeData {
 // whole-request duration is already in gw42_http_request_duration_seconds.
 func openUpstreamStream(engineType string, httpReq *http.Request) (io.ReadCloser, error) {
 	start := time.Now()
-	resp, err := sharedClient.Do(httpReq)
+	resp, err := SharedClient.Do(httpReq)
 	if err != nil {
 		metrics.RecordUpstream(engineType, "stream", start, err)
 		return nil, err
@@ -855,7 +869,7 @@ func openUpstreamStream(engineType string, httpReq *http.Request) (io.ReadCloser
 		// and must not close it. The close error is dropped on purpose: we are
 		// already returning the failure the caller needs to see, and replacing
 		// it with a close error would hide the status code.
-		var err error = newUpstreamStatusError(resp)
+		var err error = NewUpstreamStatusError(resp)
 		_ = resp.Body.Close()
 		metrics.RecordUpstream(engineType, "stream", start, err)
 		return nil, err
@@ -867,27 +881,30 @@ func openUpstreamStream(engineType string, httpReq *http.Request) (io.ReadCloser
 // ─────────────────── OpenAICompatAdapter ──────────────────────────────────────
 
 type OpenAICompatAdapter struct {
-	cfg EngineConfig
-	*concurrencyLimiter
+	cfg Config
+	*Limiter
+	// timeout bounds a non-streaming Chat call; zero means the default (see
+	// Registry.UpstreamChatTimeout).
+	timeout time.Duration
 }
 
-// Type is EngineOMLX for an oMLX engine and EngineOpenAICompat otherwise.
+// Type is TypeOMLX for an oMLX engine and TypeOpenAICompat otherwise.
 func (a *OpenAICompatAdapter) Type() string {
-	if a.cfg.Type == EngineOMLX {
-		return EngineOMLX
+	if a.cfg.Type == TypeOMLX {
+		return TypeOMLX
 	}
-	return EngineOpenAICompat
+	return TypeOpenAICompat
 }
 
-// isOMLX reports whether e is an oMLX engine.
-func isOMLX(e Engine) bool                  { return e != nil && e.Type() == EngineOMLX }
+// IsOMLX reports whether e is an oMLX engine.
+func IsOMLX(e Engine) bool                  { return e != nil && e.Type() == TypeOMLX }
 func (a *OpenAICompatAdapter) Name() string { return a.cfg.Name }
 
-func (a *OpenAICompatAdapter) baseURL() string {
-	return strings.TrimRight(a.upstream(""), "/")
+func (a *OpenAICompatAdapter) BaseURL() string {
+	return strings.TrimRight(a.Upstream(""), "/")
 }
 
-// upstream joins the engine's base URL with an API path such as
+// Upstream joins the engine's base URL with an API path such as
 // "/v1/models".
 //
 // The base may be given with or without its /v1: OpenAI-compatible servers
@@ -896,7 +913,7 @@ func (a *OpenAICompatAdapter) baseURL() string {
 // trailing /v1 is therefore dropped from the base, not the path, so a prefix
 // in front of it (a proxy mount like /openai/v1) survives. Normalising here
 // rather than when the form is saved also repairs engines stored that way.
-func (a *OpenAICompatAdapter) upstream(path string) string {
+func (a *OpenAICompatAdapter) Upstream(path string) string {
 	u := strings.TrimSpace(a.cfg.BaseURL)
 	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		u = "http://" + u
@@ -912,7 +929,7 @@ func (a *OpenAICompatAdapter) upstream(path string) string {
 }
 
 func (a *OpenAICompatAdapter) doReq(method, path string, body io.Reader) (*http.Response, error) {
-	r, err := http.NewRequest(method, a.upstream(path), body)
+	r, err := http.NewRequest(method, a.Upstream(path), body)
 	if err != nil {
 		return nil, err
 	}
@@ -920,7 +937,7 @@ func (a *OpenAICompatAdapter) doReq(method, path string, body io.Reader) (*http.
 	if a.cfg.APIKey != "" {
 		r.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
 	}
-	return controlClient.Do(r)
+	return ControlClient.Do(r)
 }
 
 func (a *OpenAICompatAdapter) Status() (bool, error) {
@@ -964,23 +981,23 @@ func (a *OpenAICompatAdapter) ListModels() ([]map[string]interface{}, error) {
 
 func (a *OpenAICompatAdapter) Chat(ctx context.Context, req map[string]interface{}) (map[string]interface{}, error) {
 	body, _ := json.Marshal(req)
-	ctx, cancel := context.WithTimeout(ctx, upstreamChatTimeout())
+	ctx, cancel := context.WithTimeout(ctx, a.chatTimeout())
 	defer cancel()
 
 	var result map[string]interface{}
 	err := metrics.ObserveUpstream(a.Type(), "chat", func() error {
-		httpReq, _ := http.NewRequestWithContext(ctx, "POST", a.upstream("/v1/chat/completions"), bytes.NewReader(body))
+		httpReq, _ := http.NewRequestWithContext(ctx, "POST", a.Upstream("/v1/chat/completions"), bytes.NewReader(body))
 		httpReq.Header.Set("Content-Type", "application/json")
 		if a.cfg.APIKey != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
 		}
-		resp, err := completionClient.Do(httpReq)
+		resp, err := CompletionClient.Do(httpReq)
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return newUpstreamStatusError(resp)
+			return NewUpstreamStatusError(resp)
 		}
 		return json.NewDecoder(resp.Body).Decode(&result)
 	})
@@ -997,7 +1014,7 @@ func (a *OpenAICompatAdapter) StreamChat(ctx context.Context, req map[string]int
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", a.upstream("/v1/chat/completions"), bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", a.Upstream("/v1/chat/completions"), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -1010,7 +1027,7 @@ func (a *OpenAICompatAdapter) StreamChat(ctx context.Context, req map[string]int
 	if err != nil {
 		return nil, err
 	}
-	return &passthroughStream{body: stream, scanner: newStreamScanner(touchOnRead(ctx, stream))}, nil
+	return &passthroughStream{body: stream, scanner: NewStreamScanner(TouchOnRead(ctx, stream))}, nil
 }
 
 // statusErr turns a health-probe response into the Status result. A non-200
@@ -1082,7 +1099,7 @@ func upstreamErrMessage(body io.Reader) string {
 	return msg
 }
 
-// upstreamStatusError is an engine that was reached and refused: a non-200
+// UpstreamStatusError is an engine that was reached and refused: a non-200
 // answer to a completion request. It is kept distinct from a transport error
 // because the two must reach the client differently. An engine that cannot
 // be reached is the gateway's problem (502, retryable); an engine that
@@ -1091,20 +1108,72 @@ func upstreamErrMessage(body io.Reader) string {
 // reason lets the client act on it (Claude Code compacts on "prompt is too
 // long"; every SDK retries a 5xx, which would just send the same doomed
 // request three times).
-type upstreamStatusError struct {
+type UpstreamStatusError struct {
 	Status  int
 	Message string // the engine's reason, possibly ""
 }
 
-func (e *upstreamStatusError) Error() string {
+func (e *UpstreamStatusError) Error() string {
 	if e.Message == "" {
 		return fmt.Sprintf("engine returned %d", e.Status)
 	}
 	return fmt.Sprintf("engine returned %d: %s", e.Status, e.Message)
 }
 
-// newUpstreamStatusError reads the reason from a non-200 response. The caller
+// NewUpstreamStatusError reads the reason from a non-200 response. The caller
 // still owns and closes the body.
-func newUpstreamStatusError(resp *http.Response) *upstreamStatusError {
-	return &upstreamStatusError{Status: resp.StatusCode, Message: upstreamErrMessage(resp.Body)}
+func NewUpstreamStatusError(resp *http.Response) *UpstreamStatusError {
+	return &UpstreamStatusError{Status: resp.StatusCode, Message: upstreamErrMessage(resp.Body)}
+}
+
+// Context is the deadline's derived context: pass it to the upstream call. It
+// is cancelled with the cause Cause reports.
+func (d *StreamDeadline) Context() context.Context { return d.ctx }
+
+// Embed asks the engine for embeddings (POST /v1/embeddings).
+func (a *OpenAICompatAdapter) Embed(ctx context.Context, req map[string]interface{}) (map[string]interface{}, error) {
+	return a.PostJSON(ctx, "embed", "/v1/embeddings", req)
+}
+
+// PostJSON sends one bounded JSON request to the engine's path and decodes
+// the JSON answer; a non-200 is an UpstreamStatusError, as for completions.
+// op labels the upstream metrics. The call is bounded by the same timeout as
+// a non-streaming Chat.
+func (a *OpenAICompatAdapter) PostJSON(ctx context.Context, op, path string, req map[string]interface{}) (map[string]interface{}, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, a.chatTimeout())
+	defer cancel()
+
+	var result map[string]interface{}
+	err = metrics.ObserveUpstream(a.Type(), op, func() error {
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", a.Upstream(path), bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if a.cfg.APIKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+		}
+		resp, err := CompletionClient.Do(httpReq)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return NewUpstreamStatusError(resp)
+		}
+		return json.NewDecoder(resp.Body).Decode(&result)
+	})
+	return result, err
+}
+
+// chatTimeout bounds one non-streaming call to the engine.
+func (a *OpenAICompatAdapter) chatTimeout() time.Duration {
+	if a.timeout > 0 {
+		return a.timeout
+	}
+	return defaultUpstreamTimeout
 }

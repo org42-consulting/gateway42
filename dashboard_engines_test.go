@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,15 +22,12 @@ func TestAdminPanelEnginesRequiresSession(t *testing.T) {
 
 func TestAdminPanelEnginesServesProbeCache(t *testing.T) {
 	withSessionStore(t)
-	resetProbeCache(t)
-	ec := EngineConfig{ID: 1, Name: "mac", Type: EngineOpenAICompat, BaseURL: "http://127.0.0.1:1234"}
+	ec := engine.Config{ID: 1, Name: "mac", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1234"}
 	fake := &fakeEngine{models: []string{"qwen3-8b", "gemma-3-12b"}}
-	prev := engineCachePtr.Load()
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec}, adapters: map[int]Engine{1: fake}})
-	t.Cleanup(func() { engineCachePtr.Store(prev) })
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: fake})
 
 	// Seed the probe cache so the handler answers from it without probing.
-	probeEngineCached(1, fake)
+	engineReg.Probe(1, fake)
 
 	rec := httptest.NewRecorder()
 	handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))
@@ -53,7 +51,7 @@ func TestAdminPanelEnginesServesProbeCache(t *testing.T) {
 		t.Fatalf("engines = %d, want 1", len(body.Engines))
 	}
 	e := body.Engines[0]
-	if e.ID != 1 || e.Name != "mac" || e.Type != EngineOpenAICompat {
+	if e.ID != 1 || e.Name != "mac" || e.Type != engine.TypeOpenAICompat {
 		t.Errorf("engine = %+v", e)
 	}
 	if !e.Status {
@@ -69,10 +67,7 @@ func TestAdminPanelEnginesServesProbeCache(t *testing.T) {
 
 func TestAdminPanelEnginesEmptyFleet(t *testing.T) {
 	withSessionStore(t)
-	resetProbeCache(t)
-	prev := engineCachePtr.Load()
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{}, adapters: map[int]Engine{}})
-	t.Cleanup(func() { engineCachePtr.Store(prev) })
+	useEngines(t, []engine.Config{}, map[int]engine.Engine{})
 
 	rec := httptest.NewRecorder()
 	handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))

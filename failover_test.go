@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 // handleChatCompletions walks every engine that holds the requested model, in
@@ -52,25 +52,16 @@ func foSeedUser(t *testing.T, name, key string, rateLimit int) {
 func foSeedPair(t *testing.T, model string) (*foEngine, *foEngine) {
 	t.Helper()
 	primary := &foEngine{name: "fo-primary", fakeEngine: fakeEngine{
-		models: []string{model}, concurrencyLimiter: newConcurrencyLimiter(1),
+		models: []string{model}, Limiter: engine.NewLimiter(1),
 	}}
 	failover := &foEngine{name: "fo-failover", fakeEngine: fakeEngine{
-		models: []string{model}, concurrencyLimiter: newConcurrencyLimiter(1),
+		models: []string{model}, Limiter: engine.NewLimiter(1),
 	}}
-	engineCachePtr.Store(&engineCache{
-		engines: []EngineConfig{
-			{ID: 1, Name: "fo-primary", Type: EngineOpenAICompat, BaseURL: "http://fo-1"},
-			{ID: 2, Name: "fo-failover", Type: EngineOpenAICompat, BaseURL: "http://fo-2"},
-		},
-		adapters: map[int]Engine{1: primary, 2: failover},
-	})
-	gen := routeIndexGeneration()
-	storeRouteIndex(&routeIndex{
-		byModel: map[string][]int{model: {1, 2}},
-		built:   time.Now(),
-		probed:  true,
-	}, gen)
-	t.Cleanup(invalidateRouteIndex)
+	useEngines(t, []engine.Config{
+		{ID: 1, Name: "fo-primary", Type: engine.TypeOpenAICompat, BaseURL: "http://fo-1"},
+		{ID: 2, Name: "fo-failover", Type: engine.TypeOpenAICompat, BaseURL: "http://fo-2"},
+	}, map[int]engine.Engine{1: primary, 2: failover})
+	engineReg.SetRoutes(map[string][]int{model: {1, 2}})
 	return primary, failover
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -96,13 +97,11 @@ func (f *fakeOMLXAdmin) callLog() []string {
 }
 
 // withOMLXEngine installs one oMLX engine (ID 1) backed by f, with key.
-func withOMLXEngine(t *testing.T, f *fakeOMLXAdmin, key string) *OpenAICompatAdapter {
+func withOMLXEngine(t *testing.T, f *fakeOMLXAdmin, key string) *engine.OpenAICompatAdapter {
 	t.Helper()
-	ec := EngineConfig{ID: 1, Name: "mac", Type: EngineOMLX, BaseURL: f.srv.URL, APIKey: key}
-	a := &OpenAICompatAdapter{cfg: ec, concurrencyLimiter: newConcurrencyLimiter(2)}
-	prev := engineCachePtr.Load()
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec}, adapters: map[int]Engine{1: a}})
-	t.Cleanup(func() { engineCachePtr.Store(prev) })
+	ec := engine.Config{ID: 1, Name: "mac", Type: engine.TypeOMLX, BaseURL: f.srv.URL, APIKey: key}
+	a := engine.NewAdapter(ec, 2)
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: a})
 	return a
 }
 
@@ -114,7 +113,7 @@ func adminGet(t *testing.T, target string) *http.Request {
 func TestOMLXModelStatusOverlay(t *testing.T) {
 	f := newFakeOMLXAdmin(t)
 	a := withOMLXEngine(t, f, "sk-omlx-main")
-	got := withOMLXStatus(t.Context(), a, []ModelDetail{{Name: "Qwen3-8B-4bit"}, {Name: "gemma-3-12b", Size: "7 GB"}, {Name: "unknown"}})
+	got := engine.WithOMLXStatus(t.Context(), a, []engine.ModelDetail{{Name: "Qwen3-8B-4bit"}, {Name: "gemma-3-12b", Size: "7 GB"}, {Name: "unknown"}})
 	if !got[0].Manageable || !got[0].Loaded || got[0].Size != "4.6 GB" {
 		t.Errorf("loaded model = %+v", got[0])
 	}
@@ -126,7 +125,7 @@ func TestOMLXModelStatusOverlay(t *testing.T) {
 	}
 	// Status unavailable (wrong key): still manageable, nothing claimed.
 	b := withOMLXEngine(t, f, "sk-wrong")
-	got = withOMLXStatus(t.Context(), b, []ModelDetail{{Name: "Qwen3-8B-4bit"}})
+	got = engine.WithOMLXStatus(t.Context(), b, []engine.ModelDetail{{Name: "Qwen3-8B-4bit"}})
 	if !got[0].Manageable || got[0].Loaded {
 		t.Errorf("without status = %+v", got[0])
 	}
@@ -139,7 +138,7 @@ func TestOMLXSearch(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen3+8b"))
 	var body struct {
-		Results []ModelDetail
+		Results []engine.ModelDetail
 		Error   string
 	}
 	json.Unmarshal(rec.Body.Bytes(), &body)
@@ -178,11 +177,9 @@ func TestOMLXSearchNamesMistypedEngine(t *testing.T) {
 		json.Unmarshal(rec.Body.Bytes(), &body)
 		return body.Error
 	}
-	prev := engineCachePtr.Load()
-	t.Cleanup(func() { engineCachePtr.Store(prev) })
 
-	compat := EngineConfig{ID: 1, Name: "oMLX", Type: EngineOpenAICompat, BaseURL: "http://127.0.0.1:8000"}
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{compat}, adapters: map[int]Engine{}})
+	compat := engine.Config{ID: 1, Name: "oMLX", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:8000"}
+	useEngines(t, []engine.Config{compat}, map[int]engine.Engine{})
 	got := search()
 	for _, want := range []string{`"oMLX"`, "OpenAI-Compatible", "change its type to oMLX"} {
 		if !strings.Contains(got, want) {
@@ -191,7 +188,7 @@ func TestOMLXSearchNamesMistypedEngine(t *testing.T) {
 	}
 
 	// No engines at all: the plain message stays.
-	engineCachePtr.Store(&engineCache{engines: nil, adapters: map[int]Engine{}})
+	useEngines(t, nil, map[int]engine.Engine{})
 	if got := search(); got != "No oMLX engine configured" {
 		t.Errorf("no engines: error = %q", got)
 	}

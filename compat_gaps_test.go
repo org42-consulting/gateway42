@@ -9,11 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gateway42/internal/engine"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 // ── 1. Engine errors ─────────────────────────────────────────────────────────
@@ -25,14 +25,14 @@ func TestEngineFailureMapping(t *testing.T) {
 		errType  string
 		contains string
 	}{
-		{&upstreamStatusError{400, "Prompt is too long: 9000 tokens > 8192 maximum context length"}, 400, "invalid_request_error", "Prompt is too long"},
-		{&upstreamStatusError{422, "tools.0: invalid schema"}, 400, "invalid_request_error", "invalid schema"},
-		{&upstreamStatusError{404, "model 'x' not found"}, 404, "invalid_request_error", "not found"},
-		{&upstreamStatusError{413, ""}, 413, "invalid_request_error", "too large"},
-		{&upstreamStatusError{429, "slow down"}, 429, "rate_limit_error", "slow down"},
+		{&engine.UpstreamStatusError{Status: 400, Message: "Prompt is too long: 9000 tokens > 8192 maximum context length"}, 400, "invalid_request_error", "Prompt is too long"},
+		{&engine.UpstreamStatusError{Status: 422, Message: "tools.0: invalid schema"}, 400, "invalid_request_error", "invalid schema"},
+		{&engine.UpstreamStatusError{Status: 404, Message: "model 'x' not found"}, 404, "invalid_request_error", "not found"},
+		{&engine.UpstreamStatusError{Status: 413, Message: ""}, 413, "invalid_request_error", "too large"},
+		{&engine.UpstreamStatusError{Status: 429, Message: "slow down"}, 429, "rate_limit_error", "slow down"},
 		// The gateway's engine credentials, not the caller's: never passed on.
-		{&upstreamStatusError{401, "invalid api key sk-engine-secret"}, 502, "api_error", "Could not reach engine"},
-		{&upstreamStatusError{500, "CUDA out of memory"}, 502, "api_error", "Could not reach engine"},
+		{&engine.UpstreamStatusError{Status: 401, Message: "invalid api key sk-engine-secret"}, 502, "api_error", "Could not reach engine"},
+		{&engine.UpstreamStatusError{Status: 500, Message: "CUDA out of memory"}, 502, "api_error", "Could not reach engine"},
 		{errors.New("dial tcp: connection refused"), 502, "api_error", "Could not reach engine"},
 	}
 	for _, c := range cases {
@@ -55,7 +55,7 @@ func TestAnthropicContextOverflowWording(t *testing.T) {
 		"the request exceeds the available context size":                                          "the request exceeds the available context size", // not recognisably overflow: untouched
 	} {
 		rec := httptest.NewRecorder()
-		writeAnthropicEngineFailure(rec, &upstreamStatusError{400, in})
+		writeAnthropicEngineFailure(rec, &engine.UpstreamStatusError{Status: 400, Message: in})
 		var body AnthropicErrorResponse
 		json.Unmarshal(rec.Body.Bytes(), &body)
 		if rec.Code != 400 || body.Error.Message != want || body.Error.Type != "invalid_request_error" {
@@ -63,22 +63,9 @@ func TestAnthropicContextOverflowWording(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	writeAnthropicEngineFailure(rec, &upstreamStatusError{413, "too big"})
+	writeAnthropicEngineFailure(rec, &engine.UpstreamStatusError{Status: 413, Message: "too big"})
 	if !strings.Contains(rec.Body.String(), `"type":"request_too_large"`) {
 		t.Errorf("413 type: %s", rec.Body.String())
-	}
-}
-
-func TestUpstreamErrMessageShapes(t *testing.T) {
-	for body, want := range map[string]string{
-		`{"error":{"message":"bad tool","type":"invalid_request_error"}}`: "bad tool",                          // OpenAI-style
-		`{"error":"model not found"}`:                                     "model not found",                   // Ollama
-		`{"detail":"Prompt is too long: 10 tokens > 5"}`:                  "Prompt is too long: 10 tokens > 5", // FastAPI
-		"plain text\nerror":                                               "plain text error",
-	} {
-		if got := upstreamErrMessage(strings.NewReader(body)); got != want {
-			t.Errorf("upstreamErrMessage(%s) = %q, want %q", body, got, want)
-		}
 	}
 }
 
@@ -90,19 +77,15 @@ func TestEngineRejectionReachesClientEndToEnd(t *testing.T) {
 	withMaxMsgLen(t, 4096)
 	foSeedUser(t, "gap-user", "sk-gw-gap", 600)
 
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(400)
 		w.Write([]byte(`{"error":{"message":"This model's maximum context length is 8192 tokens.","type":"BadRequestError"}}`))
 	}))
-	defer engine.Close()
-	ec := EngineConfig{ID: 1, Name: "gap", Type: EngineOpenAICompat, BaseURL: engine.URL}
-	engineCachePtr.Store(&engineCache{
-		engines:  []EngineConfig{ec},
-		adapters: map[int]Engine{1: &OpenAICompatAdapter{cfg: ec, concurrencyLimiter: newConcurrencyLimiter(2)}},
-	})
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"m": {1}}, built: time.Now(), probed: true}, routeIndexGeneration())
-	t.Cleanup(invalidateRouteIndex)
+	defer upstream.Close()
+	ec := engine.Config{ID: 1, Name: "gap", Type: engine.TypeOpenAICompat, BaseURL: upstream.URL}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
+	engineReg.SetRoutes(map[string][]int{"m": {1}})
 
 	for _, c := range []struct{ path, body, want string }{
 		{"/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, `"message":"This model's maximum context length is 8192 tokens."`},

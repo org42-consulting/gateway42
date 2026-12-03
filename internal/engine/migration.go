@@ -1,4 +1,4 @@
-package main
+package engine
 
 // Migration of engines saved with the removed Ollama engine type.
 //
@@ -23,7 +23,7 @@ const legacyEngineOllama = "ollama"
 // legacyOllamaEndpoint assembles an Ollama engine's scheme://host:port the
 // way the old adapter did: a scheme added when missing, and port 11434 when
 // neither the base URL nor the Port field gives one.
-func legacyOllamaEndpoint(cf EngineConfig) string {
+func legacyOllamaEndpoint(cf Config) string {
 	u := strings.TrimRight(strings.TrimSpace(cf.BaseURL), "/")
 	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		u = "http://" + u
@@ -39,11 +39,11 @@ func legacyOllamaEndpoint(cf EngineConfig) string {
 	return fmt.Sprintf("%s:%d", u, port)
 }
 
-// migrateLegacyEngines rewrites saved "ollama" engines as OpenAI-compatible
+// MigrateLegacy rewrites saved "ollama" engines as OpenAI-compatible
 // ones and reports how many it changed. Run once at startup, before the
 // engine cache loads; a no-op when there are none.
-func migrateLegacyEngines() (int, error) {
-	engines, err := getEngines()
+func (reg *Registry) MigrateLegacy() (int, error) {
+	engines, err := reg.Load()
 	if err != nil {
 		return 0, err
 	}
@@ -52,7 +52,7 @@ func migrateLegacyEngines() (int, error) {
 		if e.Type != legacyEngineOllama {
 			continue
 		}
-		engines[i].Type = EngineOpenAICompat
+		engines[i].Type = TypeOpenAICompat
 		engines[i].BaseURL = legacyOllamaEndpoint(e) + "/v1"
 		engines[i].Port = 0
 		changed++
@@ -66,5 +66,5 @@ func migrateLegacyEngines() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return changed, st.SetSetting("engines", string(b))
+	return changed, reg.settings.SetSetting("engines", string(b))
 }

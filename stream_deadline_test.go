@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"gateway42/internal/engine"
 	"gateway42/internal/reqlog"
 	"io"
 	"net/http"
@@ -24,9 +24,9 @@ import (
 // them afterwards. Not parallel-safe — they are process-wide.
 func withStreamBounds(t *testing.T, idle, overall time.Duration) {
 	t.Helper()
-	prevIdle, prevMax := streamIdle, streamMax
-	streamIdle, streamMax = idle, overall
-	t.Cleanup(func() { streamIdle, streamMax = prevIdle, prevMax })
+	prevIdle, prevMax := engine.StreamIdle, engine.StreamMax
+	engine.StreamIdle, engine.StreamMax = idle, overall
+	t.Cleanup(func() { engine.StreamIdle, engine.StreamMax = prevIdle, prevMax })
 }
 
 // quietChunkStream emits one chunk every step, then either ends (hang=false) or
@@ -87,12 +87,12 @@ func (s *quietChunkStream) Close() error { s.closed = true; return nil }
 // streamEngine hands StreamChat's context to its scripted stream, which is how a
 // fake can block on cancellation the way a real upstream read does.
 type streamEngine struct {
-	stream ChatStream
+	stream engine.ChatStream
 }
 
-func (e *streamEngine) Type() string          { return EngineOpenAICompat }
+func (e *streamEngine) Type() string          { return engine.TypeOpenAICompat }
 func (e *streamEngine) Name() string          { return "paced" }
-func (e *streamEngine) baseURL() string       { return "http://paced" }
+func (e *streamEngine) BaseURL() string       { return "http://paced" }
 func (e *streamEngine) Status() (bool, error) { return true, nil }
 func (e *streamEngine) ListModels() ([]map[string]interface{}, error) {
 	return nil, nil
@@ -100,7 +100,7 @@ func (e *streamEngine) ListModels() ([]map[string]interface{}, error) {
 func (e *streamEngine) Chat(context.Context, map[string]interface{}) (map[string]interface{}, error) {
 	return nil, nil
 }
-func (e *streamEngine) StreamChat(ctx context.Context, _ map[string]interface{}) (ChatStream, error) {
+func (e *streamEngine) StreamChat(ctx context.Context, _ map[string]interface{}) (engine.ChatStream, error) {
 	if s, ok := e.stream.(*quietChunkStream); ok {
 		s.ctx = ctx
 	}
@@ -110,137 +110,6 @@ func (e *streamEngine) TryAcquire(context.Context) bool { return true }
 func (e *streamEngine) Release()                        {}
 
 // ─────────────────────────── the deadline primitive ───────────────────────────
-
-func TestStreamDeadlineIdleFiresOnSilence(t *testing.T) {
-	withStreamBounds(t, 60*time.Millisecond, 0)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	defer d.stop()
-
-	select {
-	case <-d.ctx.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("idle deadline never fired")
-	}
-	if got := d.cause(); !errors.Is(got, errStreamIdle) {
-		t.Errorf("cause = %v, want %v", got, errStreamIdle)
-	}
-}
-
-// TestStreamDeadlineTouchesHoldItOpen is the regression that matters: steady
-// progress past the idle bound must not end the stream. The loop runs 1.5x the
-// idle gap, so a whole-duration cap of that length would have cut it.
-func TestStreamDeadlineTouchesHoldItOpen(t *testing.T) {
-	idle := 60 * time.Millisecond
-	withStreamBounds(t, idle, 0)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	defer d.stop()
-
-	started := time.Now()
-	watch := started.Add(idle + idle/2)
-	for time.Now().Before(watch) {
-		select {
-		case <-d.ctx.Done():
-			t.Fatalf("capped after %v of steady progress, inside a %v idle gap",
-				time.Since(started), idle)
-		default:
-		}
-		time.Sleep(idle / 6)
-		d.touch()
-	}
-	if cause := d.cause(); cause != nil {
-		t.Errorf("cause = %v, want none while the stream keeps producing", cause)
-	}
-}
-
-// TestStreamDeadlineOverallCeilingFiresDespiteProgress covers the backstop: an
-// engine that dribbles bytes forever still gives up its concurrency slot.
-func TestStreamDeadlineOverallCeilingFiresDespiteProgress(t *testing.T) {
-	withStreamBounds(t, 10*time.Second, 80*time.Millisecond)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	defer d.stop()
-
-	for {
-		select {
-		case <-d.ctx.Done():
-			if got := d.cause(); !errors.Is(got, errStreamDeadline) {
-				t.Errorf("cause = %v, want %v", got, errStreamDeadline)
-			}
-			return
-		default:
-		}
-		time.Sleep(5 * time.Millisecond)
-		d.touch()
-	}
-}
-
-// A client hanging up is not a timeout. Mislabelling it as one would bury real
-// disconnects under the timeout counter.
-func TestStreamDeadlineClientDisconnectIsNotATimeout(t *testing.T) {
-	parent, cancel := context.WithCancel(context.Background())
-	d := newStreamDeadline(parent, time.Hour, time.Hour)
-	defer d.stop()
-
-	cancel()
-	<-d.ctx.Done()
-	if cause := d.cause(); cause != nil {
-		t.Errorf("cause = %v, want none — a disconnect is not a timeout", cause)
-	}
-	if !errors.Is(d.ctx.Err(), context.Canceled) {
-		t.Errorf("ctx.Err() = %v, want context.Canceled", d.ctx.Err())
-	}
-}
-
-func TestStreamDeadlineStopDisarmsTheTimer(t *testing.T) {
-	withStreamBounds(t, 40*time.Millisecond, 0)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	d.stop()
-
-	// The cause alone cannot show a leaked timer — stop() already cancelled, so
-	// a later fire is a no-op. Ask the timer itself whether it is still armed:
-	// a leaked one keeps the deadline (and its response body) reachable for the
-	// whole idle window after the request is over.
-	if d.timer.Stop() {
-		t.Error("timer still armed after stop()")
-	}
-	time.Sleep(100 * time.Millisecond)
-	if cause := d.cause(); cause != nil {
-		t.Errorf("cause = %v after stop, want none — a finished request must not read as a timeout", cause)
-	}
-}
-
-// TestStreamDeadlineCeilingPrecedesIdle checks the timer is armed for the sooner
-// of the two bounds, so a ceiling shorter than the idle gap still fires.
-func TestStreamDeadlineCeilingPrecedesIdle(t *testing.T) {
-	withStreamBounds(t, time.Hour, 50*time.Millisecond)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	defer d.stop()
-
-	if got := d.until(); got > 100*time.Millisecond {
-		t.Errorf("armed for %v, want the 50ms ceiling rather than the 1h idle gap", got)
-	}
-	select {
-	case <-d.ctx.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("ceiling never fired")
-	}
-	if cause := d.cause(); !errors.Is(cause, errStreamDeadline) {
-		t.Errorf("cause = %v, want %v", cause, errStreamDeadline)
-	}
-}
-
-// TestDeadlineCauseSurvivesStop protects the ordering the audit depends on: the
-// handler defers stop(), so reading the cause after the loop must still see the
-// timeout that fired rather than the cancellation stop() records.
-func TestDeadlineCauseSurvivesStop(t *testing.T) {
-	withStreamBounds(t, 30*time.Millisecond, 0)
-	d := newStreamDeadline(context.Background(), streamIdle, streamMax)
-	<-d.ctx.Done()
-	d.stop()
-
-	if cause := d.cause(); !errors.Is(cause, errStreamIdle) {
-		t.Errorf("cause = %v after stop, want the original %v", cause, errStreamIdle)
-	}
-}
 
 // ───────────────────────────── through the handler ────────────────────────────
 
@@ -320,8 +189,8 @@ func TestStalledStreamIsCappedAndAudited(t *testing.T) {
 	if d.Outcome != "stream interrupted" {
 		t.Errorf("outcome = %q, want \"stream interrupted\"", d.Outcome)
 	}
-	if !strings.Contains(d.UpstreamErr, errStreamIdle.Error()) {
-		t.Errorf("upstream_error = %q, want it to name %q", d.UpstreamErr, errStreamIdle)
+	if !strings.Contains(d.UpstreamErr, engine.ErrStreamIdle.Error()) {
+		t.Errorf("upstream_error = %q, want it to name %q", d.UpstreamErr, engine.ErrStreamIdle)
 	}
 	if elapsed < idle || elapsed > 5*time.Second {
 		t.Errorf("capped after %v, want just past the %v idle gap", elapsed, idle)

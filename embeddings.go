@@ -8,11 +8,8 @@ package main
 // OpenAI's shape, which is relayed as-is.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"gateway42/internal/httpx"
-	"gateway42/internal/metrics"
 	"gateway42/internal/reqlog"
 	"log/slog"
 	"net/http"
@@ -23,43 +20,6 @@ import (
 // need not stub it; handleEmbeddings answers 400 for such an engine.
 type Embedder interface {
 	Embed(ctx context.Context, req map[string]interface{}) (map[string]interface{}, error)
-}
-
-func (a *OpenAICompatAdapter) Embed(ctx context.Context, req map[string]interface{}) (map[string]interface{}, error) {
-	return postJSON(ctx, a.Type(), "embed", a.upstream("/v1/embeddings"), a.cfg.APIKey, req)
-}
-
-// postJSON sends one bounded JSON request to an engine and decodes the JSON
-// answer; a non-200 is an upstreamStatusError, as for completions.
-func postJSON(ctx context.Context, engineType, op, url, apiKey string, req map[string]interface{}) (map[string]interface{}, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, upstreamChatTimeout())
-	defer cancel()
-
-	var result map[string]interface{}
-	err = metrics.ObserveUpstream(engineType, op, func() error {
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		httpReq.Header.Set("Content-Type", "application/json")
-		if apiKey != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+apiKey)
-		}
-		resp, err := completionClient.Do(httpReq)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return newUpstreamStatusError(resp)
-		}
-		return json.NewDecoder(resp.Body).Decode(&result)
-	})
-	return result, err
 }
 
 // openAICompatEmbeddingRequest forwards the OpenAI embeddings parameters.

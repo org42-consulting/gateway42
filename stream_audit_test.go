@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"gateway42/internal/engine"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,7 +31,7 @@ func runStream(t *testing.T, w http.ResponseWriter, ctx context.Context, body st
 	t.Helper()
 	withMaxMsgLen(t, 1000)
 	drainInteractionLog()
-	eng := &fakeEngine{stream: newPassthroughTestStream(body)}
+	eng := &fakeEngine{stream: engine.NewSSEStream(io.NopCloser(strings.NewReader(body)))}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
 	streamCompletion(w, r, eng, nil, 42, "m", []map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
 	return drainInteractionLog()

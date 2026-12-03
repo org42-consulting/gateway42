@@ -19,13 +19,12 @@ package main
 // the engine's disk; the admin session (and CSRF) guards every action.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -34,142 +33,7 @@ import (
 	"time"
 )
 
-// omlxRequest sends an authenticated request to an oMLX engine. path is
-// relative to the engine's root (both /v1/… and /admin/… live there).
-func omlxRequest(ctx context.Context, a *OpenAICompatAdapter, method, path string, body interface{}) (*http.Response, error) {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, a.upstream(path), rd)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if a.cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
-	}
-	return completionClient.Do(req)
-}
-
-// omlxJSON is omlxRequest that decodes a 2xx JSON answer into out (when not
-// nil) and turns any other status into an upstreamStatusError.
-func omlxJSON(ctx context.Context, a *OpenAICompatAdapter, method, path string, body, out interface{}) error {
-	resp, err := omlxRequest(ctx, a, method, path, body)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return newUpstreamStatusError(resp)
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-// omlxEngine returns the oMLX engine an admin action targets: the one with
-// wantID, or — only when no ID was given — the first oMLX engine. A wrong ID
-// never falls back: with several oMLX hosts, guessing would download to, or
-// delete from, the wrong machine.
-func omlxEngine(wantID int) *OpenAICompatAdapter {
-	for _, e := range cachedEngines() {
-		if e.Type != EngineOMLX || (wantID != 0 && e.ID != wantID) {
-			continue
-		}
-		if a, ok := cachedAdapter(e.ID).(*OpenAICompatAdapter); ok {
-			return a
-		}
-	}
-	return nil
-}
-
-// noOMLXEngineError is the error an oMLX admin action shows when omlxEngine
-// found nothing. When no engine has type oMLX but an OpenAI-compatible one
-// does, that engine is most likely oMLX saved with the wrong type (chat works
-// either way, since both types share an adapter), so it is named, with the
-// fix. Otherwise fallback is returned unchanged.
-func noOMLXEngineError(fallback string) string {
-	var compat *EngineConfig
-	for _, e := range cachedEngines() {
-		switch e.Type {
-		case EngineOMLX:
-			return fallback // an oMLX engine exists; the ID was wrong
-		case EngineOpenAICompat:
-			if compat == nil {
-				compat = &e
-			}
-		}
-	}
-	if compat == nil {
-		return fallback
-	}
-	return fmt.Sprintf("No oMLX engine configured. Engine %q is set to OpenAI-Compatible: "+
-		"if it is an oMLX server, change its type to oMLX in Settings → Engines to manage its models.", compat.Name)
-}
-
 // ── Model status ─────────────────────────────────────────────────────────────
-
-type omlxModelStatus struct {
-	ID            string `json:"id"`
-	Loaded        bool   `json:"loaded"`
-	IsLoading     bool   `json:"is_loading"`
-	EstimatedSize int64  `json:"estimated_size"`
-}
-
-// omlxModelStatuses reads which of an engine's models are loaded.
-func omlxModelStatuses(ctx context.Context, a *OpenAICompatAdapter) (map[string]omlxModelStatus, error) {
-	var body struct {
-		Models []omlxModelStatus `json:"models"`
-	}
-	if err := omlxJSON(ctx, a, http.MethodGet, "/v1/models/status", nil, &body); err != nil {
-		return nil, err
-	}
-	out := make(map[string]omlxModelStatus, len(body.Models))
-	for _, m := range body.Models {
-		out[m.ID] = m
-	}
-	return out, nil
-}
-
-// withOMLXStatus marks each model detail of an oMLX engine as manageable and
-// loaded or not, filling in a size the listing lacked. Without status (the
-// engine did not answer in time) the details are returned unmarked.
-func withOMLXStatus(ctx context.Context, a *OpenAICompatAdapter, details []ModelDetail) []ModelDetail {
-	statuses, err := omlxModelStatuses(ctx, a)
-	out := make([]ModelDetail, len(details))
-	for i, d := range details {
-		d.Manageable = true
-		if err == nil {
-			s := statuses[d.Name]
-			d.Loaded, d.Loading = s.Loaded, s.IsLoading
-			if d.Size == "" && s.EstimatedSize > 0 {
-				d.Size = formatBytes(s.EstimatedSize)
-			}
-		}
-		out[i] = d
-	}
-	return out
-}
-
-func formatBytes(n int64) string {
-	switch {
-	case n >= 1_000_000_000:
-		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
-	case n >= 1_000_000:
-		return fmt.Sprintf("%d MB", n/1_000_000)
-	case n > 0:
-		return fmt.Sprintf("%d KB", n/1_000)
-	}
-	return ""
-}
 
 // ── Search ───────────────────────────────────────────────────────────────────
 
@@ -186,9 +50,9 @@ func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
-	a := omlxEngine(engineID)
+	a := engineReg.OMLXEngine(engineID)
 	if a == nil {
-		httpx.JSON(w, http.StatusOK, map[string]string{"error": noOMLXEngineError("No oMLX engine configured")})
+		httpx.JSON(w, http.StatusOK, map[string]string{"error": engineReg.NoOMLXEngineError("No oMLX engine configured")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -201,21 +65,21 @@ func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 		} `json:"models"`
 	}
 	path := "/admin/api/hf/search?" + url.Values{"q": {q}, "limit": {"30"}, "sort": {"trending"}}.Encode()
-	if err := omlxJSON(ctx, a, http.MethodGet, path, nil, &body); err != nil {
+	if err := engine.OMLXJSON(ctx, a, http.MethodGet, path, nil, &body); err != nil {
 		slog.Warn("omlx search", "q", q, "engine", a.Name(), "err", err)
 		httpx.JSON(w, http.StatusOK, map[string]string{"error": omlxErrMessage(err)})
 		return
 	}
-	results := make([]ModelDetail, 0, len(body.Models))
+	results := make([]engine.ModelDetail, 0, len(body.Models))
 	for _, m := range body.Models {
-		results = append(results, ModelDetail{Name: m.RepoID, Size: m.SizeFormatted, Downloads: m.Downloads})
+		results = append(results, engine.ModelDetail{Name: m.RepoID, Size: m.SizeFormatted, Downloads: m.Downloads})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"results": results})
 }
 
 // omlxErrMessage words an engine failure for the admin page.
 func omlxErrMessage(err error) string {
-	var ue *upstreamStatusError
+	var ue *engine.UpstreamStatusError
 	if errors.As(err, &ue) {
 		switch {
 		case ue.Status == 401 || ue.Status == 403:
@@ -281,9 +145,9 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
-	a := omlxEngine(engineID)
+	a := engineReg.OMLXEngine(engineID)
 	if a == nil {
-		finish(map[string]string{"error": noOMLXEngineError("No matching oMLX engine configured")})
+		finish(map[string]string{"error": engineReg.NoOMLXEngineError("No matching oMLX engine configured")})
 		return
 	}
 
@@ -293,7 +157,7 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 		} `json:"task"`
 	}
 	startCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	err := omlxJSON(startCtx, a, http.MethodPost, "/admin/api/hf/download", map[string]interface{}{"repo_id": repo}, &started)
+	err := engine.OMLXJSON(startCtx, a, http.MethodPost, "/admin/api/hf/download", map[string]interface{}{"repo_id": repo}, &started)
 	cancel()
 	if err != nil {
 		finish(map[string]string{"error": omlxErrMessage(err)})
@@ -304,7 +168,7 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 
 	// Whatever the download achieved, the engine's model list may change;
 	// dropping the probe cache makes a finished model routable at once.
-	defer onEnginesChanged()
+	defer engineReg.Changed()
 
 	tick := time.NewTicker(omlxDownloadPoll)
 	defer tick.Stop()
@@ -325,7 +189,7 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 			} `json:"tasks"`
 		}
 		pollCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		err := omlxJSON(pollCtx, a, http.MethodGet, "/admin/api/hf/tasks", nil, &tasks)
+		err := engine.OMLXJSON(pollCtx, a, http.MethodGet, "/admin/api/hf/tasks", nil, &tasks)
 		cancel()
 		if err != nil {
 			if r.Context().Err() != nil {
@@ -379,9 +243,9 @@ func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wantID, _ := strconv.Atoi(r.FormValue("engine_id"))
-	a := omlxEngine(wantID)
+	a := engineReg.OMLXEngine(wantID)
 	if a == nil {
-		back("error", noOMLXEngineError("No matching oMLX engine configured"))
+		back("error", engineReg.NoOMLXEngineError("No matching oMLX engine configured"))
 		return
 	}
 	escaped := url.PathEscape(model)
@@ -402,13 +266,13 @@ func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	if err := omlxJSON(ctx, a, method, path, nil, nil); err != nil {
+	if err := engine.OMLXJSON(ctx, a, method, path, nil, nil); err != nil {
 		slog.Error("omlx model action", "action", action, "model", model, "engine", a.Name(), "err", err)
 		back("error", fmt.Sprintf("Could not %s '%s': %s", action, model, omlxErrMessage(err)))
 		return
 	}
 	// The model list (delete) or its status (load, unload) changed.
-	onEnginesChanged()
+	engineReg.Changed()
 	slog.Info("omlx model action", "action", action, "model", model, "engine", a.Name())
 	back("success", fmt.Sprintf("Model '%s' %s on %s.", model, done, a.Name()))
 }

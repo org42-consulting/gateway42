@@ -3,13 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"gateway42/internal/engine"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // fakeOMLX is an engine built like oMLX: it has an MCP server "fs" with one
@@ -140,11 +140,9 @@ func routeTo(t *testing.T, f *fakeOMLX) func(path, body string, headers ...strin
 	withTestDB(t)
 	withMaxMsgLen(t, 1<<20)
 	foSeedUser(t, "mcp-user", "sk-gw-mcp", 6000)
-	ec := EngineConfig{ID: 1, Name: "omlx", Type: EngineOpenAICompat, BaseURL: f.srv.URL}
-	engineCachePtr.Store(&engineCache{engines: []EngineConfig{ec},
-		adapters: map[int]Engine{1: &OpenAICompatAdapter{cfg: ec, concurrencyLimiter: newConcurrencyLimiter(4)}}})
-	storeRouteIndex(&routeIndex{byModel: map[string][]int{"m": {1}}, built: time.Now(), probed: true}, routeIndexGeneration())
-	t.Cleanup(invalidateRouteIndex)
+	ec := engine.Config{ID: 1, Name: "omlx", Type: engine.TypeOpenAICompat, BaseURL: f.srv.URL}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 4)})
+	engineReg.SetRoutes(map[string][]int{"m": {1}})
 	return func(path, body string, headers ...string) *httptest.ResponseRecorder {
 		method := http.MethodPost
 		if body == "" {
@@ -511,7 +509,7 @@ func TestMCPToolFailureIsAResult(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	s := &mcpSession{adapter: &OpenAICompatAdapter{cfg: EngineConfig{BaseURL: srv.URL}}, tools: map[string]string{"fs__read": "fs"}}
+	s := &mcpSession{adapter: engine.NewAdapter(engine.Config{BaseURL: srv.URL}, 0), tools: map[string]string{"fs__read": "fs"}}
 	res := s.execute(t.Context(), mcpCall{Name: "fs__read", Args: `{}`})
 	if !res.IsError || !strings.Contains(res.Content, "could not be run") {
 		t.Errorf("result = %+v", res)

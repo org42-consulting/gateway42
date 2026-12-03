@@ -1,4 +1,4 @@
-package main
+package engine
 
 import (
 	"encoding/json"
@@ -42,7 +42,7 @@ func drain(t *testing.T, s ChatStream) []map[string]interface{} {
 
 func newPassthroughTestStream(body string) *passthroughStream {
 	r := nopCloser{strings.NewReader(body)}
-	return &passthroughStream{body: r, scanner: newStreamScanner(r)}
+	return &passthroughStream{body: r, scanner: NewStreamScanner(r)}
 }
 
 func TestPassthroughStreamUnwrapsSSEFrames(t *testing.T) {
