@@ -14,8 +14,8 @@
 <section class="dash-head">
     <div class="dash-head-text">
         <p class="eyebrow dash-eyebrow">Admin · dashboard</p>
+        <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
         <!--
-            <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
             <p class="dash-lede">{{.Summary.Lede}}</p>
             -->
     </div>
@@ -186,6 +186,7 @@
             </table>
         </div>
     </div>
+    <div class="hr"></div>
     <p class="usage-foot-note">Counts come from the request log the gateway already writes. <code>unreported</code> means the engine returned no usage for that request, which is not the same as free.</p>
 </div>
 {{else}}
@@ -290,33 +291,23 @@
     </div>
 </div>
 
-<!-- Small cards share a row on wide screens -->
-<div class="card-row">
-<!-- Register New Client -->
-<div id="register-client" class="card">
-  <h2>Register New Client</h2>
-  <form action="/register" method="post" class="space-y-3">
-      <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-      <div>
-          <label>Client Name</label>
-          <input type="text" name="name" placeholder="e.g. my-agent-app">
-      </div>
-      <button class="btn" type="submit">Register Client</button>
-  </form>
-</div>
 
-<!-- Reset System -->
-<div id="reset-system-card" class="card card-danger">
-    <h2>Reset System</h2>
-    <p class="section-desc">Permanently deletes all audit logs and clears all rate-limit counters. Users and settings are not affected.</p>
-    <form action="/admin/reset-system" method="post"
-          onsubmit="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?');">
+<!-- Register New Client -->
+<div id="register-client" class="card card-mt">
+    <h2>Register New Client</h2>
+    <p class="section-desc">Add a new client app or agent to the system. New clients are disabled by default.</p>
+    <form action="/register" method="post" class="space-y-3">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-        <input type="hidden" name="next" value="admin_panel">
-        <button type="submit" class="btn btn-danger">Reset System</button>
+        <div class="form-stack">
+            <div>
+            <label>Client Name</label>
+            <input type="text" name="name" placeholder="e.g. my-agent-app">
+            </div>
+        </div>
+        <button class="btn" type="submit">Register Client</button>
     </form>
 </div>
-</div>
+
 
 {{end}}
 
@@ -337,8 +328,7 @@
     let timerId = null;
 
     function esc(str) {
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
-                          .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
     function rowHtml(e) {
