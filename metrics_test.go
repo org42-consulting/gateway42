@@ -2,6 +2,7 @@ package main
 
 import (
 	"gateway42/internal/httpx"
+	"gateway42/internal/metrics"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -30,11 +31,11 @@ func outerTwo(h http.Handler) http.Handler {
 // Reading deltas rather than absolute values keeps these tests independent of
 // each other and of whatever else has touched the global registry.
 func counted(path, method, status string) float64 {
-	return testutil.ToFloat64(metricRequestsTotal.WithLabelValues(path, method, status))
+	return testutil.ToFloat64(metrics.RequestsTotal.WithLabelValues(path, method, status))
 }
 
 func panicsCounted(path string) float64 {
-	return testutil.ToFloat64(metricPanics.WithLabelValues(path))
+	return testutil.ToFloat64(metrics.Panics.WithLabelValues(path))
 }
 
 // drainRequestLog empties the audit queue and returns what was in it. The
@@ -108,12 +109,12 @@ func TestMidStreamPanicIsCountedAsTheCommittedStatus(t *testing.T) {
 
 func TestInFlightGaugeUnwindsOnPanic(t *testing.T) {
 	const bucket = "/v1/chat/completions"
-	before := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket))
+	before := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket))
 
 	rr := httptest.NewRecorder()
 	outerTwo(panicOn(nil)).ServeHTTP(rr, httptest.NewRequest(http.MethodPost, bucket, nil))
 
-	if got := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket)); got != before {
+	if got := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket)); got != before {
 		t.Errorf("gw42_inflight_requests = %v, want %v; a leaked in-flight count "+
 			"drifts the gauge up permanently, one per panic", got, before)
 	}
@@ -123,17 +124,17 @@ func TestInFlightGaugeUnwindsOnPanic(t *testing.T) {
 // net/http drops that connection, so no status ever reaches the client and the
 // recorder is left holding an untouched 200. Recording the 500 it would have
 // been is the closer answer, and either way the request must not go unrecorded:
-// this is the case metricsMiddleware's defer exists for, since the reorder alone
+// this is the case metrics.Middleware's defer exists for, since the reorder alone
 // does nothing here.
 func TestPanicEscapingRecoveryIsStillCounted(t *testing.T) {
 	const bucket = "/v1/models"
 	before500 := counted(bucket, "GET", "500")
 	before200 := counted(bucket, "GET", "200")
-	beforeGauge := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket))
+	beforeGauge := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket))
 
 	func() {
 		defer func() { _ = recover() }() // stand in for net/http's own recovery
-		metricsMiddleware(panicOn(nil)).
+		metrics.Middleware(panicOn(nil)).
 			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, bucket, nil))
 	}()
 
@@ -145,7 +146,7 @@ func TestPanicEscapingRecoveryIsStillCounted(t *testing.T) {
 		t.Errorf("unrecovered panic counted as 200 (delta %v); no status reached "+
 			"the client at all", got)
 	}
-	if got := testutil.ToFloat64(metricInFlight.WithLabelValues(bucket)); got != beforeGauge {
+	if got := testutil.ToFloat64(metrics.InFlight.WithLabelValues(bucket)); got != beforeGauge {
 		t.Errorf("gw42_inflight_requests = %v, want %v", got, beforeGauge)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gateway42/internal/metrics"
 	"io"
 	"log/slog"
 	"mime"
@@ -125,7 +126,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	resp, err := client.Do(req)
-	recordUpstream(adapter.Type(), "passthrough", start, err)
+	metrics.RecordUpstream(adapter.Type(), "passthrough", start, err)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return

@@ -12,6 +12,7 @@ import (
 	"gateway42/internal/config"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
+	"gateway42/internal/metrics"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -529,7 +530,7 @@ func rateLimitMiddleware(next http.Handler) http.Handler {
 		if !defaultLimiter.Allow(user.ID, user.RateLimit) {
 			// Same counter the inline checks fed before the middleware took
 			// over, so /metrics does not show a gap in the move.
-			metricRateLimited.Inc()
+			metrics.RateLimited.Inc()
 			writeErr(w, http.StatusTooManyRequests, "Rate limit exceeded", "rate_limit_error")
 			return
 		}
@@ -687,7 +688,7 @@ func setupRouter() *mux.Router {
 	r.HandleFunc("/v1/messages/count_tokens", handleCountTokens).Methods("POST")
 
 	// Prometheus metrics (admin session required).
-	r.Handle("/metrics", handleMetrics()).Methods("GET")
+	r.Handle("/metrics", metrics.Handler(cfg.MetricsToken, isAdminSession)).Methods("GET")
 
 	return r
 }
@@ -712,14 +713,14 @@ func corsMiddleware(next http.Handler) http.Handler {
 // a reason that is easy to get backwards. Middleware defers unwind inside-out,
 // so the layer that writes the panic response has to sit inside the layer that
 // measures it. With recovery outermost — the intuitive arrangement — the panic
-// unwound through metricsMiddleware before recovery ever saw it and took that
+// unwound through metrics.Middleware before recovery ever saw it and took that
 // layer's recording with it, so a recovered panic was missing from the request
 // count and the latency histogram entirely. Deferring the recording on its own
 // does not fix that, it only changes the symptom: metrics' defer would then run
 // before recovery's and read a status nobody had written yet. Metrics outermost
 // and recovery second is what makes the two agree.
 //
-// The cost is that a panic in metricsMiddleware itself is no longer caught here
+// The cost is that a panic in metrics.Middleware itself is no longer caught here
 // and falls through to net/http's per-connection recovery, which drops that one
 // connection and logs it. That layer is a dozen lines of Prometheus calls with
 // label counts fixed at compile time, so the exposure is small and the process
@@ -731,8 +732,8 @@ func corsMiddleware(next http.Handler) http.Handler {
 // mutates state), then logging.
 func middlewareChain() []mux.MiddlewareFunc {
 	return []mux.MiddlewareFunc{
-		metricsMiddleware,
-		httpx.Recovery(func(r *http.Request) { metricPanics.WithLabelValues(pathBucket(r.URL.Path)).Inc() }),
+		metrics.Middleware,
+		httpx.Recovery(func(r *http.Request) { metrics.Panics.WithLabelValues(metrics.PathBucket(r.URL.Path)).Inc() }),
 		corsMiddleware,
 		apiAuthMiddleware,
 		rateLimitMiddleware,
@@ -827,6 +828,12 @@ func main() {
 
 	// Log writers (batched, async). Cancelling the context drains the
 	// in-flight buffers and exits cleanly.
+	metrics.SetQueueDepthSource(func(kind string) int {
+		if kind == "interaction" {
+			return len(chInteraction)
+		}
+		return len(chRequest)
+	})
 	writersCtx, writersCancel := context.WithCancel(context.Background())
 	waitWriters := startLogWriters(writersCtx)
 

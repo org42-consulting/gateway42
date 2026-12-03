@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"gateway42/internal/config"
 	"gateway42/internal/httpx"
+	"gateway42/internal/metrics"
 	"gateway42/internal/wire"
 	"io"
 	"log/slog"
@@ -245,7 +246,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// Saturation per engine type, where the busy counter only shows that
 		// *some* engine of a type refused. Cardinality is bounded by the
 		// engine count.
-		metricUpstreamBusy.WithLabelValues(eng.Type()).Inc()
+		metrics.UpstreamBusy.WithLabelValues(eng.Type()).Inc()
 	}
 	if !found {
 		// Every engine that holds the model is at its concurrency cap.
@@ -256,9 +257,9 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	detailFromContext(r).setRouted(selected.Name(), selected.Type(), model)
 	// In-flight gauge per engine name; the deferred pair returns the slot and
 	// the gauge on every exit from this handler.
-	metricEngineInflight.WithLabelValues(selected.Name()).Inc()
+	metrics.EngineInflight.WithLabelValues(selected.Name()).Inc()
 	defer func() {
-		metricEngineInflight.WithLabelValues(selected.Name()).Dec()
+		metrics.EngineInflight.WithLabelValues(selected.Name()).Dec()
 		selected.Release()
 	}()
 
@@ -851,7 +852,7 @@ func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 			adapter = eng
 			break
 		}
-		metricUpstreamBusy.WithLabelValues(eng.Type()).Inc()
+		metrics.UpstreamBusy.WithLabelValues(eng.Type()).Inc()
 	}
 	if adapter == nil {
 		detailFromContext(r).setRouted(candidates[0].Name(), candidates[0].Type(), model)
@@ -862,9 +863,9 @@ func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 	detailFromContext(r).setRouted(adapter.Name(), adapter.Type(), model)
 	// Saturation per engine, where the busy counter only shows that *some*
 	// engine of a type refused. Cardinality is bounded by the engine count.
-	metricEngineInflight.WithLabelValues(adapter.Name()).Inc()
+	metrics.EngineInflight.WithLabelValues(adapter.Name()).Inc()
 	return adapter, func() {
-		metricEngineInflight.WithLabelValues(adapter.Name()).Dec()
+		metrics.EngineInflight.WithLabelValues(adapter.Name()).Dec()
 		adapter.Release()
 	}, true
 }

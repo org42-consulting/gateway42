@@ -1,4 +1,8 @@
-package main
+// Package metrics holds Gateway42's Prometheus collectors, the HTTP metrics
+// middleware, upstream call timing and the /metrics endpoint. All metric
+// names use the gw42_ prefix. The collectors live in Prometheus' default
+// registry, which is process-wide by design.
+package metrics
 
 import (
 	"crypto/subtle"
@@ -6,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -15,12 +20,12 @@ import (
 
 // Prometheus collectors. All metric names use the gw42_ prefix.
 var (
-	metricRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+	RequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_http_requests_total",
 		Help: "Total HTTP requests handled, partitioned by path bucket, method, and status.",
 	}, []string{"path", "method", "status"})
 
-	metricRequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+	RequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "gw42_http_request_duration_seconds",
 		Help: "HTTP request latency in seconds.",
 		// Upper end follows the streaming ceiling (streamMax): a completion
@@ -29,33 +34,33 @@ var (
 		Buckets: prometheus.ExponentialBucketsRange(0.001, 1800, 16),
 	}, []string{"path", "method"})
 
-	metricInFlight = promauto.NewGaugeVec(prometheus.GaugeOpts{
+	InFlight = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gw42_inflight_requests",
 		Help: "In-flight HTTP requests by path bucket.",
 	}, []string{"path"})
 
-	metricUpstreamDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+	UpstreamDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "gw42_upstream_duration_seconds",
 		Help:    "Upstream engine call latency in seconds.",
 		Buckets: prometheus.ExponentialBucketsRange(0.005, 120, 12),
 	}, []string{"engine", "op"})
 
-	metricUpstreamErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+	UpstreamErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_upstream_errors_total",
 		Help: "Upstream engine call errors.",
 	}, []string{"engine", "op"})
 
-	metricLogsDropped = promauto.NewCounterVec(prometheus.CounterOpts{
+	LogsDropped = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_logs_dropped_total",
 		Help: "Log entries dropped due to writer-queue backpressure.",
 	}, []string{"kind"}) // kind=interaction|request
 
-	metricRateLimited = promauto.NewCounter(prometheus.CounterOpts{
+	RateLimited = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "gw42_rate_limited_total",
 		Help: "Requests rejected by the in-memory rate limiter.",
 	})
 
-	metricUpstreamBusy = promauto.NewCounterVec(prometheus.CounterOpts{
+	UpstreamBusy = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_upstream_busy_total",
 		Help: "Requests rejected because the engine concurrency cap was full.",
 	}, []string{"engine"})
@@ -65,7 +70,7 @@ var (
 	// which is what tells you to raise GW42_UPSTREAM_CONCURRENCY before the
 	// rejections start. Labelled by engine name, so cardinality is bounded
 	// by the configured engine count.
-	metricEngineInflight = promauto.NewGaugeVec(prometheus.GaugeOpts{
+	EngineInflight = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gw42_engine_inflight",
 		Help: "Upstream completions in flight, by engine.",
 	}, []string{"engine"})
@@ -77,29 +82,29 @@ var (
 		Name:        "gw42_log_queue_depth",
 		Help:        "Entries buffered in an async log writer queue.",
 		ConstLabels: prometheus.Labels{"kind": "interaction"},
-	}, func() float64 { return float64(len(chInteraction)) })
+	}, func() float64 { return queueDepth("interaction") })
 
 	_ = promauto.NewGaugeFunc(prometheus.GaugeOpts{
 		Name:        "gw42_log_queue_depth",
 		Help:        "Entries buffered in an async log writer queue.",
 		ConstLabels: prometheus.Labels{"kind": "request"},
-	}, func() float64 { return float64(len(chRequest)) })
+	}, func() float64 { return queueDepth("request") })
 
 	// Panics are counted apart from the status metric because the two answer
 	// different questions. A panic before anything is written shows up as a 500
 	// there; a panic mid-stream shows up as the 200 the client actually got,
 	// since that status was committed before the panic and cannot be rewritten.
 	// Only this counter sees both.
-	metricPanics = promauto.NewCounterVec(prometheus.CounterOpts{
+	Panics = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_panics_total",
 		Help: "Handler panics recovered by the recovery middleware, by path bucket.",
 	}, []string{"path"})
 )
 
-// pathBucket collapses dynamic path segments so cardinality stays bounded.
+// PathBucket collapses dynamic path segments so cardinality stays bounded.
 // The fixed /v1 endpoints stay distinct; everything else maps
 // to its first-segment prefix (e.g. /admin/..., /toggle/..., /export/...).
-func pathBucket(path string) string {
+func PathBucket(path string) string {
 	switch path {
 	case "/v1/chat/completions", "/v1/models", "/v1/messages", "/v1/messages/count_tokens",
 		"/health", "/metrics", "/", "/admin", "/logout":
@@ -118,10 +123,10 @@ func pathBucket(path string) string {
 	return path
 }
 
-func metricsMiddleware(next http.Handler) http.Handler {
+func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		bucket := pathBucket(r.URL.Path)
-		metricInFlight.WithLabelValues(bucket).Inc()
+		bucket := PathBucket(r.URL.Path)
+		InFlight.WithLabelValues(bucket).Inc()
 
 		start := time.Now()
 		rec := httpx.EnsureRecorder(w)
@@ -144,14 +149,14 @@ func metricsMiddleware(next http.Handler) http.Handler {
 		// use.
 		completed := false
 		defer func() {
-			metricInFlight.WithLabelValues(bucket).Dec()
+			InFlight.WithLabelValues(bucket).Dec()
 
 			status := rec.Status()
 			if !completed {
 				status = httpx.PanicStatus(rec)
 			}
-			metricRequestDuration.WithLabelValues(bucket, r.Method).Observe(time.Since(start).Seconds())
-			metricRequestsTotal.WithLabelValues(bucket, r.Method, strconv.Itoa(status)).Inc()
+			RequestDuration.WithLabelValues(bucket, r.Method).Observe(time.Since(start).Seconds())
+			RequestsTotal.WithLabelValues(bucket, r.Method, strconv.Itoa(status)).Inc()
 		}()
 
 		next.ServeHTTP(rec, r)
@@ -159,31 +164,31 @@ func metricsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// observeUpstream times an upstream call and records duration + error count.
+// ObserveUpstream times an upstream call and records duration + error count.
 // op is "chat" | "stream" | "list_models" | "status".
-func observeUpstream(engineType, op string, fn func() error) error {
+func ObserveUpstream(engineType, op string, fn func() error) error {
 	start := time.Now()
 	err := fn()
-	recordUpstream(engineType, op, start, err)
+	RecordUpstream(engineType, op, start, err)
 	return err
 }
 
-// recordUpstream is observeUpstream's recording half, for a call that cannot
+// RecordUpstream is ObserveUpstream's recording half, for a call that cannot
 // be wrapped in a closure — one that hands a live response body back to its
 // caller, which bodyclose cannot follow through a captured variable.
-func recordUpstream(engineType, op string, start time.Time, err error) {
-	metricUpstreamDuration.WithLabelValues(engineType, op).Observe(time.Since(start).Seconds())
+func RecordUpstream(engineType, op string, start time.Time, err error) {
+	UpstreamDuration.WithLabelValues(engineType, op).Observe(time.Since(start).Seconds())
 	if err != nil {
-		metricUpstreamErrors.WithLabelValues(engineType, op).Inc()
+		UpstreamErrors.WithLabelValues(engineType, op).Inc()
 	}
 }
 
-// handleMetrics serves /metrics to an admin session or, when
-// GW42_METRICS_TOKEN is set, to a scraper presenting it as a Bearer token.
-func handleMetrics() http.Handler {
+// Handler serves /metrics to an admin session (isAdmin) or, when token is
+// set (GW42_METRICS_TOKEN), to a scraper presenting it as a Bearer token.
+func Handler(token string, isAdmin func(*http.Request) bool) http.Handler {
 	h := promhttp.Handler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !metricsTokenValid(r) && !isAdminSession(r) {
+		if !tokenValid(r, token) && !isAdmin(r) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="gw42-metrics"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
@@ -192,20 +197,35 @@ func handleMetrics() http.Handler {
 	})
 }
 
-// metricsTokenValid reports whether r carries the configured scrape token.
+// tokenValid reports whether r carries the configured scrape token.
 //
 // This is a separate credential from user API keys on purpose: a user key
 // identifies a client of the /v1 API and is rate-limited per user, while this
 // grants read access to operational data across all users and should be
 // revocable without touching any of them. An unset token disables the path
 // entirely rather than matching an empty header.
-func metricsTokenValid(r *http.Request) bool {
-	if cfg.MetricsToken == "" {
+func tokenValid(r *http.Request, token string) bool {
+	if token == "" {
 		return false
 	}
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(cfg.MetricsToken)) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+
+// queueDepthSource reports the number of entries buffered in an async log
+// writer queue, by kind ("interaction" or "request"). The store registers it
+// with SetQueueDepthSource; until then the gauges read 0.
+var queueDepthSource atomic.Pointer[func(kind string) int]
+
+// SetQueueDepthSource sets what the gw42_log_queue_depth gauges read.
+func SetQueueDepthSource(fn func(kind string) int) { queueDepthSource.Store(&fn) }
+
+func queueDepth(kind string) float64 {
+	if fn := queueDepthSource.Load(); fn != nil {
+		return float64((*fn)(kind))
+	}
+	return 0
 }

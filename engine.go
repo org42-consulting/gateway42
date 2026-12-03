@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/metrics"
 	"gateway42/internal/wire"
 	"io"
 	"net"
@@ -860,7 +861,7 @@ func openUpstreamStream(engineType string, httpReq *http.Request) (io.ReadCloser
 	start := time.Now()
 	resp, err := sharedClient.Do(httpReq)
 	if err != nil {
-		recordUpstream(engineType, "stream", start, err)
+		metrics.RecordUpstream(engineType, "stream", start, err)
 		return nil, err
 	}
 	if resp.StatusCode != 200 {
@@ -870,10 +871,10 @@ func openUpstreamStream(engineType string, httpReq *http.Request) (io.ReadCloser
 		// it with a close error would hide the status code.
 		var err error = newUpstreamStatusError(resp)
 		_ = resp.Body.Close()
-		recordUpstream(engineType, "stream", start, err)
+		metrics.RecordUpstream(engineType, "stream", start, err)
 		return nil, err
 	}
-	recordUpstream(engineType, "stream", start, nil)
+	metrics.RecordUpstream(engineType, "stream", start, nil)
 	return resp.Body, nil
 }
 
@@ -938,7 +939,7 @@ func (a *OpenAICompatAdapter) doReq(method, path string, body io.Reader) (*http.
 
 func (a *OpenAICompatAdapter) Status() (bool, error) {
 	var up bool
-	err := observeUpstream(a.Type(), "status", func() error {
+	err := metrics.ObserveUpstream(a.Type(), "status", func() error {
 		resp, err := a.doReq("GET", "/v1/models", nil)
 		if err != nil {
 			return err
@@ -951,7 +952,7 @@ func (a *OpenAICompatAdapter) Status() (bool, error) {
 
 func (a *OpenAICompatAdapter) ListModels() ([]map[string]interface{}, error) {
 	var result map[string]interface{}
-	err := observeUpstream(a.Type(), "list_models", func() error {
+	err := metrics.ObserveUpstream(a.Type(), "list_models", func() error {
 		resp, err := a.doReq("GET", "/v1/models", nil)
 		if err != nil {
 			return err
@@ -981,7 +982,7 @@ func (a *OpenAICompatAdapter) Chat(ctx context.Context, req map[string]interface
 	defer cancel()
 
 	var result map[string]interface{}
-	err := observeUpstream(a.Type(), "chat", func() error {
+	err := metrics.ObserveUpstream(a.Type(), "chat", func() error {
 		httpReq, _ := http.NewRequestWithContext(ctx, "POST", a.upstream("/v1/chat/completions"), bytes.NewReader(body))
 		httpReq.Header.Set("Content-Type", "application/json")
 		if a.cfg.APIKey != "" {

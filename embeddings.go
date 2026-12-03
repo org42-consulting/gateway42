@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"gateway42/internal/httpx"
+	"gateway42/internal/metrics"
 	"log/slog"
 	"net/http"
 )
@@ -38,7 +39,7 @@ func postJSON(ctx context.Context, engineType, op, url, apiKey string, req map[s
 	defer cancel()
 
 	var result map[string]interface{}
-	err = observeUpstream(engineType, op, func() error {
+	err = metrics.ObserveUpstream(engineType, op, func() error {
 		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 		if err != nil {
 			return err

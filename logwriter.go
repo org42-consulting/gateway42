@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"gateway42/internal/metrics"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -57,7 +58,7 @@ func enqueueInteractionLog(userID int, prompt, response interface{}, model strin
 	case chInteraction <- e:
 	default:
 		droppedInteraction.Add(1)
-		metricLogsDropped.WithLabelValues("interaction").Inc()
+		metrics.LogsDropped.WithLabelValues("interaction").Inc()
 	}
 }
 
@@ -134,7 +135,7 @@ func enqueueRequestLog(method, path, clientIP, userName string, status int, deta
 	case chRequest <- e:
 	default:
 		droppedRequest.Add(1)
-		metricLogsDropped.WithLabelValues("request").Inc()
+		metrics.LogsDropped.WithLabelValues("request").Inc()
 	}
 }
 
