@@ -220,6 +220,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")
 	r.HandleFunc("/admin/omlx-download-stream", ws.handleOMLXDownloadStream).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/downloads", ws.handleOMLXDownloads).Methods("GET")
 	r.HandleFunc("/admin/omlx-model-action", ws.handleOMLXModelAction).Methods("POST")
 	r.HandleFunc("/admin/engine-settings", ws.handleEngineSettings).Methods("POST")
 	r.HandleFunc("/admin/engine-remove", ws.handleRemoveEngine).Methods("POST")

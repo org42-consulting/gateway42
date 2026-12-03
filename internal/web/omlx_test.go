@@ -69,8 +69,9 @@ func (f *fakeOMLXAdmin) serve(w http.ResponseWriter, r *http.Request) {
 			status = "failed"
 		}
 		b, _ := json.Marshal(map[string]interface{}{"tasks": []interface{}{
-			map[string]interface{}{"task_id": "other", "status": "downloading", "total_size": 1, "downloaded_size": 0},
-			map[string]interface{}{"task_id": "t1", "status": status, "total_size": 3000, "downloaded_size": done, "error": f.fail},
+			map[string]interface{}{"task_id": "other", "repo_id": "someone/other", "status": "downloading", "total_size": 1, "downloaded_size": 0},
+			map[string]interface{}{"task_id": "t1", "repo_id": "mlx-community/Qwen3-8B-4bit", "status": status, "total_size": 3000, "downloaded_size": done, "error": f.fail},
+			map[string]interface{}{"task_id": "old", "repo_id": "someone/finished", "status": "completed", "total_size": 5, "downloaded_size": 5},
 		}})
 		w.Write(b)
 	case strings.HasPrefix(r.URL.Path, "/admin/api/hf/models/") && r.Method == http.MethodDelete:
@@ -222,6 +223,80 @@ func TestOMLXDownloadStreamsProgress(t *testing.T) {
 	}
 	if calls := f.callLog(); calls[0] != "POST /admin/api/hf/download" {
 		t.Errorf("first engine call = %v", calls)
+	}
+}
+
+// TestOMLXDownloadFollowsExistingTask: after a page reload the page follows a
+// download already running on oMLX by its task id; it must not start another.
+func TestOMLXDownloadFollowsExistingTask(t *testing.T) {
+	withSessionStore(t)
+	prev := omlxDownloadPoll
+	omlxDownloadPoll = 5 * time.Millisecond
+	t.Cleanup(func() { omlxDownloadPoll = prev })
+	f := newFakeOMLXAdmin(t)
+	withOMLXEngine(t, f, "sk-omlx-main")
+
+	rec := httptest.NewRecorder()
+	q := url.Values{"task_id": {"t1"}, "_csrf": {testCSRF}}
+	testServer().handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
+	out := rec.Body.String()
+	for _, want := range []string{`"status":"downloading","total":3000`, `"status":"success"`, "data: [DONE]"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stream missing %s\n%s", want, out)
+		}
+	}
+	for _, c := range f.callLog() {
+		if strings.HasPrefix(c, "POST /admin/api/hf/download") {
+			t.Errorf("following a task started a new download: %v", f.callLog())
+		}
+	}
+}
+
+// TestOMLXDownloadFollowGoneTask: a task oMLX no longer lists (it restarted,
+// say) ends the stream with a reason instead of polling for ever.
+func TestOMLXDownloadFollowGoneTask(t *testing.T) {
+	withSessionStore(t)
+	prev := omlxDownloadPoll
+	omlxDownloadPoll = 5 * time.Millisecond
+	t.Cleanup(func() { omlxDownloadPoll = prev })
+	f := newFakeOMLXAdmin(t)
+	withOMLXEngine(t, f, "sk-omlx-main")
+	rec := httptest.NewRecorder()
+	q := url.Values{"task_id": {"ghost"}, "_csrf": {testCSRF}}
+	testServer().handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
+	if out := rec.Body.String(); !strings.Contains(out, "no longer lists") || !strings.HasSuffix(out, "data: [DONE]\n\n") {
+		t.Errorf("gone task:\n%s", out)
+	}
+}
+
+// TestOMLXDownloadsInProgress lists the downloads running on oMLX, so a
+// reloaded Models tab can show them; finished ones are left out.
+func TestOMLXDownloadsInProgress(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	f := newFakeOMLXAdmin(t)
+	withOMLXEngine(t, f, "sk-omlx-main")
+	_, r := oneServer(t)
+	rec := serve(r, adminGet(t, "/admin/engines/1/downloads"))
+	var got struct {
+		Downloads []struct {
+			TaskID    string `json:"task_id"`
+			RepoID    string `json:"repo_id"`
+			Status    string `json:"status"`
+			Completed int64  `json:"completed"`
+			Total     int64  `json:"total"`
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != 200 || err != nil {
+		t.Fatalf("downloads: %d %s", rec.Code, rec.Body)
+	}
+	ids := map[string]string{}
+	for _, d := range got.Downloads {
+		ids[d.TaskID] = d.RepoID
+	}
+	if len(got.Downloads) != 2 || ids["t1"] != "mlx-community/Qwen3-8B-4bit" || ids["other"] != "someone/other" {
+		t.Errorf("downloads = %+v", got.Downloads)
 	}
 }
 

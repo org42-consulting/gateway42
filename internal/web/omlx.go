@@ -118,7 +118,8 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	repo := strings.TrimSpace(r.URL.Query().Get("repo_id"))
-	if repo == "" {
+	follow := strings.TrimSpace(r.URL.Query().Get("task_id")) // a download already running
+	if repo == "" && follow == "" {
 		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "Model (repo_id) required"})
 		return
 	}
@@ -151,20 +152,24 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var started struct {
-		Task struct {
-			TaskID string `json:"task_id"`
-		} `json:"task"`
+	taskID := follow
+	if follow == "" {
+		var started struct {
+			Task struct {
+				TaskID string `json:"task_id"`
+			} `json:"task"`
+		}
+		startCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		err := engine.OMLXJSON(startCtx, a, http.MethodPost, "/admin/api/hf/download", map[string]interface{}{"repo_id": repo}, &started)
+		cancel()
+		if err != nil {
+			finish(map[string]string{"error": omlxErrMessage(err)})
+			return
+		}
+		taskID = started.Task.TaskID
+		slog.Info("omlx download started", "repo", repo, "engine", a.Name(), "task", taskID)
+		frame(map[string]interface{}{"status": "Download started"})
 	}
-	startCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	err := engine.OMLXJSON(startCtx, a, http.MethodPost, "/admin/api/hf/download", map[string]interface{}{"repo_id": repo}, &started)
-	cancel()
-	if err != nil {
-		finish(map[string]string{"error": omlxErrMessage(err)})
-		return
-	}
-	slog.Info("omlx download started", "repo", repo, "engine", a.Name(), "task", started.Task.TaskID)
-	frame(map[string]interface{}{"status": "Download started"})
 
 	// Whatever the download achieved, the engine's model list may change;
 	// dropping the probe cache makes a finished model routable at once.
@@ -178,18 +183,8 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 			return
 		case <-tick.C:
 		}
-		var tasks struct {
-			Tasks []struct {
-				TaskID         string  `json:"task_id"`
-				Status         string  `json:"status"`
-				Progress       float64 `json:"progress"`
-				TotalSize      int64   `json:"total_size"`
-				DownloadedSize int64   `json:"downloaded_size"`
-				Error          string  `json:"error"`
-			} `json:"tasks"`
-		}
 		pollCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		err := engine.OMLXJSON(pollCtx, a, http.MethodGet, "/admin/api/hf/tasks", nil, &tasks)
+		tasks, err := hfTasks(pollCtx, a)
 		cancel()
 		if err != nil {
 			if r.Context().Err() != nil {
@@ -198,9 +193,14 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 			finish(map[string]string{"error": "Lost track of the download: " + omlxErrMessage(err)})
 			return
 		}
-		for _, t := range tasks.Tasks {
-			if t.TaskID != started.Task.TaskID {
+		found := false
+		for _, t := range tasks {
+			if t.TaskID != taskID {
 				continue
+			}
+			found = true
+			if repo == "" {
+				repo = t.RepoID
 			}
 			switch t.Status {
 			case "completed":
@@ -217,7 +217,62 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 			}
 			frame(map[string]interface{}{"status": t.Status, "completed": t.DownloadedSize, "total": t.TotalSize})
 		}
+		if !found {
+			finish(map[string]string{"error": "oMLX no longer lists this download"})
+			return
+		}
 	}
+}
+
+// hfTask is one oMLX download task, as GET /admin/api/hf/tasks lists it.
+type hfTask struct {
+	TaskID         string  `json:"task_id"`
+	RepoID         string  `json:"repo_id"`
+	Status         string  `json:"status"` // pending, downloading, completed, failed, cancelled
+	Progress       float64 `json:"progress"`
+	TotalSize      int64   `json:"total_size"`
+	DownloadedSize int64   `json:"downloaded_size"`
+	Error          string  `json:"error"`
+}
+
+func hfTasks(ctx context.Context, a *engine.OpenAICompatAdapter) ([]hfTask, error) {
+	var out struct {
+		Tasks []hfTask `json:"tasks"`
+	}
+	err := engine.OMLXJSON(ctx, a, http.MethodGet, "/admin/api/hf/tasks", nil, &out)
+	return out.Tasks, err
+}
+
+// handleOMLXDownloads serves GET /admin/engines/{id}/downloads: the downloads
+// oMLX is still running (pending or downloading). The download runs on oMLX
+// whether or not a page watches it, so a reloaded Models tab asks here and
+// follows each one by task id.
+func (ws *Server) handleOMLXDownloads(w http.ResponseWriter, r *http.Request) {
+	_, a, ok := ws.omlxTarget(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	tasks, err := hfTasks(ctx, a)
+	if err != nil {
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": omlxErrMessage(err)})
+		return
+	}
+	type download struct {
+		TaskID    string `json:"task_id"`
+		RepoID    string `json:"repo_id"`
+		Status    string `json:"status"`
+		Completed int64  `json:"completed"`
+		Total     int64  `json:"total"`
+	}
+	out := []download{}
+	for _, t := range tasks {
+		if t.Status == "pending" || t.Status == "downloading" {
+			out = append(out, download{t.TaskID, t.RepoID, t.Status, t.DownloadedSize, t.TotalSize})
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"downloads": out})
 }
 
 // ── Delete, load, unload ─────────────────────────────────────────────────────

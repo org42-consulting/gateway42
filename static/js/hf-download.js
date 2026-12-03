@@ -110,6 +110,28 @@ function showSearchPage(results, page) {
 // it up by id here would grab the Search button instead, disabling that and
 // leaving it relabelled once the download finished.
 function startPullSearchResult(modelName, btn) {
+    watchDownload({ repo_id: modelName }, modelName, btn);
+}
+
+// resumeDownloads shows the downloads oMLX is already running: they outlive
+// the page that started them, so a reloaded page asks oMLX and follows each
+// one by its task id instead of starting it again.
+function resumeDownloads() {
+    const pullEngine = document.getElementById('pull-engine');
+    if (!pullEngine || !pullEngine.value) return;
+    fetch('/admin/engines/' + encodeURIComponent(pullEngine.value) + '/downloads')
+        .then(r => r.ok ? r.json() : { downloads: [] })
+        .then(data => (data.downloads || []).forEach(d => {
+            if (searchDownloading.has(d.repo_id)) return;
+            watchDownload({ task_id: d.task_id }, d.repo_id, null, d);
+        }))
+        .catch(() => {});
+}
+
+// watchDownload shows one download's progress. query starts it (repo_id) or
+// follows one already running (task_id); btn, when given, is the row button
+// to draw busy; first is the progress already known, drawn at once.
+function watchDownload(query, modelName, btn, first) {
     const status     = document.getElementById('pull-status');
     const statusText = document.getElementById('pull-status-text');
     const fill       = document.getElementById('pull-progress-fill');
@@ -117,11 +139,13 @@ function startPullSearchResult(modelName, btn) {
     const bytesEl    = document.getElementById('pull-bytes');
 
     searchDownloading.add(modelName);
-    btn.disabled = true;
-    btn.textContent = 'Downloading…';
+    if (btn) { btn.disabled = true; btn.textContent = 'Downloading…'; }
+    document.querySelectorAll('#search-results-body button[data-model]').forEach(b => {
+        if (b.dataset.model === modelName) { b.disabled = true; b.textContent = 'Downloading…'; }
+    });
     status.classList.add('is-open');
     setTone(statusText);
-    statusText.textContent = 'Starting…';
+    statusText.textContent = first ? modelName + ': ' + first.status : 'Starting…';
     fill.style.width = '0%';
     pct.textContent = '';
     bytesEl.textContent = '';
@@ -147,8 +171,7 @@ function startPullSearchResult(modelName, btn) {
         document.querySelectorAll('#search-results-body button[data-model]').forEach(b => {
             if (b.dataset.model === modelName) { b.disabled = false; b.textContent = 'Download'; }
         });
-        btn.disabled = false;
-        btn.textContent = 'Download';
+        if (btn) { btn.disabled = false; btn.textContent = 'Download'; }
         if (success) {
             statusText.textContent = modelName + ' downloaded.';
             if (window.onModelDownloaded) window.onModelDownloaded(modelName);
@@ -159,13 +182,14 @@ function startPullSearchResult(modelName, btn) {
         }
     }
 
+    if (first) updateBar(first.completed || 0, first.total || 0);
+
     // The download is a GET (EventSource cannot POST), so the CSRF token rides
     // in the query string and the handler checks it there. The download runs
     // on the oMLX engine; closing the page stops only this progress view.
-    const params = new URLSearchParams({
-        repo_id: modelName,
+    const params = new URLSearchParams(Object.assign({}, query, {
         _csrf: document.querySelector('meta[name="csrf-token"]').content,
-    });
+    }));
     const pullEngine = document.getElementById('pull-engine');
     if (pullEngine.value) params.set('engine_id', pullEngine.value);
     const es = new EventSource('/admin/omlx-download-stream?' + params);
@@ -184,7 +208,7 @@ function startPullSearchResult(modelName, btn) {
         }
         if (d.status) {
             setTone(statusText);
-            statusText.textContent = d.status;
+            statusText.textContent = modelName + ': ' + d.status;
         }
         if (d.total !== undefined) {
             updateBar(d.completed || 0, d.total || 0);
@@ -202,3 +226,6 @@ function startPullSearchResult(modelName, btn) {
         done(false);
     };
 }
+
+// The download runs on oMLX, not in this page: pick up any still running.
+document.addEventListener('DOMContentLoaded', resumeDownloads);
