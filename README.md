@@ -192,6 +192,16 @@ translation. On top of that the gateway uses oMLX's own API for:
 - **Model management** from the Settings page — search MLX models on Hugging Face and download them
   with live progress, see which models are loaded, load and unload them, and delete their weights.
   oMLX's admin routes accept only the main key, so a sub-key leaves management unavailable.
+- **Live load and memory** on the **Engines** page (`/admin/engines`), one tab per oMLX engine:
+  server state and version, active and waiting requests, generation/prefill tok/s and cache hit
+  rate (averages since the server started), model memory against the ceiling with oMLX's soft and
+  hard pressure limits, each loaded model and what it is doing, the Mac's chip, RAM and GPU cores,
+  and a check of each oMLX route with its latency. It refreshes every 5 seconds by default. The
+  dashboard's **oMLX memory** tile sums memory over every oMLX engine and links there. Reads
+  `/health`, `/api/status`, `/admin/api/activity`, `/v1/models/status` and
+  `/admin/api/device-info` (oMLX 0.7.x), each answer cached for 2 seconds; a route an older oMLX
+  lacks blanks only its own section. The same overview is available as JSON at
+  `/admin/engines/{id}/overview.json` (admin session required).
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
