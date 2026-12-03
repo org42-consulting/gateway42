@@ -1078,6 +1078,16 @@ func (ws *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Mark the user as exported in the session, which handleDelete requires.
+	// This must happen before the first byte of the CSV: the session lives in
+	// a cookie, and headers (Set-Cookie included) are sent with the first
+	// write, so a save after the body is silently dropped and the delete is
+	// refused forever. A failed save is logged by saveSession and only means
+	// the delete will ask for the export again.
+	sess := ws.getSession(r)
+	sess.Values[fmt.Sprintf("exported_%d", uid)] = true
+	_ = saveSession(w, r, sess)
+
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=user_%d_audit.csv", uid))
 	w.Header().Set("Cache-Control", "no-store")
@@ -1088,13 +1098,6 @@ func (ws *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		cw.Write([]string{strconv.Itoa(row.ID), row.Prompt, row.Response, row.TS})
 	}
 	cw.Flush()
-
-	// Mark as exported in session
-	sess := ws.getSession(r)
-	sess.Values[fmt.Sprintf("exported_%d", uid)] = true
-	// The CSV is already written and flushed to the client. A lost flag only
-	// means the UI will offer the export again.
-	_ = saveSession(w, r, sess)
 	slog.Info("CSV export", "uid", uid)
 }
 
