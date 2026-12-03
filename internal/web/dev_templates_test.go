@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http/httptest"
@@ -25,14 +25,14 @@ func TestDevDirReparsesTemplatesFromDisk(t *testing.T) {
 	write("base.html", `<main>{{template "content" .}}</main>`)
 	write("dashboard.html", `{{define "content"}}first{{end}}`)
 
-	initTemplates() // embedded set, so tmpls holds every page
-	old := devDir
-	devDir = dir
-	t.Cleanup(func() { devDir = old })
+	// Built before dev mode is on, so its templates are the embedded set and
+	// hold every page; only the re-parse on render reads the directory.
+	ws := testServer()
+	ws.devDir = dir
 
 	render := func() string {
 		rec := httptest.NewRecorder()
-		renderPage(rec, "dashboard", nil)
+		ws.renderPage(rec, "dashboard", nil)
 		return rec.Body.String()
 	}
 	if got := render(); got != "<main>first</main>" {
@@ -45,7 +45,7 @@ func TestDevDirReparsesTemplatesFromDisk(t *testing.T) {
 
 	write("dashboard.html", `{{define "content"}}{{if}}{{end}}`)
 	rec := httptest.NewRecorder()
-	renderPage(rec, "dashboard", nil)
+	ws.renderPage(rec, "dashboard", nil)
 	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "template parse error") {
 		t.Fatalf("broken template: code %d body %q, want 500 with the parse error", rec.Code, rec.Body.String())
 	}

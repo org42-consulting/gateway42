@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"encoding/json"
@@ -31,15 +31,6 @@ func storedEngines(t *testing.T) []engine.Config {
 	return out
 }
 
-// breakReads makes every engineReg.Load call fail the way a transient read error
-// would, while leaving writes working.
-func breakReads(t *testing.T) {
-	t.Helper()
-	if err := dbRead.Close(); err != nil {
-		t.Fatalf("close reader: %v", err)
-	}
-}
-
 func adminPost(t *testing.T, target string, form url.Values) *http.Request {
 	t.Helper()
 	r := requestWithSession(t, http.MethodPost, target, map[interface{}]interface{}{"admin": true})
@@ -61,7 +52,7 @@ func TestAddEngineDoesNotWipeListWhenReadFails(t *testing.T) {
 	}
 	breakReads(t)
 
-	handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
+	testServer().handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
 		"engine_type": {engine.TypeOMLX}, "engine_name": {"mac-c"},
 		"base_url": {"http://10.0.0.3:8000"},
 	}))
@@ -76,7 +67,7 @@ func TestAddEngineOnFreshDatabase(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
 
-	handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
+	testServer().handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
 		"engine_type": {engine.TypeOMLX}, "engine_name": {"first"},
 		"base_url": {"http://10.0.0.1:8000"}, "api_key": {"sk-omlx"},
 	}))
@@ -97,7 +88,7 @@ func TestRemoveEngineReportsReadFailure(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	r := adminPost(t, "/admin/engine-remove", url.Values{"engine_id": {"2"}})
-	handleRemoveEngine(rr, r)
+	testServer().handleRemoveEngine(rr, r)
 
 	// The engine exists; saying "not found" would send the admin hunting for
 	// a typo instead of a database problem.

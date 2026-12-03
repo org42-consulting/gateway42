@@ -207,11 +207,11 @@ func (s *Store) createSchema() error {
 		`CREATE INDEX IF NOT EXISTS idx_rate_limit_user_timestamp ON rate_limit_entries(user_id, timestamp)`,
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_ts ON request_logs(ts)`,
 		`CREATE INDEX IF NOT EXISTS idx_logs_ts ON logs(ts)`,
-		// getUserByAPIKey point-queries this by hash on every current-key
+		// UserByAPIKey point-queries this by hash on every current-key
 		// miss (i.e. for every unknown key), so the fallback must be an index
 		// seek, not a scan of every rotation ever recorded.
 		`CREATE INDEX IF NOT EXISTS idx_api_key_rotations_hash ON api_key_rotations(key_hash)`,
-		// getUserLogs filters by user and orders by ts. idx_logs_user_id
+		// UserLogs filters by user and orders by ts. idx_logs_user_id
 		// satisfies the filter but leaves SQLite to sort every matching row;
 		// this composite serves the whole query in index order, which is the
 		// difference between a seek and a sort once a user has thousands of
@@ -249,7 +249,7 @@ func (s *Store) createSchema() error {
 
 	// Migration: add key_expires_at to users (API key rotation / revocation).
 	// Empty string means "no expiry"; a non-empty RFC3339 UTC timestamp is
-	// checked on every key lookup (auth.KeyIsExpired in auth.go) and rejects the
+	// checked on every key lookup (auth.KeyIsExpired) and rejects the
 	// key once now is past it.
 	hasKeyExpiry, err := tableHasColumn(tx, "users", "key_expires_at")
 	if err != nil {
@@ -262,8 +262,8 @@ func (s *Store) createSchema() error {
 	}
 
 	// Migration: add quota_daily_tokens to users (daily token quotas, 0 =
-	// unlimited). The request path reads it (checkQuota in quota.go) and the
-	// admin UI writes it (handleSetQuota in handlers.go); without the column
+	// unlimited). The request path reads it (CheckQuota in quota.go) and the
+	// admin UI writes it (handleSetQuota in internal/web); without the column
 	// both would error on every call, so the quota feature fails open and
 	// the dashboard panel renders nothing.
 	hasQuotaCol, err := tableHasColumn(tx, "users", "quota_daily_tokens")
@@ -278,7 +278,7 @@ func (s *Store) createSchema() error {
 
 	// Migration: add must_change_password to admin_user. Set to 1 when the
 	// admin authenticates with the well-known default password; the admin UI
-	// (requirePasswordChanged in handlers.go) forces a change while it is set.
+	// (requirePasswordChanged in internal/web) forces a change while it is set.
 	hasMustChange, err := tableHasColumn(tx, "admin_user", "must_change_password")
 	if err != nil {
 		return err
@@ -845,7 +845,7 @@ type UsageRow struct {
 //
 // since is a string rather than a time.Time on purpose: ts is written as
 // fixed-width RFC3339 in UTC, so a text comparison is chronological and
-// idx_request_logs_ts stays usable — the same property pruneLogs depends on.
+// idx_request_logs_ts stays usable — the same property PruneLogs depends on.
 //
 // The path filter is load-bearing. the request-log middleware (api.Server.RequestLog) logs every /v1/
 // path, and /v1/models and /v1/messages/count_tokens always carry zero tokens,
@@ -948,7 +948,7 @@ func (s *Store) ResetSystem() error {
 		return err
 	}
 
-	// Rate-limit state lives in memory (ratelimit.go), not in a table, so
+	// Rate-limit state lives in memory (internal/ratelimit), not in a table, so
 	// clearing it is a separate step from the DELETEs above.
 	s.limitsReset()
 
@@ -1014,7 +1014,7 @@ func (s *Store) PruneLogs() (logsDeleted, requestsDeleted int64, err error) {
 	return logsDeleted, requestsDeleted, nil
 }
 
-// Rate limiter moved to ratelimit.go (in-memory token bucket).
+// The rate limiter is an in-memory token bucket: see internal/ratelimit.
 // The legacy rate_limit_entries table is kept in the schema for backwards
 // compatibility; it is truncated once on startup and never written to again.
 
@@ -1075,7 +1075,7 @@ func (s *Store) RunMaintenance() {
 // statements run in one transaction: a crash between them leaves an empty
 // index, which the next startup's count check sees and repairs again.
 //
-// Called from initDB after migrations complete.
+// Called from Open after migrations complete.
 func (s *Store) checkFTSConsistency() {
 	pairs := []struct {
 		source   string

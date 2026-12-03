@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http"
@@ -26,7 +26,7 @@ func downloadRequest(t *testing.T, query string, admin bool) *http.Request {
 func TestDownloadRejectsMissingCSRFToken(t *testing.T) {
 	withSessionStore(t)
 	rr := httptest.NewRecorder()
-	handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit", true))
+	testServer().handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit", true))
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403 for a download without a token", rr.Code)
 	}
@@ -35,7 +35,7 @@ func TestDownloadRejectsMissingCSRFToken(t *testing.T) {
 func TestDownloadRejectsWrongCSRFToken(t *testing.T) {
 	withSessionStore(t)
 	rr := httptest.NewRecorder()
-	handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf=guess", true))
+	testServer().handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf=guess", true))
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403 for a wrong token", rr.Code)
 	}
@@ -44,7 +44,7 @@ func TestDownloadRejectsWrongCSRFToken(t *testing.T) {
 func TestDownloadRequiresAdminBeforeToken(t *testing.T) {
 	withSessionStore(t)
 	rr := httptest.NewRecorder()
-	handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf="+testCSRF, false))
+	testServer().handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf="+testCSRF, false))
 	if rr.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401 without an admin session", rr.Code)
 	}
@@ -57,7 +57,7 @@ func TestDownloadWithValidTokenProceeds(t *testing.T) {
 	useEngines(t, nil, nil)
 
 	rr := httptest.NewRecorder()
-	handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf="+testCSRF, true))
+	testServer().handleOMLXDownloadStream(rr, downloadRequest(t, "repo_id=mlx-community/Qwen3-8B-4bit&_csrf="+testCSRF, true))
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)

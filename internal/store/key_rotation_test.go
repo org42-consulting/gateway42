@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Tests for API key rotation: auth.KeyIsExpired / RotateAPIKey in auth.go and the
-// key lookup in getUserByAPIKey (db.go). A new key is effective at once.
+// Tests for API key rotation: auth.KeyIsExpired, RotateAPIKey (users_auth.go) and
+// the key lookup in UserByAPIKey (db.go). A new key is effective at once.
 
 // testUserID reads a user's ID by name through the writer pool.
 func testUserID(t *testing.T, name string) int {

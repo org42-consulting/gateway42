@@ -145,7 +145,7 @@ func Middleware(next http.Handler) http.Handler {
 		// completed distinguishes the two: false means the panic got past
 		// the recovery middleware (httpx.Recovery) as well, the connection is about to be dropped by
 		// net/http, and the recorder still holds an untouched 200 that no client
-		// ever saw. panicStatus is the same answer the response and the audit log
+		// ever saw. httpx.PanicStatus is the same answer the response and the audit log
 		// use.
 		completed := false
 		defer func() {

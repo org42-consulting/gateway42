@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http/httptest"
@@ -13,7 +13,7 @@ func TestAPIKeyPageUsesLayoutAndIsNotCached(t *testing.T) {
 	withSessionStore(t)
 	initTemplates()
 	rec := httptest.NewRecorder()
-	writeAPIKeyPage(rec, adminGet(t, "/register"), "Registration Successful", "<b>client</b>", "sk-test-123")
+	testServer().writeAPIKeyPage(rec, adminGet(t, "/register"), "Registration Successful", "<b>client</b>", "sk-test-123")
 
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)

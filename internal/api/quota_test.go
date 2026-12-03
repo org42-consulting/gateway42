@@ -16,7 +16,7 @@ import (
 // hiccup is worse than a slightly over-budget user.
 //
 // withTestDB opens the database through initDB, which runs the migration that
-// adds users.quota_daily_tokens in db.go — so every test here exercises the
+// adds users.quota_daily_tokens in internal/store — so every test here exercises the
 // post-migration state, with no need to add the column by hand.
 
 // qtRequireQuotaColumn asserts that migration ran. It pins the real bug this
@@ -29,7 +29,7 @@ func qtRequireQuotaColumn(t *testing.T) {
 	if err := dbRead.QueryRow(
 		`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'quota_daily_tokens'`,
 	).Scan(&haveQuotaCol); err != nil || haveQuotaCol == 0 {
-		t.Fatalf("users.quota_daily_tokens missing — the db.go migration did not run")
+		t.Fatalf("users.quota_daily_tokens missing — the store migration did not run")
 	}
 }
 

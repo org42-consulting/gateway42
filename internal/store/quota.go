@@ -26,9 +26,9 @@ import (
 // happens. The check is a single indexed SUM query on the read pool.
 //
 // The users.quota_daily_tokens column is added by the s.w.go migration. A
-// database that somehow predates it (initDB runs at every startup, so this is
+// database that somehow predates it (Open runs at every startup, so this is
 // defensive only) reads as unlimited: queries against the missing column
-// error, checkQuota fails open on that error, and the dashboard panel renders
+// error, CheckQuota fails open on that error, and the dashboard panel renders
 // nothing.
 
 // QuotaStatus reports a user's quota state for the current period.
@@ -77,7 +77,7 @@ func (s *Store) CheckQuota(userName string) QuotaStatus {
 	}
 
 	// Sum tokens consumed since UTC midnight. ts is stored as fixed-width
-	// RFC3339 UTC (see getUsageByClient), so a text cutoff compares
+	// RFC3339 UTC (see UsageByClient), so a text cutoff compares
 	// chronologically and the index serves the range. The path filter matches
 	// the usage panel: /v1/models-style paths carry zero tokens and would
 	// only dilute the window.
@@ -116,7 +116,7 @@ func (q QuotaStatus) Exceeded() bool {
 }
 
 // SetQuota updates a user's daily token quota. 0 = unlimited.
-// Called from handleSetQuota in handlers.go (admin UI).
+// Called from handleSetQuota in internal/web (admin UI).
 func (s *Store) SetQuota(userName string, dailyTokens int) error {
 	if dailyTokens < 0 {
 		return fmt.Errorf("quota cannot be negative")
@@ -183,7 +183,7 @@ func (s *Store) DailyQuotas(users []User) []QuotaUsage {
 			"SELECT COALESCE(SUM(in_tokens + out_tokens), 0) FROM request_logs WHERE user_name = ? AND ts >= ? AND path IN ('/v1/chat/completions', '/v1/messages')",
 			u.Name, midnight.Format(time.RFC3339),
 		).Scan(&used); err != nil {
-			// Same fail-open philosophy as checkQuota, minus the pressure:
+			// Same fail-open philosophy as CheckQuota, minus the pressure:
 			// the panel is not on the request path, so logging is cheap and
 			// showing a bogus "0 used" would be worse than omitting the row.
 			slog.Warn("quota usage lookup failed, skipping user", "user", u.Name, "err", err)

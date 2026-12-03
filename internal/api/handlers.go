@@ -3,12 +3,12 @@ package api
 // HTTP handlers for the OpenAI-compatible /v1 surface, plus the two unauthenticated
 // endpoints that exist for the same audience (CORS preflight and health).
 //
-// Split out of handlers.go, which had grown past 1,300 lines mixing this with the
-// admin web UI. The two surfaces have almost nothing in common: this one is
-// bearer-authenticated, returns JSON and SSE, and is consumed by OpenAI SDK
-// clients; the other is cookie-authenticated, returns HTML, and is consumed by a
-// browser. Keeping them in separate files means a change to the admin panel cannot
-// accidentally alter the API contract, and the /v1 contract can be read end to end.
+// The admin web UI lives in internal/web. The two surfaces have almost nothing
+// in common: this one is bearer-authenticated, returns JSON and SSE, and is
+// consumed by OpenAI SDK clients; the other is cookie-authenticated, returns
+// HTML, and is consumed by a browser. Keeping them in separate packages means a
+// change to the admin panel cannot accidentally alter the API contract, and the
+// /v1 contract can be read end to end.
 
 import (
 	"context"
@@ -191,7 +191,7 @@ func (srv *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request)
 	// consumed per request, not one per layer.
 
 	// The daily token quota gates total consumption rather than speed, and
-	// checkQuota fails open on any error (a DB hiccup must not block all
+	// CheckQuota fails open on any error (a DB hiccup must not block all
 	// traffic), so it is safe on the request path. It sits with the other
 	// admission checks, before the body is read: an over-quota client costs
 	// no parsing.
@@ -329,7 +329,7 @@ func (srv *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	// every other /v1/ route; one token per request, no inline check here.
 
 	// The daily token quota is enforced here too, not just in
-	// handleChatCompletions: checkQuota sums consumption from both the OpenAI
+	// handleChatCompletions: CheckQuota sums consumption from both the OpenAI
 	// and Anthropic completion paths, so a client that only calls /v1/messages
 	// would otherwise burn quota with no gate. Same fail-open semantics.
 	if q := srv.store.CheckQuota(user.Name); q.Exceeded() {

@@ -62,7 +62,7 @@ Shapes: 8 / 12 / 20 / 28px and full. Motion: 200ms on `cubic-bezier(0.2, 0, 0, 1
    org42.net hero pattern (eyebrow, light headline with one rose phrase, a
    one-line summary) and four tiles on `surface-container-highest`: requests,
    tokens, engines online and active clients. They come from
-   `buildDashboardSummary` (`dashboard_summary.go`), which uses only data the
+   `buildDashboardSummary` (`internal/web/dashboard_summary.go`), which uses only data the
    handler already loads. When usage can't be read, the tiles show a dash, not
    a zero. The tiles run 4 across, else 2 × 2 (never 3 + 1), and 1 column on
    phones; the engine tile's note turns `error` when an engine is down.

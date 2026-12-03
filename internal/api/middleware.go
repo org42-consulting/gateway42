@@ -144,7 +144,7 @@ func (srv *Server) RequestLog(next http.Handler) http.Handler {
 
 		// Deferred, so a panic below still produces an audit row. This layer sits
 		// inside the recovery middleware (httpx.Recovery), so at this point the 500 has not been written
-		// yet — panicStatus supplies the status recovery is about to present,
+		// yet — httpx.PanicStatus supplies the status recovery is about to present,
 		// rather than the 200 the recorder still holds.
 		panicking := true
 		defer func() {

@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"io/fs"
@@ -24,7 +24,7 @@ func TestTemplatesHaveNoInlineStyles(t *testing.T) {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		b, err := templateFS.ReadFile(path)
+		b, err := fs.ReadFile(templateFS, path)
 		if err != nil {
 			return err
 		}
@@ -43,7 +43,7 @@ func TestTemplatesHaveNoInlineStyles(t *testing.T) {
 func TestLayoutsLinkStylesheet(t *testing.T) {
 	// base.html covers every admin page; login.html is standalone.
 	for _, path := range []string{"templates/base.html", "templates/login.html"} {
-		b, err := templateFS.ReadFile(path)
+		b, err := fs.ReadFile(templateFS, path)
 		if err != nil {
 			t.Fatal(err)
 		}

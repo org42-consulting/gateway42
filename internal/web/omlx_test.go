@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"encoding/json"
@@ -136,7 +136,7 @@ func TestOMLXSearch(t *testing.T) {
 	f := newFakeOMLXAdmin(t)
 	withOMLXEngine(t, f, "sk-omlx-main")
 	rec := httptest.NewRecorder()
-	handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen3+8b"))
+	testServer().handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen3+8b"))
 	var body struct {
 		Results []engine.ModelDetail
 		Error   string
@@ -152,13 +152,13 @@ func TestOMLXSearch(t *testing.T) {
 	// A wrong key is explained, not passed on raw.
 	withOMLXEngine(t, f, "sk-wrong")
 	rec = httptest.NewRecorder()
-	handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=x"))
+	testServer().handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=x"))
 	if !strings.Contains(rec.Body.String(), "check the engine's API key") {
 		t.Errorf("401 answer = %s", rec.Body.String())
 	}
 	// Without an admin session, nothing.
 	rec = httptest.NewRecorder()
-	handleOMLXSearch(rec, httptest.NewRequest(http.MethodGet, "/admin/omlx-search?q=x", nil))
+	testServer().handleOMLXSearch(rec, httptest.NewRequest(http.MethodGet, "/admin/omlx-search?q=x", nil))
 	if rec.Code != 401 {
 		t.Errorf("unauthenticated search: %d", rec.Code)
 	}
@@ -172,7 +172,7 @@ func TestOMLXSearchNamesMistypedEngine(t *testing.T) {
 	search := func() string {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen"))
+		testServer().handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen"))
 		var body struct{ Error string }
 		json.Unmarshal(rec.Body.Bytes(), &body)
 		return body.Error
@@ -204,7 +204,7 @@ func TestOMLXDownloadStreamsProgress(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	q := url.Values{"repo_id": {"mlx-community/Qwen3-8B-4bit"}, "_csrf": {testCSRF}}
-	handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
+	testServer().handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
 	out := rec.Body.String()
 	for _, want := range []string{
 		`data: {"status":"Download started"}`,
@@ -237,7 +237,7 @@ func TestOMLXDownloadFailures(t *testing.T) {
 	run := func(repo string) string {
 		rec := httptest.NewRecorder()
 		q := url.Values{"repo_id": {repo}, "_csrf": {testCSRF}}
-		handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
+		testServer().handleOMLXDownloadStream(rec, adminGet(t, "/admin/omlx-download-stream?"+q.Encode()))
 		return rec.Body.String()
 	}
 	if out := run("mlx-community/Qwen3-8B-4bit"); !strings.Contains(out, `"error":"disk full"`) || !strings.HasSuffix(out, "data: [DONE]\n\n") {
@@ -258,7 +258,7 @@ func TestOMLXModelActions(t *testing.T) {
 		{"delete", "DELETE /admin/api/hf/models/Qwen3-8B-4bit"},
 	} {
 		rec := httptest.NewRecorder()
-		handleOMLXModelAction(rec, adminPost(t, "/admin/omlx-model-action", url.Values{
+		testServer().handleOMLXModelAction(rec, adminPost(t, "/admin/omlx-model-action", url.Values{
 			"_csrf": {testCSRF}, "model": {"Qwen3-8B-4bit"}, "engine_id": {"1"}, "action": {c.action},
 		}))
 		if rec.Code != http.StatusFound {
@@ -276,7 +276,7 @@ func TestOMLXModelActions(t *testing.T) {
 		{"model": {""}, "engine_id": {"1"}, "action": {"delete"}},
 	} {
 		form.Set("_csrf", testCSRF)
-		handleOMLXModelAction(httptest.NewRecorder(), adminPost(t, "/admin/omlx-model-action", form))
+		testServer().handleOMLXModelAction(httptest.NewRecorder(), adminPost(t, "/admin/omlx-model-action", form))
 	}
 	if got := len(f.callLog()); got != n {
 		t.Errorf("invalid actions reached the engine: %v", f.callLog()[n:])

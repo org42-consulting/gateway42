@@ -24,7 +24,7 @@ import (
 // rest of the chain is left off because the API auth middleware (api.Server.Auth) would reject an
 // unauthenticated /v1/ request long before the handler could panic.
 func outerTwo(h http.Handler) http.Handler {
-	chain := middlewareChain()
+	chain := middlewareChain(apiSrv, webSrv)
 	return chain[0](chain[1](h))
 }
 

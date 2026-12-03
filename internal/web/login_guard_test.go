@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http"
@@ -125,7 +125,7 @@ func postLogin(t *testing.T, password string) *httptest.ResponseRecorder {
 		strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	handleAdminLogin(rec, r)
+	testServer().handleAdminLogin(rec, r)
 	return rec
 }
 

@@ -161,7 +161,7 @@ func (d *Detail) SetOutcome(o string) {
 }
 
 // newRequestID mints the correlation id, in the style of the message and
-// tool-call ids in anthropic.go.
+// tool-call ids in internal/api/anthropic.go.
 func newRequestID() string {
 	b := make([]byte, 8)
 	rand.Read(b)

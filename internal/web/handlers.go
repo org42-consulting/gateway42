@@ -1,9 +1,9 @@
-package main
+package web
 
 // HTTP handlers for the admin web UI: session-cookie authenticated, HTML
 // rendering, CSRF-protected form posts.
 //
-// The OpenAI-compatible /v1 surface lives in api_handlers.go. Anything added
+// The OpenAI-compatible /v1 surface lives in internal/api. Anything added
 // here should render a page or mutate admin state; anything that answers an SDK
 // client belongs there.
 
@@ -29,13 +29,13 @@ import (
 // ─────────────────────────────── Index / login ────────────────────────────────
 
 // handleIndex renders the login page
-func handleIndex(w http.ResponseWriter, r *http.Request) {
-	renderPage(w, "login", LoginData{BaseData: newBaseData(w, r)})
+func (ws *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	ws.renderPage(w, "login", LoginData{BaseData: ws.newBaseData(w, r)})
 }
 
 // handleLogout logs out the admin user
-func handleLogout(w http.ResponseWriter, r *http.Request) {
-	sess := getSession(r)
+func (ws *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	sess := ws.getSession(r)
 	sess.Values["admin"] = false
 	if !saveSession(w, r, sess) {
 		// The browser still holds a cookie asserting admin. Redirecting to the
@@ -49,7 +49,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAdminLogin processes admin login requests
-func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
+func (ws *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
@@ -57,12 +57,12 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	password := r.FormValue("password")
 
 	// Before the derive function, not after it: 260,000 PBKDF2 rounds is
-	// exactly the work this guard exists to skip (see loginGuard in auth.go).
-	if ok, retryAfter := adminLogin.allow(time.Now()); !ok {
+	// exactly the work this guard exists to skip (see loginGuard in login_guard.go).
+	if ok, retryAfter := ws.login.allow(time.Now()); !ok {
 		// Round up once so the header and the message cannot disagree.
 		secs := int((retryAfter + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		slog.Warn("admin login throttled", "ip", clientIP(r), "retry_after_s", secs)
+		slog.Warn("admin login throttled", "ip", ws.clientIP(r), "retry_after_s", secs)
 		// A plain 429 rather than this handler's usual flash-and-redirect: the
 		// browser does not follow a redirect on a 429, so a flash would sit in
 		// the session until some later page render and surface as stale advice
@@ -72,7 +72,7 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	admin, err := st.Admin()
+	admin, err := ws.store.Admin()
 	if err != nil {
 		// The gateway's own fault, not a wrong password. Counting it would let a
 		// database hiccup spend the attempt budget and answer a server-side
@@ -82,21 +82,21 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if admin == nil || !auth.VerifyPassword(admin.PasswordHash, password) {
-		if lockout := adminLogin.failed(time.Now()); lockout > 0 {
-			slog.Warn("admin login locked out", "ip", clientIP(r), "lockout", lockout)
+		if lockout := ws.login.failed(time.Now()); lockout > 0 {
+			slog.Warn("admin login locked out", "ip", ws.clientIP(r), "lockout", lockout)
 		}
-		addFlash(w, r, "error", "Invalid password")
+		ws.addFlash(w, r, "error", "Invalid password")
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	// The password was right, so any backlog of near-misses is cleared before
 	// the session work below — which can itself fail, and a failed cookie save
 	// is not a reason to hold the next attempt against the caller.
-	adminLogin.succeeded()
+	ws.login.succeeded()
 
-	sess := getSession(r)
+	sess := ws.getSession(r)
 	sess.Values["admin"] = true
-	sess.Options.MaxAge = cfg.SessionTTL
+	sess.Options.MaxAge = ws.cfg.SessionTTL
 	if !saveSession(w, r, sess) {
 		// Redirecting to the panel would bounce straight back to the login page,
 		// since the cookie granting access was never issued. Say so instead.
@@ -111,8 +111,8 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	// pre-set a different password is never nagged, and one who left the
 	// default is nagged from their very first login.
 	if auth.IsDefaultPassword(password) {
-		st.SetMustChangePassword(true)
-		addFlash(w, r, "error",
+		ws.store.SetMustChangePassword(true)
+		ws.addFlash(w, r, "error",
 			"You logged in with the default admin password. Change it in Change Admin Password on the Settings page — until you do, the rest of the dashboard stays locked.")
 		http.Redirect(w, r, changePasswordPage, http.StatusFound)
 		return
@@ -123,22 +123,22 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 // ─────────────────────────────── Admin panel ──────────────────────────────────
 
 // handleAdminPanel renders the admin panel page
-func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !requirePasswordChanged(w, r) {
+	if !ws.requirePasswordChanged(w, r) {
 		return
 	}
-	users, err := st.AllUsers()
+	users, err := ws.store.AllUsers()
 	if err != nil {
 		slog.Error("getAllUsers", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
 
-	engines := engineReg.Configs()
+	engines := ws.engines.Configs()
 	enginesURLs := getEngineURLs(engines)
 	enginesStatus := make(map[string]bool)
 	enginesModels := make(map[string][]string)
@@ -148,15 +148,15 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	// 3s budget" but could take far longer: engineReg.Probe blocks on a probe
 	// another request started earlier, and that wait had no deadline. Expired
 	// data still renders here, with the refresh running behind it.
-	snap, stale := engineReg.ProbeSnapshot()
+	snap, stale := ws.engines.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		engineReg.WarmProbes(warmCtx)
+		ws.engines.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = engineReg.ProbeSnapshot()
+		snap, stale = ws.engines.ProbeSnapshot()
 	}
 	if stale {
-		go engineReg.WarmProbes(context.Background())
+		go ws.engines.WarmProbes(context.Background())
 	}
 
 	for _, e := range engines {
@@ -169,7 +169,7 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	// usageWindows rather than parsed — the value reaches a SQL comparison.
 	window := usageWindowFor(r.URL.Query().Get("usage"))
 	since := time.Now().UTC().Add(-24 * time.Hour * time.Duration(usageWindows[window].days)).Format(time.RFC3339)
-	usage, err := st.UsageByClient(since)
+	usage, err := ws.store.UsageByClient(since)
 
 	var panel *UsagePanel
 	if err != nil {
@@ -183,8 +183,8 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		panel = buildUsagePanel(usage, window, len(users))
 	}
 
-	renderPage(w, "dashboard", DashboardData{
-		BaseData:     newBaseData(w, r),
+	ws.renderPage(w, "dashboard", DashboardData{
+		BaseData:     ws.newBaseData(w, r),
 		Users:        users,
 		Engines:      engines,
 		EngineURLs:   enginesURLs,
@@ -195,10 +195,10 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		// Nil — not an empty slice — when no user has a budget: the template
 		// tests {{if .QuotaRows}}, and a fully unlimited fleet renders no
 		// panel at all. buildQuotaRows also returns nil on a pre-migration
-		// database (the db.go migration adds users.quota_daily_tokens at
+		// database (the store's migration adds users.quota_daily_tokens at
 		// startup), so the panel stays empty instead of the dashboard
 		// erroring.
-		QuotaRows: buildQuotaRows(users),
+		QuotaRows: ws.buildQuotaRows(users),
 	})
 }
 
@@ -206,21 +206,21 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 // The dashboard polls it on a timer so the status stays accurate without a
 // full page reload; the same peek-first policy as the page itself applies —
 // answer from the probe cache, warm behind the response.
-func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
-	engines := engineReg.Configs()
-	snap, stale := engineReg.ProbeSnapshot()
+	engines := ws.engines.Configs()
+	snap, stale := ws.engines.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		engineReg.WarmProbes(warmCtx)
+		ws.engines.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = engineReg.ProbeSnapshot()
+		snap, stale = ws.engines.ProbeSnapshot()
 	}
 	if stale {
-		go engineReg.WarmProbes(context.Background())
+		go ws.engines.WarmProbes(context.Background())
 	}
 	type engineStatus struct {
 		ID     int      `json:"id"`
@@ -251,8 +251,8 @@ func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Settings page ────────────────────────────────
 
-func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
@@ -260,22 +260,22 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 	// Change Admin Password form and is changePasswordPage itself. Guarding
 	// it would turn the lockout into a redirect loop with no exit — the flag
 	// clears only in handleChangePassword, reachable only from this form.
-	engines := engineReg.Configs()
+	engines := ws.engines.Configs()
 	engineURLs := getEngineURLs(engines)
 	engineStatus := make(map[string]bool)
 	engineModelDetails := make(map[string][]engine.ModelDetail)
 
 	// Same peek-first policy as the dashboard: render cached state, refresh
 	// behind the response, block only on a cold cache.
-	snap, stale := engineReg.ProbeSnapshot()
+	snap, stale := ws.engines.ProbeSnapshot()
 	if len(snap) == 0 {
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		engineReg.WarmProbes(warmCtx)
+		ws.engines.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = engineReg.ProbeSnapshot()
+		snap, stale = ws.engines.ProbeSnapshot()
 	}
 	if stale {
-		go engineReg.WarmProbes(context.Background())
+		go ws.engines.WarmProbes(context.Background())
 	}
 
 	for _, e := range engines {
@@ -284,7 +284,7 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 		details := pd.Details
 		// oMLX models are managed here (load, unload, delete), so the page
 		// shows which are loaded — a live, bounded read of /v1/models/status.
-		if a, ok := engineReg.Adapter(e.ID).(*engine.OpenAICompatAdapter); ok && engine.IsOMLX(a) && pd.Status {
+		if a, ok := ws.engines.Adapter(e.ID).(*engine.OpenAICompatAdapter); ok && engine.IsOMLX(a) && pd.Status {
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 			details = engine.WithOMLXStatus(ctx, a, details)
 			cancel()
@@ -292,8 +292,8 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 		engineModelDetails[fmt.Sprintf("%d", e.ID)] = details
 	}
 
-	renderPage(w, "settings", SettingsData{
-		BaseData:           newBaseData(w, r),
+	ws.renderPage(w, "settings", SettingsData{
+		BaseData:           ws.newBaseData(w, r),
 		Engines:            engines,
 		EngineURLs:         engineURLs,
 		EngineStatus:       engineStatus,
@@ -302,23 +302,23 @@ func handleAdminSettingsPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleEngineTest(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	engines := engineReg.Configs()
+	engines := ws.engines.Configs()
 	if len(engines) == 0 {
 		// Only saved engines are tested. The button sits in the add form, so
 		// say that, rather than leave the admin wondering why the engine they
 		// just typed in "is not configured".
-		addFlash(w, r, "error", "No engines saved yet. Test Saved Engines only checks engines already added — click Add Engine first, then test.")
+		ws.addFlash(w, r, "error", "No engines saved yet. Test Saved Engines only checks engines already added — click Add Engine first, then test.")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 	var results []string
 	for _, e := range engines {
-		adapter := engineReg.Adapter(e.ID)
+		adapter := ws.engines.Adapter(e.ID)
 		if adapter == nil {
 			results = append(results, fmt.Sprintf("%s: error (cached adapter missing)", e.Name))
 			continue
@@ -336,19 +336,19 @@ func handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := strings.Join(results, "; ")
 	if len(results) == 1 && strings.Contains(results[0], "OK") {
-		addFlash(w, r, "success", results[0])
+		ws.addFlash(w, r, "success", results[0])
 	} else {
-		addFlash(w, r, "info", msg)
+		ws.addFlash(w, r, "info", msg)
 	}
 	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 }
 
-func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
 		return
 	}
 
@@ -358,7 +358,7 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 
 	engineType, baseURL, portInt, msg := engineFormFields(r)
 	if msg != "" {
-		addFlash(w, r, "error", msg)
+		ws.addFlash(w, r, "error", msg)
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
@@ -370,16 +370,16 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		var err error
 		editID, err = strconv.Atoi(editIDStr)
 		if err != nil {
-			addFlash(w, r, "error", "Invalid engine ID")
+			ws.addFlash(w, r, "error", "Invalid engine ID")
 			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 			return
 		}
 	}
 
-	engines, err := engineReg.Load()
+	engines, err := ws.engines.Load()
 	if err != nil {
 		slog.Error("getEngines", "err", err)
-		addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
+		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
@@ -395,13 +395,13 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !found {
-			addFlash(w, r, "error", "Engine not found")
+			ws.addFlash(w, r, "error", "Engine not found")
 			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 			return
 		}
 	} else {
 		if engineName == "" {
-			addFlash(w, r, "error", "Engine name is required")
+			ws.addFlash(w, r, "error", "Engine name is required")
 			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 			return
 		}
@@ -424,9 +424,9 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		editID = newID
 	}
 
-	if err := engineReg.Save(engines); err != nil {
+	if err := ws.engines.Save(engines); err != nil {
 		slog.Error("saveEngines", "err", err)
-		addFlash(w, r, "error", "Failed to save engine config")
+		ws.addFlash(w, r, "error", "Failed to save engine config")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
@@ -436,7 +436,7 @@ func handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		action = "updated"
 	}
 	slog.Info("Engine "+action, "id", editID, "type", engineType, "url", baseURL)
-	addFlash(w, r, "success", "Engine "+action)
+	ws.addFlash(w, r, "success", "Engine "+action)
 	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 }
 
@@ -470,12 +470,12 @@ func engineFormFields(r *http.Request) (engineType, baseURL string, port int, ms
 // handleEngineTestDraft tests the engine settings typed into the form before
 // they are saved. The page calls it with fetch and shows the answer next to
 // the button, so the typed values stay in the form whatever the outcome.
-func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
+func (ws *Server) handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(ok bool, msg string) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": ok, "message": msg})
 	}
-	if !isAdminSession(r) {
+	if !ws.IsAdmin(r) {
 		w.WriteHeader(http.StatusUnauthorized)
 		reply(false, "Session expired; log in again")
 		return
@@ -495,7 +495,7 @@ func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	// must use that key too, or it would fail where the saved engine works.
 	ec := engine.Config{Name: "draft"}
 	if id, err := strconv.Atoi(r.FormValue("engine_id")); err == nil {
-		for _, e := range engineReg.Configs() {
+		for _, e := range ws.engines.Configs() {
 			if e.ID == id {
 				ec = e
 				break
@@ -504,7 +504,7 @@ func handleEngineTestDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	applyEngineEdit(&ec, engineType, "", baseURL, port, r.FormValue("api_key"))
 
-	adapter, err := engineReg.NewEngine(ec)
+	adapter, err := ws.engines.NewEngine(ec)
 	if err != nil {
 		reply(false, err.Error())
 		return
@@ -538,33 +538,33 @@ func applyEngineEdit(e *engine.Config, engineType, name, baseURL string, port in
 	e.Port = 0 // legacy field; both engine types carry the port in BaseURL
 }
 
-func handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
 		return
 	}
 
 	editIDStr := r.FormValue("engine_id")
 	if editIDStr == "" {
-		addFlash(w, r, "error", "Engine ID required")
+		ws.addFlash(w, r, "error", "Engine ID required")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 
 	editID, err := strconv.Atoi(editIDStr)
 	if err != nil {
-		addFlash(w, r, "error", "Invalid engine ID")
+		ws.addFlash(w, r, "error", "Invalid engine ID")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 
-	engines, err := engineReg.Load()
+	engines, err := ws.engines.Load()
 	if err != nil {
 		slog.Error("getEngines", "err", err)
-		addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
+		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
@@ -576,19 +576,19 @@ func handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(filtered) == len(engines) {
-		addFlash(w, r, "error", "Engine not found")
+		ws.addFlash(w, r, "error", "Engine not found")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 
-	if err := engineReg.Save(filtered); err != nil {
+	if err := ws.engines.Save(filtered); err != nil {
 		slog.Error("saveEngines", "err", err)
-		addFlash(w, r, "error", "Failed to remove engine")
+		ws.addFlash(w, r, "error", "Failed to remove engine")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 	slog.Info("Engine removed", "id", editID)
-	addFlash(w, r, "success", "Engine removed")
+	ws.addFlash(w, r, "success", "Engine removed")
 	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 }
 
@@ -616,60 +616,60 @@ const changePasswordPage = "/admin/settings-page"
 //     and leave the flag set forever, since only handleChangePassword clears
 //     it, and that is only reachable from the form.
 //
-// The isAdminSession check is redundant with the callers' own check, which
+// The IsAdmin check is redundant with the callers' own check, which
 // runs first — it exists so a future caller cannot drop that check and start
 // bouncing anonymous visitors at the settings page.
-func requirePasswordChanged(w http.ResponseWriter, r *http.Request) bool {
-	if !isAdminSession(r) || !st.MustChangePassword() {
+func (ws *Server) requirePasswordChanged(w http.ResponseWriter, r *http.Request) bool {
+	if !ws.IsAdmin(r) || !ws.store.MustChangePassword() {
 		return true
 	}
 	http.Redirect(w, r, changePasswordPage, http.StatusFound)
 	return false
 }
 
-func handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
 		return
 	}
 	current := r.FormValue("current")
 	newPw := r.FormValue("new")
 	confirm := r.FormValue("confirm")
 
-	admin, err := st.Admin()
+	admin, err := ws.store.Admin()
 	if err != nil || admin == nil || !auth.VerifyPassword(admin.PasswordHash, current) {
-		addFlash(w, r, "error", "Invalid current password")
+		ws.addFlash(w, r, "error", "Invalid current password")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 	if newPw != confirm {
-		addFlash(w, r, "error", "Passwords do not match")
+		ws.addFlash(w, r, "error", "Passwords do not match")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
 	valid, msg := auth.ValidatePassword(newPw)
 	if !valid {
-		addFlash(w, r, "error", msg)
+		ws.addFlash(w, r, "error", msg)
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
-	if err := st.UpdateAdminPassword(admin.ID, auth.HashPassword(newPw)); err != nil {
+	if err := ws.store.UpdateAdminPassword(admin.ID, auth.HashPassword(newPw)); err != nil {
 		slog.Error("change password", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
 	// Clear the default-password flag the login handler may have set: the new
-	// hash is stored, and validatePassword above rejects the weak shape
+	// hash is stored, and auth.ValidatePassword above rejects the weak shape
 	// ("admin123" has no uppercase or digit), so no future login can verify
 	// against the default and re-set it. Without this, the requirePasswordChanged
 	// guard would keep bouncing the admin to this page after they already won.
-	st.SetMustChangePassword(false)
+	ws.store.SetMustChangePassword(false)
 	slog.Info("Admin password changed")
 	// Invalidate session so the admin must re-authenticate with the new password.
-	sess := getSession(r)
+	sess := ws.getSession(r)
 	sess.Values["admin"] = false
 	b, _ := json.Marshal([]FlashMsg{{"success", "Password updated. Please log in again."}})
 	sess.Values["flashes"] = string(b)
@@ -687,31 +687,31 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── store.User management ──────────────────────────────
 
-func handleRegister(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	name := auth.TruncateAt(r.FormValue("name"), cfg.MaxMsgLen)
+	name := auth.TruncateAt(r.FormValue("name"), ws.cfg.MaxMsgLen)
 
 	if !auth.ValidateName(name) {
-		addFlash(w, r, "error", "Client name must be between 1 and 100 characters")
+		ws.addFlash(w, r, "error", "Client name must be between 1 and 100 characters")
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
 
 	apiKey := auth.GenerateAPIKey()
-	if err := st.CreateUser(name, apiKey, cfg.DefaultRL); err != nil {
-		addFlash(w, r, "error", err.Error())
+	if err := ws.store.CreateUser(name, apiKey, ws.cfg.DefaultRL); err != nil {
+		ws.addFlash(w, r, "error", err.Error())
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
 
 	slog.Info("User registered", "name", name)
-	writeAPIKeyPage(w, r, "Registration Successful", name, apiKey)
+	ws.writeAPIKeyPage(w, r, "Registration Successful", name, apiKey)
 }
 
 // writeAPIKeyPage shows a freshly issued API key, once, in the body of the
@@ -724,23 +724,23 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 // caching, for the same reason: this page is the key's only plaintext copy.
 // It renders in the shared layout, so flashes queued before the call show on
 // this page.
-func writeAPIKeyPage(w http.ResponseWriter, r *http.Request, heading, name, apiKey string) {
+func (ws *Server) writeAPIKeyPage(w http.ResponseWriter, r *http.Request, heading, name, apiKey string) {
 	w.Header().Set("Cache-Control", "no-store")
-	renderPage(w, "api_key", APIKeyData{
-		BaseData: newBaseData(w, r),
+	ws.renderPage(w, "api_key", APIKeyData{
+		BaseData: ws.newBaseData(w, r),
 		Heading:  heading,
 		Name:     name,
 		APIKey:   apiKey,
 	})
 }
 
-func handleToggle(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleToggle(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	user, err := st.UserByID(uid)
+	user, err := ws.store.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
@@ -749,7 +749,7 @@ func handleToggle(w http.ResponseWriter, r *http.Request) {
 	if user.Status == "active" {
 		newStatus = "disabled"
 	}
-	if err := st.UpdateUserStatus(uid, newStatus); err != nil {
+	if err := ws.store.UpdateUserStatus(uid, newStatus); err != nil {
 		slog.Error("toggle user", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -760,37 +760,37 @@ func handleToggle(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminResetKey issues a user a new API key. It takes effect at once:
 // the old key stops working the moment RotateAPIKey returns.
-func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	user, err := st.UserByID(uid)
+	user, err := ws.store.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	newKey, err := st.RotateAPIKey(uid)
+	newKey, err := ws.store.RotateAPIKey(uid)
 	if err != nil {
 		slog.Error("rotate api key", "uid", uid, "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
 	slog.Info("API key rotated", "uid", uid)
-	writeAPIKeyPage(w, r, "API Key Reset", user.Name, newKey)
+	ws.writeAPIKeyPage(w, r, "API Key Reset", user.Name, newKey)
 }
 
-func handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	if !parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
 	rl, err := strconv.Atoi(r.FormValue("rate_limit"))
@@ -800,13 +800,13 @@ func handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {
 	if rl > 1000 {
 		rl = 1000
 	}
-	if err := st.UpdateUserRateLimit(uid, rl); err != nil {
+	if err := ws.store.UpdateUserRateLimit(uid, rl); err != nil {
 		slog.Error("update rate limit", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
 	slog.Info("Rate limit updated", "uid", uid, "limit", rl)
-	addFlash(w, r, "success", fmt.Sprintf("Rate limit updated for user %d: %d requests/minute", uid, rl))
+	ws.addFlash(w, r, "success", fmt.Sprintf("Rate limit updated for user %d: %d requests/minute", uid, rl))
 	http.Redirect(w, r, "/admin/panel", http.StatusFound)
 }
 
@@ -814,30 +814,30 @@ func handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {
 // handleUpdateRateLimit: the same per-user POST shape, the same
 // flash-and-redirect on failure. Where rate limiting bounds speed
 // (requests/minute), quota bounds total consumption (tokens/day) — see the
-// header comment in quota.go for the split between the two.
+// header comment in internal/store/quota.go for the split between the two.
 //
 // SetQuota keys the column by user *name* because that is what the request
 // path and the usage aggregates key by; the uid in the route exists only so
 // the form target matches the other per-user actions.
 //
-// Registered in setupRouter (main.go) as /admin/set-quota/{uid:[0-9]+} (POST).
-func handleSetQuota(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+// Registered in Server.Routes as /admin/set-quota/{uid:[0-9]+} (POST).
+func (ws *Server) handleSetQuota(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	if !parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	user, err := st.UserByID(uid)
+	user, err := ws.store.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
 	}
 	// The input on the page is deliberately blank rather than prefilled with
 	// the current quota: DashboardData carries no per-user quota (the store.User
-	// struct does not have one, and main.go owns the struct), and blank is
+	// struct does not have one, and the store owns that struct), and blank is
 	// the honest "unlimited" state. An explicit 0 means the same thing.
 	raw := strings.TrimSpace(r.FormValue("quota_tokens"))
 	if raw == "" {
@@ -848,57 +848,57 @@ func handleSetQuota(w http.ResponseWriter, r *http.Request) {
 		// A negative budget is nonsense (SetQuota rejects it too), and a
 		// non-integer one is a typo that clamping would launder into a real
 		// budget the admin never meant.
-		addFlash(w, r, "error", "Token quota must be a whole number of tokens; 0 means unlimited")
+		ws.addFlash(w, r, "error", "Token quota must be a whole number of tokens; 0 means unlimited")
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
-	if err := st.SetQuota(user.Name, quota); err != nil {
+	if err := ws.store.SetQuota(user.Name, quota); err != nil {
 		slog.Error("set quota", "uid", uid, "user", user.Name, "err", err)
-		addFlash(w, r, "error", "Could not save the token quota — nothing was changed")
+		ws.addFlash(w, r, "error", "Could not save the token quota — nothing was changed")
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
 	slog.Info("Token quota set", "uid", uid, "user", user.Name, "quota", quota)
 	if quota == 0 {
-		addFlash(w, r, "success", fmt.Sprintf("Token quota for %s cleared: unlimited.", user.Name))
+		ws.addFlash(w, r, "success", fmt.Sprintf("Token quota for %s cleared: unlimited.", user.Name))
 	} else {
-		addFlash(w, r, "success", fmt.Sprintf("Token quota for %s set to %d tokens/day.", user.Name, quota))
+		ws.addFlash(w, r, "success", fmt.Sprintf("Token quota for %s set to %d tokens/day.", user.Name, quota))
 	}
 	http.Redirect(w, r, "/admin/panel", http.StatusFound)
 }
 
 // ─────────────────────────────── Help ─────────────────────────────────────────
 
-func handleAdminHelp(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminHelp(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !requirePasswordChanged(w, r) {
+	if !ws.requirePasswordChanged(w, r) {
 		return
 	}
-	renderPage(w, "help", HelpData{BaseData: newBaseData(w, r)})
+	ws.renderPage(w, "help", HelpData{BaseData: ws.newBaseData(w, r)})
 }
 
 // ─────────────────────────────── Logs ─────────────────────────────────────────
 
-func handleAdminLogs(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !requirePasswordChanged(w, r) {
+	if !ws.requirePasswordChanged(w, r) {
 		return
 	}
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	renderPage(w, "logs", LogsData{
-		BaseData: newBaseData(w, r),
+	ws.renderPage(w, "logs", LogsData{
+		BaseData: ws.newBaseData(w, r),
 		Search:   search,
 	})
 }
 
-func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
@@ -906,7 +906,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 	page := maxInt(1, queryInt(r, "page", 1))
 
-	total, err := st.RequestLogsCount(search)
+	total, err := ws.store.RequestLogsCount(search)
 	if err != nil {
 		slog.Error("getRequestLogsCount", "err", err)
 		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
@@ -917,7 +917,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	page = minInt(page, pages)
 	offset := (page - 1) * pageSize
 
-	slice, err := st.RequestLogsPage(search, pageSize, offset)
+	slice, err := ws.store.RequestLogsPage(search, pageSize, offset)
 	if err != nil {
 		slog.Error("getRequestLogsPage", "err", err)
 		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
@@ -934,15 +934,15 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	page := maxInt(1, queryInt(r, "page", 1))
 
-	entries := syslogBuf.Entries()
+	entries := ws.logs.Entries()
 	// Reverse (newest first)
 	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
 		entries[i], entries[j] = entries[j], entries[i]
@@ -977,13 +977,13 @@ func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	entries := syslogBuf.Entries()
+	entries := ws.logs.Entries()
 	// Reverse
 	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
 		entries[i], entries[j] = entries[j], entries[i]
@@ -1010,25 +1010,25 @@ func handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
 	cw.Flush()
 }
 
-func handleAdminSystemLogsReset(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleAdminSystemLogsReset(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
-	syslogBuf.Clear()
+	ws.logs.Clear()
 	slog.Info("System log buffer cleared by admin")
 	httpx.JSON(w, 200, map[string]bool{"ok": true})
 }
 
 // ─────────────────────────────── CSV Export ───────────────────────────────────
 
-func handleExport(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	rows, err := st.UserLogs(uid)
+	rows, err := ws.store.UserLogs(uid)
 	if err != nil {
 		slog.Error("getUserLogs", "err", err)
 		http.Error(w, "Internal server error", 500)
@@ -1047,7 +1047,7 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 	cw.Flush()
 
 	// Mark as exported in session
-	sess := getSession(r)
+	sess := ws.getSession(r)
 	sess.Values[fmt.Sprintf("exported_%d", uid)] = true
 	// The CSV is already written and flushed to the client. A lost flag only
 	// means the UI will offer the export again.
@@ -1055,13 +1055,13 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 	slog.Info("CSV export", "uid", uid)
 }
 
-func handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 
-	it, err := st.RequestLogRows(r.Context())
+	it, err := ws.store.RequestLogRows(r.Context())
 	if err != nil {
 		slog.Error("request_logs export", "err", err)
 		http.Error(w, "Internal server error", 500)
@@ -1102,25 +1102,25 @@ func handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Delete user ──────────────────────────────────
 
-func handleConfirmDelete(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleConfirmDelete(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	renderPage(w, "confirm_delete", ConfirmDeleteData{
-		BaseData: newBaseData(w, r),
+	ws.renderPage(w, "confirm_delete", ConfirmDeleteData{
+		BaseData: ws.newBaseData(w, r),
 		UID:      uid,
 	})
 }
 
-func handleDelete(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
 	uid := uidFromVars(r)
-	sess := getSession(r)
+	sess := ws.getSession(r)
 
 	exported, _ := sess.Values[fmt.Sprintf("exported_%d", uid)].(bool)
 	if !exported {
@@ -1128,7 +1128,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := st.DeleteUser(uid); err != nil {
+	if err := ws.store.DeleteUser(uid); err != nil {
 		slog.Error("deleteUser", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -1142,18 +1142,18 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Reset system ─────────────────────────────────
 
-func handleResetSystem(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleResetSystem(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if err := st.ResetSystem(); err != nil {
+	if err := ws.store.ResetSystem(); err != nil {
 		slog.Error("resetSystem", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
 	slog.Info("System reset: all logs and rate-limit entries cleared")
-	addFlash(w, r, "success", "System reset: all logs and rate-limit entries have been cleared.")
+	ws.addFlash(w, r, "success", "System reset: all logs and rate-limit entries have been cleared.")
 	// The reset already happened. This parse only feeds the redirect-target
 	// read below, which is guarded by an allow-list, so a malformed body
 	// falls through to the default target — the safe answer either way.
@@ -1172,8 +1172,8 @@ func handleResetSystem(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Users redirect ───────────────────────────────
 
-func handleUsers(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
@@ -1190,10 +1190,10 @@ func handleUsers(w http.ResponseWriter, r *http.Request) {
 // body does not stop the handler, it reaches it as silently-empty form values.
 // handleUpdateRateLimit, for one, would then read "" as the limit, fail the
 // Atoi, and clamp the user to 1 request per window without saying why.
-func parseAdminForm(w http.ResponseWriter, r *http.Request, back string) bool {
+func (ws *Server) parseAdminForm(w http.ResponseWriter, r *http.Request, back string) bool {
 	if err := r.ParseForm(); err != nil {
 		slog.Warn("malformed form submission", "path", r.URL.Path, "err", err)
-		addFlash(w, r, "error", "Could not read the submitted form. Please try again.")
+		ws.addFlash(w, r, "error", "Could not read the submitted form. Please try again.")
 		http.Redirect(w, r, back, http.StatusFound)
 		return false
 	}
@@ -1248,5 +1248,5 @@ func minInt(a, b int) int {
 	return b
 }
 
-// handleSetQuota is registered in setupRouter (main.go) as
+// handleSetQuota is registered in Server.Routes as
 // /admin/set-quota/{uid:[0-9]+} (POST), alongside the other per-user actions.

@@ -1,8 +1,8 @@
-package main
+package web
 
 import (
 	"gateway42/internal/engine"
-	"os"
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -191,7 +191,7 @@ func TestSidebarCarriesBrandNavAndLogout(t *testing.T) {
 // The stylesheet is not compiled against the templates, so a class the markup
 // uses and the CSS stopped defining is invisible to every other check here.
 func TestStylesheetDefinesTheLayoutClasses(t *testing.T) {
-	b, err := os.ReadFile("static/gateway42.css")
+	b, err := fs.ReadFile(staticFS, "static/gateway42.css")
 	if err != nil {
 		t.Fatalf("read stylesheet: %v", err)
 	}

@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"gateway42/internal/engine"
@@ -28,7 +28,7 @@ func TestEngineTestReportsUpstreamStatus(t *testing.T) {
 	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 0)})
 
 	rr := httptest.NewRecorder()
-	handleEngineTest(rr, requestWithSession(t, http.MethodGet, "/admin/engine-test",
+	testServer().handleEngineTest(rr, requestWithSession(t, http.MethodGet, "/admin/engine-test",
 		map[interface{}]interface{}{"admin": true}))
 
 	if f := flashesFrom(t, rr); !strings.Contains(f, "401") {
@@ -45,7 +45,7 @@ func TestEngineTestWithNothingSavedSaysToAddFirst(t *testing.T) {
 	useEngines(t, nil, nil)
 
 	rr := httptest.NewRecorder()
-	handleEngineTest(rr, requestWithSession(t, http.MethodGet, "/admin/engine-test",
+	testServer().handleEngineTest(rr, requestWithSession(t, http.MethodGet, "/admin/engine-test",
 		map[interface{}]interface{}{"admin": true}))
 
 	if f := flashesFrom(t, rr); !strings.Contains(f, "Add Engine") {

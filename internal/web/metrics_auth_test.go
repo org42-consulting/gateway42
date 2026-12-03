@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"gateway42/internal/metrics"
@@ -17,7 +17,7 @@ func withMetricsToken(t *testing.T, token string) {
 func scrape(t *testing.T, r *http.Request) int {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	metrics.Handler(cfg.MetricsToken, isAdminSession).ServeHTTP(rr, r)
+	metrics.Handler(cfg.MetricsToken, testServer().IsAdmin).ServeHTTP(rr, r)
 	return rr.Code
 }
 

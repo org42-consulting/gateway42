@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"gateway42/internal/store"
@@ -42,8 +42,8 @@ func quotaBarClass(used, limit int) string {
 // figures, each with its bar class. Wired into DashboardData.QuotaRows by
 // handleAdminPanel. Like store.DailyQuotas it returns nil when there is
 // nothing to show, which is what the template's {{if .QuotaRows}} tests.
-func buildQuotaRows(users []store.User) []QuotaRow {
-	qs := st.DailyQuotas(users)
+func (ws *Server) buildQuotaRows(users []store.User) []QuotaRow {
+	qs := ws.store.DailyQuotas(users)
 	if qs == nil {
 		return nil
 	}

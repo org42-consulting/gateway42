@@ -1,0 +1,183 @@
+// Package web is Gateway42's admin console: the login, dashboard, settings,
+// logs and help pages, client (user) management, engine and oMLX model
+// management, and the cookie sessions, flash messages and CSRF protection
+// they rely on.
+//
+// A Server holds everything those handlers need. main creates one, installs
+// its CSRF middleware in the shared chain and registers its routes.
+package web
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"html/template"
+	"io/fs"
+	"net/http"
+
+	"gateway42/internal/config"
+	"gateway42/internal/engine"
+	"gateway42/internal/httpx"
+	"gateway42/internal/logging"
+	"gateway42/internal/store"
+
+	"github.com/gorilla/mux"
+	"github.com/gorilla/sessions"
+)
+
+// Options are a Server's dependencies.
+type Options struct {
+	Config  config.Config
+	Store   *store.Store
+	Engines *engine.Registry
+	// Logs is the in-memory application log the System Logs page shows.
+	Logs *logging.Buffer
+
+	// The embedded asset trees: Templates holds templates/, Static holds
+	// static/, Images holds images/.
+	Templates fs.FS
+	Static    fs.FS
+	Images    fs.FS
+	// DevDir, when set (GW42_DEV_DIR), names a checkout whose templates/ and
+	// static/ are served instead of the embedded copies, re-read on every
+	// request, so an edit shows on the next reload with no rebuild.
+	// Development only.
+	DevDir string
+}
+
+// Server is the admin console.
+type Server struct {
+	cfg      config.Config
+	store    *store.Store
+	engines  *engine.Registry
+	logs     *logging.Buffer
+	sessions *sessions.CookieStore
+	login    *loginGuard
+
+	templateFS fs.FS
+	staticFS   fs.FS
+	imageFS    fs.FS
+	devDir     string
+	tmpls      map[string]*template.Template
+}
+
+// New returns a Server for opts, with its session store keyed and its page
+// templates parsed. A template that does not parse panics: the binary embeds
+// them, so that is a build defect, not a runtime condition.
+func New(opts Options) *Server {
+	ws := &Server{
+		cfg:        opts.Config,
+		store:      opts.Store,
+		engines:    opts.Engines,
+		logs:       opts.Logs,
+		sessions:   newSessionStore(opts.Config),
+		login:      &loginGuard{},
+		templateFS: opts.Templates,
+		staticFS:   opts.Static,
+		imageFS:    opts.Images,
+		devDir:     opts.DevDir,
+	}
+	ws.initTemplates()
+	return ws
+}
+
+// newSessionStore builds the cookie store. The second key turns on AES
+// encryption: with the hash key alone the cookie is only signed, so its
+// contents — CSRF token, flash messages — are readable by anything that can
+// see the cookie.
+//
+// With GW42_SESSION_KEY set, both keys are derived from it (one SHA-256 per
+// key, domain-separated by suffix, so the two 32-byte keys never share bytes)
+// and sessions survive a restart. Unset, the keys are random and a restart
+// logs everyone out, as before.
+func newSessionStore(cfg config.Config) *sessions.CookieStore {
+	var hashKey, blockKey []byte
+	if cfg.SessionKey != "" {
+		h := sha256.Sum256([]byte(cfg.SessionKey + "|hash"))
+		b := sha256.Sum256([]byte(cfg.SessionKey + "|block"))
+		hashKey, blockKey = h[:], b[:]
+	} else {
+		hashKey = make([]byte, 32)
+		blockKey = make([]byte, 32)
+		rand.Read(hashKey)
+		rand.Read(blockKey)
+	}
+	store := sessions.NewCookieStore(hashKey, blockKey)
+	store.Options = &sessions.Options{
+		MaxAge:   cfg.SessionTTL,
+		HttpOnly: true,
+		Secure:   cfg.TLSCert != "" && cfg.TLSKey != "",
+		Path:     "/",
+		// Lax, set explicitly: the zero value of http.SameSite omits the
+		// attribute entirely, which leaves the behaviour up to each browser's
+		// default. Lax stops the cookie riding along on cross-site POSTs,
+		// which is the CSRF vector, while still surviving ordinary top-level
+		// navigation to the admin panel.
+		SameSite: http.SameSiteLaxMode,
+	}
+	return store
+}
+
+// clientIP is the caller's address as the console logs it.
+func (ws *Server) clientIP(r *http.Request) string {
+	return httpx.ClientIP(r, ws.cfg.TrustedProxies)
+}
+
+// Assets registers the public image and stylesheet routes. They sit outside
+// any session: the login page needs them before there is one.
+func (ws *Server) Assets(r *mux.Router) {
+	imgSub, _ := fs.Sub(ws.imageFS, "images")
+	r.PathPrefix("/images/").Handler(
+		http.StripPrefix("/images/", http.FileServer(http.FS(imgSub))),
+	)
+
+	staticSub, _ := fs.Sub(ws.assetFS(ws.staticFS), "static")
+	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
+	if ws.devDir != "" {
+		// Make the browser re-fetch CSS/JS on every reload while editing.
+		inner := staticHandler
+		staticHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			inner.ServeHTTP(w, r)
+		})
+	}
+	r.PathPrefix("/static/").Handler(staticHandler)
+}
+
+// Routes registers the console's pages and actions on r.
+func (ws *Server) Routes(r *mux.Router) {
+	// Public
+	r.HandleFunc("/", ws.handleIndex).Methods("GET")
+	r.HandleFunc("/admin", ws.handleAdminLogin).Methods("POST")
+	r.HandleFunc("/logout", ws.handleLogout).Methods("POST")
+
+	// Admin UI
+	r.HandleFunc("/admin/panel", ws.handleAdminPanel).Methods("GET")
+	r.HandleFunc("/admin/panel/engines", ws.handleAdminPanelEngines).Methods("GET")
+	r.HandleFunc("/admin/settings-page", ws.handleAdminSettingsPage).Methods("GET")
+	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
+	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")
+	r.HandleFunc("/admin/omlx-download-stream", ws.handleOMLXDownloadStream).Methods("GET")
+	r.HandleFunc("/admin/omlx-model-action", ws.handleOMLXModelAction).Methods("POST")
+	r.HandleFunc("/admin/engine-settings", ws.handleEngineSettings).Methods("POST")
+	r.HandleFunc("/admin/engine-remove", ws.handleRemoveEngine).Methods("POST")
+	r.HandleFunc("/admin/omlx-search", ws.handleOMLXSearch).Methods("GET")
+	r.HandleFunc("/admin/change-password", ws.handleChangePassword).Methods("POST")
+	r.HandleFunc("/admin/help", ws.handleAdminHelp).Methods("GET")
+	r.HandleFunc("/admin/logs", ws.handleAdminLogs).Methods("GET")
+	r.HandleFunc("/admin/logs/data", ws.handleAdminLogsData).Methods("GET")
+	r.HandleFunc("/admin/logs/system", ws.handleAdminSystemLogs).Methods("GET")
+	r.HandleFunc("/admin/logs/system/export", ws.handleAdminSystemLogsExport).Methods("GET")
+	r.HandleFunc("/admin/logs/system/reset", ws.handleAdminSystemLogsReset).Methods("POST")
+	r.HandleFunc("/admin/export-logs", ws.handleExportAllLogs).Methods("GET")
+	r.HandleFunc("/admin/reset-system", ws.handleResetSystem).Methods("POST")
+	r.HandleFunc("/admin/reset/{uid:[0-9]+}", ws.handleAdminResetKey).Methods("POST")
+	r.HandleFunc("/admin/update-rate-limit/{uid:[0-9]+}", ws.handleUpdateRateLimit).Methods("POST")
+	r.HandleFunc("/admin/set-quota/{uid:[0-9]+}", ws.handleSetQuota).Methods("POST")
+
+	r.HandleFunc("/register", ws.handleRegister).Methods("POST")
+	r.HandleFunc("/toggle/{uid:[0-9]+}", ws.handleToggle).Methods("POST")
+	r.HandleFunc("/export/{uid:[0-9]+}", ws.handleExport).Methods("GET")
+	r.HandleFunc("/confirm-delete/{uid:[0-9]+}", ws.handleConfirmDelete).Methods("GET")
+	r.HandleFunc("/delete/{uid:[0-9]+}", ws.handleDelete).Methods("POST")
+	r.HandleFunc("/users", ws.handleUsers).Methods("GET")
+}

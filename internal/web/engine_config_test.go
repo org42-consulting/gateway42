@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"gateway42/internal/engine"

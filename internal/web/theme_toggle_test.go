@@ -1,6 +1,7 @@
-package main
+package web
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -43,18 +44,18 @@ func TestPagesCarryThemeToggle(t *testing.T) {
 }
 
 func TestThemeAssetsEmbedded(t *testing.T) {
-	js, err := staticFS.ReadFile("static/js/theme.js")
+	js, err := fs.ReadFile(staticFS, "static/js/theme.js")
 	if err != nil {
 		t.Fatalf("theme.js not embedded: %v", err)
 	}
 	if !strings.Contains(string(js), "getElementById('darkModeToggle')") {
 		t.Error("theme.js does not wire the darkModeToggle button")
 	}
-	if _, err := imageFS.ReadFile("images/gw42-color.png"); err != nil {
+	if _, err := fs.ReadFile(imageFS, "images/gw42-color.png"); err != nil {
 		t.Errorf("colour logo not embedded: %v", err)
 	}
 	// Both themes and the toggle's styling come from the vendored org42.net sheet.
-	css, err := staticFS.ReadFile("static/org42.css")
+	css, err := fs.ReadFile(staticFS, "static/org42.css")
 	if err != nil {
 		t.Fatal(err)
 	}

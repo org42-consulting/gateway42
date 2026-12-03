@@ -1,6 +1,7 @@
-package main
+package web
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,7 @@ func TestPagesLoadSharedPagination(t *testing.T) {
 		t.Error("settings page has no search-pagination container")
 	}
 
-	js, err := staticFS.ReadFile("static/js/pagination.js")
+	js, err := fs.ReadFile(staticFS, "static/js/pagination.js")
 	if err != nil {
 		t.Fatalf("pagination.js not embedded: %v", err)
 	}

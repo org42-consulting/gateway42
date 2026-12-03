@@ -12,7 +12,7 @@ import (
 // cannot inherit a stale expiry and be rejected on first use.
 //
 // The returned key is the new plaintext key — shown to the admin once and
-// never stored (only its SHA-256 hash is, via sha256Hex, the same hashing
+// never stored (only its SHA-256 hash is, via auth.HashAPIKey, the same hashing
 // used when keys are first created).
 func (s *Store) RotateAPIKey(userID int) (newKey string, err error) {
 	newPlain := auth.GenerateAPIKey()

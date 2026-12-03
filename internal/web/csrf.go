@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"crypto/rand"
@@ -16,7 +16,7 @@ import (
 // browser attach, so those routes are exempt — adding a token requirement there
 // would break every OpenAI SDK client for no security gain.
 //
-// Defence is layered: SameSite=Lax on the session cookie (set in main.go) stops
+// Defence is layered: SameSite=Lax on the session cookie (set in newSessionStore, server.go) stops
 // the browser sending credentials on cross-site POSTs at all, and the token
 // below catches anything that slips past — older browsers, and same-site
 // subdomain attacks that SameSite does not cover.
@@ -30,8 +30,8 @@ const (
 // csrfToken returns this session's CSRF token, minting and persisting one on
 // first use. Safe to call on every page render; it only writes a cookie when
 // the token is new.
-func csrfToken(w http.ResponseWriter, r *http.Request) string {
-	sess := getSession(r)
+func (ws *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	sess := ws.getSession(r)
 	if tok, ok := sess.Values[csrfSessionKey].(string); ok && tok != "" {
 		return tok
 	}
@@ -53,16 +53,16 @@ func csrfToken(w http.ResponseWriter, r *http.Request) string {
 	return tok
 }
 
-// csrfMiddleware rejects state-changing requests that do not carry the
+// CSRF rejects state-changing requests that do not carry the
 // session's token. It must run before any handler that mutates state.
-func csrfMiddleware(next http.Handler) http.Handler {
+func (ws *Server) CSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !csrfProtected(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		want, _ := getSession(r).Values[csrfSessionKey].(string)
+		want, _ := ws.getSession(r).Values[csrfSessionKey].(string)
 		got := r.Header.Get(csrfHeaderName)
 		if got == "" {
 			// ParseForm consumes the body. Every protected route here reads
@@ -78,7 +78,7 @@ func csrfMiddleware(next http.Handler) http.Handler {
 		}
 
 		if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
-			slog.Warn("csrf: rejected request", "path", r.URL.Path, "ip", clientIP(r))
+			slog.Warn("csrf: rejected request", "path", r.URL.Path, "ip", ws.clientIP(r))
 			http.Error(w, "CSRF token missing or invalid — reload the page and retry.",
 				http.StatusForbidden)
 			return
@@ -91,7 +91,7 @@ func csrfMiddleware(next http.Handler) http.Handler {
 // of state-changing admin request that cannot be a POST: a model pull, which
 // streams its progress over EventSource, and EventSource only issues GETs.
 //
-// csrfMiddleware deliberately exempts GETs, and SameSite=Lax still sends the
+// CSRF deliberately exempts GETs, and SameSite=Lax still sends the
 // session cookie on a top-level cross-site navigation — so without this a link
 // on any page the admin opens could start a multi-gigabyte download.
 //
@@ -99,8 +99,8 @@ func csrfMiddleware(next http.Handler) http.Handler {
 // proxy logs), but it is the same per-session token the forms already embed in
 // the page, and the pull response is an event stream with no links to leak it
 // through a Referer.
-func csrfQueryValid(r *http.Request) bool {
-	want, _ := getSession(r).Values[csrfSessionKey].(string)
+func (ws *Server) csrfQueryValid(r *http.Request) bool {
+	want, _ := ws.getSession(r).Values[csrfSessionKey].(string)
 	got := r.URL.Query().Get(csrfFormField)
 	return want != "" && subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
 }

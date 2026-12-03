@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Tests for runSQLiteMaintenance (db.go): PRAGMA optimize always, VACUUM only
+// Tests for RunMaintenance (db.go): PRAGMA optimize always, VACUUM only
 // when the freelist grows past its 1000-page threshold. The function reports
 // problems only through logs, so every assertion here is behavioral: the
 // freelist count, the database file size, and the database's continued

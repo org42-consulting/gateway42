@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"encoding/json"
@@ -14,7 +14,7 @@ import (
 func TestAdminPanelEnginesRequiresSession(t *testing.T) {
 	withSessionStore(t)
 	rec := httptest.NewRecorder()
-	handleAdminPanelEngines(rec, httptest.NewRequest(http.MethodGet, "/admin/panel/engines", nil))
+	testServer().handleAdminPanelEngines(rec, httptest.NewRequest(http.MethodGet, "/admin/panel/engines", nil))
 	if rec.Code != 401 {
 		t.Errorf("status = %d, want 401 without an admin session", rec.Code)
 	}
@@ -30,7 +30,7 @@ func TestAdminPanelEnginesServesProbeCache(t *testing.T) {
 	engineReg.Probe(1, fake)
 
 	rec := httptest.NewRecorder()
-	handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))
+	testServer().handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -70,7 +70,7 @@ func TestAdminPanelEnginesEmptyFleet(t *testing.T) {
 	useEngines(t, []engine.Config{}, map[int]engine.Engine{})
 
 	rec := httptest.NewRecorder()
-	handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))
+	testServer().handleAdminPanelEngines(rec, adminGet(t, "/admin/panel/engines"))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}

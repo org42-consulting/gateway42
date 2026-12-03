@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http"
@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Tests for the admin default-password guard: isDefaultPassword /
-// mustChangePassword / SetMustChangePassword (auth.go) and the
+// Tests for the admin default-password guard: auth.IsDefaultPassword /
+// Store.MustChangePassword / SetMustChangePassword (internal/store) and the
 // requirePasswordChanged redirect applied by the admin panel (handlers.go).
 
 // With the flag set, the admin panel must hand the admin to the settings page

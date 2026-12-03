@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"sync"
@@ -50,10 +50,6 @@ type loginGuard struct {
 	lockout      time.Duration // 0 until the first breach; doubles per breach after
 	blockedUntil time.Time
 }
-
-// adminLogin is a pointer rather than a value so that swapping the guard — as a
-// test does to isolate itself — reassigns an address instead of copying a mutex.
-var adminLogin = &loginGuard{}
 
 // allow reports whether an attempt may be authenticated now, and for how long
 // to hold off when it may not. Callers must check this before hashing: the

@@ -1,6 +1,7 @@
-package main
+package web
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -59,7 +60,7 @@ func TestDashboardHasHeroNet(t *testing.T) {
 
 func assertHeroNetEmbedded(t *testing.T) {
 	t.Helper()
-	js, err := staticFS.ReadFile("static/js/hero-net.js")
+	js, err := fs.ReadFile(staticFS, "static/js/hero-net.js")
 	if err != nil {
 		t.Fatalf("hero-net.js not embedded: %v", err)
 	}

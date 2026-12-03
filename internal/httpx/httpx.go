@@ -185,8 +185,8 @@ func ipInTrustedProxies(ip net.IP, proxies []string) bool {
 // Recovery returns middleware that turns a panic in any handler below it into
 // a response instead of an abruptly closed connection. It runs inside the
 // metrics middleware so that the status it writes is on the recorder before
-// the metrics are read; see the ordering comment on the middleware chain in
-// main.go.
+// the metrics are read; see the ordering comment on middlewareChain in the
+// gateway's main package.
 //
 // onPanic, when not nil, is told about each recovered panic. The gateway
 // counts them there, separately from the status metric, because that metric

@@ -308,7 +308,7 @@ func (reg *Registry) AdaptersByType(t string) []Engine {
 //
 // Ollama was a third type with its own adapter and wire translation; it was
 // replaced by oMLX. Engines saved with it are moved to TypeOpenAICompat on
-// Ollama's OpenAI-compatible /v1 endpoint at startup (engine_migration.go).
+// Ollama's OpenAI-compatible /v1 endpoint at startup (migration.go).
 const (
 	TypeOMLX         = "omlx"
 	TypeOpenAICompat = "openai_compat"

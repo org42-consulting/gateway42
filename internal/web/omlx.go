@@ -1,4 +1,4 @@
-package main
+package web
 
 // oMLX model management.
 //
@@ -39,8 +39,8 @@ import (
 
 // handleOMLXSearch serves GET /admin/omlx-search?q=…[&engine_id=…]: MLX
 // models on Hugging Face, searched by the oMLX engine.
-func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 		return
 	}
@@ -50,9 +50,9 @@ func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
-	a := engineReg.OMLXEngine(engineID)
+	a := ws.engines.OMLXEngine(engineID)
 	if a == nil {
-		httpx.JSON(w, http.StatusOK, map[string]string{"error": engineReg.NoOMLXEngineError("No oMLX engine configured")})
+		httpx.JSON(w, http.StatusOK, map[string]string{"error": ws.engines.NoOMLXEngineError("No oMLX engine configured")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -106,13 +106,13 @@ var omlxDownloadPoll = time.Second
 //
 // The download is oMLX's background task: a closed page stops the progress
 // stream, not the download.
-func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 		return
 	}
-	if !csrfQueryValid(r) {
-		slog.Warn("csrf: rejected download", "ip", clientIP(r))
+	if !ws.csrfQueryValid(r) {
+		slog.Warn("csrf: rejected download", "ip", ws.clientIP(r))
 		httpx.JSON(w, http.StatusForbidden,
 			map[string]string{"error": "CSRF token missing or invalid — reload the page and retry."})
 		return
@@ -145,9 +145,9 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
-	a := engineReg.OMLXEngine(engineID)
+	a := ws.engines.OMLXEngine(engineID)
 	if a == nil {
-		finish(map[string]string{"error": engineReg.NoOMLXEngineError("No matching oMLX engine configured")})
+		finish(map[string]string{"error": ws.engines.NoOMLXEngineError("No matching oMLX engine configured")})
 		return
 	}
 
@@ -168,7 +168,7 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 
 	// Whatever the download achieved, the engine's model list may change;
 	// dropping the probe cache makes a finished model routable at once.
-	defer engineReg.Changed()
+	defer ws.engines.Changed()
 
 	tick := time.NewTicker(omlxDownloadPoll)
 	defer tick.Stop()
@@ -224,16 +224,16 @@ func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 
 // handleOMLXModelAction serves POST /admin/omlx-model-action with model,
 // engine_id and action = load | unload | delete.
-func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
-	if !isAdminSession(r) {
+func (ws *Server) handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
 		return
 	}
 	back := func(category, msg string) {
-		addFlash(w, r, category, msg)
+		ws.addFlash(w, r, category, msg)
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 	}
 	model := strings.TrimSpace(r.FormValue("model"))
@@ -243,9 +243,9 @@ func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wantID, _ := strconv.Atoi(r.FormValue("engine_id"))
-	a := engineReg.OMLXEngine(wantID)
+	a := ws.engines.OMLXEngine(wantID)
 	if a == nil {
-		back("error", engineReg.NoOMLXEngineError("No matching oMLX engine configured"))
+		back("error", ws.engines.NoOMLXEngineError("No matching oMLX engine configured"))
 		return
 	}
 	escaped := url.PathEscape(model)
@@ -272,7 +272,7 @@ func handleOMLXModelAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The model list (delete) or its status (load, unload) changed.
-	engineReg.Changed()
+	ws.engines.Changed()
 	slog.Info("omlx model action", "action", action, "model", model, "engine", a.Name())
 	back("success", fmt.Sprintf("Model '%s' %s on %s.", model, done, a.Name()))
 }

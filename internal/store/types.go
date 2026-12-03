@@ -9,7 +9,7 @@ type User struct {
 	RateLimit int
 	CreatedAt string
 	// KeyExpiresAt is an optional expiry for the current key
-	// (RFC3339 UTC, "" = no expiry). auth.go/s.w.go check it on every lookup
+	// (RFC3339 UTC, "" = no expiry). UserByAPIKey checks it on every lookup
 	// via auth.KeyIsExpired, so it has to reach the handlers in the struct, not
 	// just be scanned into a throwaway row.
 	KeyExpiresAt string

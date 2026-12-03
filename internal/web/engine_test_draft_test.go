@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"encoding/json"
@@ -30,7 +30,7 @@ func fakeOpenAI(t *testing.T, key string) *httptest.Server {
 func testDraft(t *testing.T, form url.Values) (ok bool, msg string) {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	handleEngineTestDraft(rr, adminPost(t, "/admin/engine-test-draft", form))
+	testServer().handleEngineTestDraft(rr, adminPost(t, "/admin/engine-test-draft", form))
 	var out struct {
 		OK      bool   `json:"ok"`
 		Message string `json:"message"`

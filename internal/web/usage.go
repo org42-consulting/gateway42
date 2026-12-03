@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 )
 
 // The dashboard's token-usage panel. Everything here is derived from
-// request_logs at render time (see getUsageByClient) — usage is captured once,
+// request_logs at render time (see Store.UsageByClient) — usage is captured once,
 // on the existing audit path, and this file only reshapes it.
 
 // usageWindows maps the dashboard's window selector to an age cutoff. An
