@@ -97,17 +97,15 @@ func TestDashboardRendersSummary(t *testing.T) {
 		`1 of 1`,
 		`1,200`,
 		`900 in · 300 out`,
+		`<h1 class="page-title">`, // the header shows the eyebrow and headline
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
 	}
-	// The header shows only the eyebrow and actions: the headline and lede are
-	// commented out in dashboard.html, and html/template strips comments, so
-	// neither reaches the page.
-	for _, unwanted := range []string{`class="page-title"`, `class="dash-lede"`} {
-		if strings.Contains(out, unwanted) {
-			t.Errorf("dashboard renders %q; the header headline and lede are hidden", unwanted)
-		}
+	// The lede stays hidden: it is commented out in dashboard.html, and
+	// html/template strips comments, so it never reaches the page.
+	if strings.Contains(out, `class="dash-lede"`) {
+		t.Error(`dashboard renders class="dash-lede"; the header lede is hidden`)
 	}
 }
