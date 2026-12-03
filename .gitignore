@@ -50,3 +50,5 @@ gateway42
 ssl/
 tls/
 
+# Playwright MCP screenshots and console logs (local only)
+.playwright-mcp/
