@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/api"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
-	"gateway42/internal/reqlog"
 	"gateway42/internal/store"
 	"html/template"
 	"io/fs"
@@ -139,6 +139,7 @@ type APIKeyData struct {
 var (
 	st           *store.Store
 	engineReg    *engine.Registry
+	apiSrv       *api.Server
 	sessionStore *sessions.CookieStore
 	syslogBuf    *logging.Buffer
 	tmpls        map[string]*template.Template
@@ -316,7 +317,7 @@ func startBackgroundTasks() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 		for range ticker.C {
-			sweepIdleLimiters()
+			apiSrv.SweepIdleLimiters()
 		}
 	}()
 
@@ -366,164 +367,7 @@ func runLogPrune() {
 
 // ─────────────────────────────── CORS ─────────────────────────────────────────
 
-var corsHeaders = map[string]string{
-	"Access-Control-Allow-Origin":  "*",
-	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-	"Access-Control-Allow-Headers": "Authorization, Content-Type, X-Api-Key, Anthropic-Version, Anthropic-Beta",
-	"Access-Control-Max-Age":       "86400",
-}
-
 // ─────────────────────────────── Request logging ──────────────────────────────
-
-// userCtxKey is the context key under which the authenticated store.User is stored
-// by apiAuthMiddleware. Handlers retrieve via userFromContext.
-type userCtxKey struct{}
-
-func userFromContext(r *http.Request) *store.User {
-	u, _ := r.Context().Value(userCtxKey{}).(*store.User)
-	return u
-}
-
-// apiAuthMiddleware resolves the Bearer-token user once for /v1/* routes and
-// stores it in the request context. Downstream handlers and the request
-// logger read it back from context instead of re-resolving — halving DB/cache
-// lookups on the hot path.
-func apiAuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") || r.Method == http.MethodOptions {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// Errors on the Anthropic routes use Anthropic's envelope: Claude Code
-		// parses error.type to decide whether to re-prompt for credentials.
-		writeErr := apiErrorWriter(writeOpenAIError)
-		if strings.HasPrefix(r.URL.Path, "/v1/messages") {
-			writeErr = writeAnthropicError
-		}
-		key := apiKeyFromRequest(r)
-		if key == "" {
-			writeErr(w, http.StatusUnauthorized, "Missing API key", "authentication_error")
-			return
-		}
-		u, err := st.UserByAPIKey(key)
-		if err != nil || u == nil || u.Status != "active" {
-			writeErr(w, http.StatusUnauthorized, "Invalid API key", "authentication_error")
-			return
-		}
-		ctx := context.WithValue(r.Context(), userCtxKey{}, u)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-// rateLimitMiddleware enforces the caller's per-minute limit for every /v1/*
-// route, so a client over its limit is turned away before it reaches a
-// handler — including /v1/models, which previously had no inline check and
-// was the one /v1 endpoint a client could hammer for free.
-//
-// It sits after apiAuthMiddleware in the chain and reads the user from the
-// context that middleware installed: there is nothing to rate-limit when the
-// user is absent, because auth has already answered (a /v1/ request without
-// a valid key never passes apiAuthMiddleware). The error envelope follows
-// the path exactly as apiAuthMiddleware picks its writer: Anthropic clients
-// read error.type to decide how to react.
-//
-// No Retry-After header: the token bucket refills gradually across the
-// minute rather than resetting at a known instant, so any single value
-// would be a guess. A client that backs off briefly will find room; telling
-// it a specific time it cannot be true would be worse.
-func rateLimitMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") || r.Method == http.MethodOptions {
-			next.ServeHTTP(w, r)
-			return
-		}
-		user := userFromContext(r)
-		if user == nil {
-			// Auth already rejected this request (or the path is not one it
-			// guards); there is no identity to limit.
-			next.ServeHTTP(w, r)
-			return
-		}
-		writeErr := apiErrorWriter(writeOpenAIError)
-		if strings.HasPrefix(r.URL.Path, "/v1/messages") {
-			writeErr = writeAnthropicError
-		}
-		if !defaultLimiter.Allow(user.ID, user.RateLimit) {
-			// Same counter the inline checks fed before the middleware took
-			// over, so /metrics does not show a gap in the move.
-			metrics.RateLimited.Inc()
-			writeErr(w, http.StatusTooManyRequests, "Rate limit exceeded", "rate_limit_error")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// apiKeyFromRequest extracts the caller's Gateway42 API key, or "" if none.
-//
-// OpenAI SDKs send "Authorization: Bearer <key>". Anthropic SDKs — and so
-// Claude Code — send "x-api-key: <key>" when configured with
-// ANTHROPIC_API_KEY, and Bearer only with ANTHROPIC_AUTH_TOKEN.
-//
-// x-api-key is accepted on the Anthropic routes only: each protocol's clients
-// keep to their own wire format, so an OpenAI-path request that forgot
-// Authorization still fails loudly instead of authenticating through a header
-// some proxies strip or log differently. Bearer is checked first on every
-// path, so when a client sends both, the Bearer identity wins.
-func apiKeyFromRequest(r *http.Request) string {
-	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
-		return auth[7:]
-	}
-	if strings.HasPrefix(r.URL.Path, "/v1/messages") {
-		return r.Header.Get("x-api-key")
-	}
-	return ""
-}
-
-func requestLoggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		detail, r := reqlog.New(r)
-		// The client sees the same id the audit row stores, so an error it
-		// displays traces to exactly one row: search the id on the Logs page.
-		w.Header().Set("X-Request-ID", detail.ID)
-		// Same id into the log context: app-log lines emitted with this
-		// request's context pick it up via logging.WithRequestID, so a line and
-		// the audit row it belongs to share one join key.
-		r = r.WithContext(logging.WithRequestID(r.Context(), detail.ID))
-
-		rec := httpx.EnsureRecorder(w)
-
-		// Deferred, so a panic below still produces an audit row. This layer sits
-		// inside recoveryMiddleware, so at this point the 500 has not been written
-		// yet — panicStatus supplies the status recovery is about to present,
-		// rather than the 200 the recorder still holds.
-		panicking := true
-		defer func() {
-			detail.Duration = time.Since(detail.Start)
-			status := rec.Status()
-			if panicking {
-				status = httpx.PanicStatus(rec)
-			}
-
-			var userName string
-			if u := userFromContext(r); u != nil {
-				userName = u.Name
-			}
-
-			// Non-blocking: enqueueRequestLog drops on overflow rather than
-			// spawning unbounded goroutines.
-			auditLog.InsertRequestLog(r.Method, r.URL.Path, clientIP(r), userName, status, detail)
-		}()
-
-		next.ServeHTTP(rec, r)
-		panicking = false
-	})
-}
 
 // ─────────────────────────────── Router ───────────────────────────────────────
 
@@ -551,13 +395,13 @@ func setupRouter() *mux.Router {
 	r.PathPrefix("/static/").Handler(staticHandler)
 
 	// CORS preflight
-	r.PathPrefix("/v1/").Methods("OPTIONS").HandlerFunc(handleCorsPreflight)
+	r.PathPrefix("/v1/").Methods("OPTIONS").HandlerFunc(api.HandleCorsPreflight)
 
 	r.Use(middlewareChain()...)
 
 	// Public
 	r.HandleFunc("/", handleIndex).Methods("GET")
-	r.HandleFunc("/health", handleHealth).Methods("GET")
+	r.HandleFunc("/health", api.HandleHealth).Methods("GET")
 	r.HandleFunc("/admin", handleAdminLogin).Methods("POST")
 	r.HandleFunc("/logout", handleLogout).Methods("POST")
 
@@ -592,37 +436,13 @@ func setupRouter() *mux.Router {
 	r.HandleFunc("/delete/{uid:[0-9]+}", handleDelete).Methods("POST")
 	r.HandleFunc("/users", handleUsers).Methods("GET")
 
-	// OpenAI-compatible API
-	r.HandleFunc("/v1/models", handleListModels).Methods("GET")
-	r.HandleFunc("/v1/whoami", handleWhoami).Methods("GET")
-	r.HandleFunc("/v1/chat/completions", handleChatCompletions).Methods("POST")
-	r.HandleFunc("/v1/embeddings", handleEmbeddings).Methods("POST")
-	r.HandleFunc("/v1/mcp/tools", handleMCPTools).Methods("GET")
-	r.HandleFunc("/v1/mcp/servers", handleMCPServers).Methods("GET")
-	r.HandleFunc("/v1/mcp/execute", handleMCPExecute).Methods("POST")
-	for _, p := range passthroughPaths {
-		r.HandleFunc(p, handlePassthrough).Methods("POST")
-	}
-
-	// Anthropic Messages API (Claude Code, Anthropic SDKs)
-	r.HandleFunc("/v1/messages", handleMessages).Methods("POST")
-	r.HandleFunc("/v1/messages/count_tokens", handleCountTokens).Methods("POST")
+	// The /v1 API: OpenAI-compatible routes and the Anthropic Messages API.
+	apiSrv.Routes(r)
 
 	// Prometheus metrics (admin session required).
 	r.Handle("/metrics", metrics.Handler(cfg.MetricsToken, isAdminSession)).Methods("GET")
 
 	return r
-}
-
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/v1/") {
-			for k, v := range corsHeaders {
-				w.Header().Set(k, v)
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // middlewareChain is the middleware stack applied to every route, outermost
@@ -655,11 +475,11 @@ func middlewareChain() []mux.MiddlewareFunc {
 	return []mux.MiddlewareFunc{
 		metrics.Middleware,
 		httpx.Recovery(func(r *http.Request) { metrics.Panics.WithLabelValues(metrics.PathBucket(r.URL.Path)).Inc() }),
-		corsMiddleware,
-		apiAuthMiddleware,
-		rateLimitMiddleware,
+		api.CORS,
+		apiSrv.Auth,
+		apiSrv.RateLimit,
 		csrfMiddleware,
-		requestLoggingMiddleware,
+		apiSrv.RequestLog,
 	}
 }
 
@@ -731,10 +551,6 @@ func main() {
 		slog.Error("Database initialization failed", "err", err)
 		os.Exit(1)
 	}
-	st.OnUserLimitsChanged = dropUserLimiter
-	st.OnReset = resetAllLimiters
-	auditLog = st
-
 	// Engine cache (engines + their HTTP adapters). No engines configured yet
 	// is not an error; one here means the list could not be read, so the
 	// gateway starts with none rather than refusing to start.
@@ -743,6 +559,12 @@ func main() {
 		Concurrency:        cfg.UpstreamConcurrency,
 		UpstreamTimeoutSec: cfg.UpstreamTimeoutSec,
 	})
+
+	// The /v1 API. The store tells its rate limiter when a user's limit
+	// changes or the system is reset, so in-memory buckets follow suit.
+	apiSrv = api.New(api.Options{Config: cfg, Store: st, Engines: engineReg})
+	st.OnUserLimitsChanged = apiSrv.DropUserLimiter
+	st.OnReset = apiSrv.ResetLimiters
 	if n, err := engineReg.MigrateLegacy(); err != nil {
 		slog.Error("could not migrate legacy engines", "err", err)
 	} else if n > 0 {

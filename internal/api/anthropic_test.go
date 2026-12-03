@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"encoding/json"
@@ -70,7 +70,7 @@ func TestAnthropicToOpenAIToolOnlyTurnHasNullContent(t *testing.T) {
 		{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}
 	]}`).(map[string]interface{})
 	_, msgs := anthropicToOpenAI(body)
-	clean := sanitizeMessages(msgs)
+	clean := testServer().sanitizeMessages(msgs)
 	if len(clean) != 1 || clean[0]["content"] != nil {
 		t.Fatalf("tool-only assistant turn = %v, want null content", clean)
 	}
@@ -195,7 +195,7 @@ func TestAnthropicErrorTypes(t *testing.T) {
 // Claude Code reads error.type from the Anthropic envelope; an OpenAI-shaped
 // 401 on /v1/messages left it unable to tell a bad key from a server fault.
 func TestAuthErrorShapeFollowsPath(t *testing.T) {
-	h := apiAuthMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	h := testServer().Auth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("handler reached without a key")
 	}))
 	for path, want := range map[string]string{
@@ -223,7 +223,7 @@ func TestAPIKeyHeaderFollowsPath(t *testing.T) {
 	}
 
 	var gotUser *store.User
-	h := apiAuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := testServer().Auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser = userFromContext(r)
 		w.WriteHeader(http.StatusOK)
 	}))

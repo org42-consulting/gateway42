@@ -1,4 +1,4 @@
-package main
+package api
 
 // Anthropic Messages API front-end.
 //

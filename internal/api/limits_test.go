@@ -1,4 +1,4 @@
-package main
+package api
 
 // What the gateway must not change about a request's size: the output budget
 // (max_tokens) and the conversation it carries (the context window). Claude
@@ -16,7 +16,7 @@ import (
 func TestMaxTokensPassesThroughUnchanged(t *testing.T) {
 	body := decodeJSON(t, `{"model":"m","max_tokens":64000,"messages":[{"role":"user","content":"hi"}]}`).(map[string]interface{})
 	data, raw := anthropicToOpenAI(body)
-	msgs := sanitizeMessages(raw)
+	msgs := testServer().sanitizeMessages(raw)
 
 	compat, _ := json.Marshal(openAICompatRequest(data, msgs))
 	if !strings.Contains(string(compat), `"max_tokens":64000`) {
@@ -28,7 +28,7 @@ func TestMaxTokensPassesThroughUnchanged(t *testing.T) {
 func TestNoMaxTokensInventedWhenAbsent(t *testing.T) {
 	body := decodeJSON(t, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`).(map[string]interface{})
 	data, raw := anthropicToOpenAI(body)
-	msgs := sanitizeMessages(raw)
+	msgs := testServer().sanitizeMessages(raw)
 	b := mustJSON(t, openAICompatRequest(data, msgs))
 	if strings.Contains(string(b), "max_tokens") || strings.Contains(string(b), "max_completion_tokens") {
 		t.Errorf("gateway invented a length limit: %s", b)
@@ -53,7 +53,7 @@ func TestRequestBodyBoundIsIndependentOfMessageLength(t *testing.T) {
 	decode := func() int {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(big))
-		if _, ok := decodeAPIBody(rec, req, writeAnthropicError); ok {
+		if _, ok := testServer().decodeAPIBody(rec, req, writeAnthropicError); ok {
 			return http.StatusOK
 		}
 		return rec.Code

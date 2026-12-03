@@ -1,4 +1,4 @@
-package main
+package api
 
 // Remote images for oMLX. oMLX takes images only as data: URIs and rejects an
 // image given by URL — OpenAI's image_url with an http(s) address, or an
@@ -167,8 +167,8 @@ func fetchImageDataURL(ctx context.Context, rawURL string) (string, error) {
 // short text note, so the model learns an image was meant to be there rather
 // than silently answering without it. Messages without remote images are
 // returned as they are; changed ones are copies.
-func inlineRemoteImages(ctx context.Context, messages []map[string]interface{}) []map[string]interface{} {
-	if !cfg.FetchImageURLs {
+func (srv *Server) inlineRemoteImages(ctx context.Context, messages []map[string]interface{}) []map[string]interface{} {
+	if !srv.cfg.FetchImageURLs {
 		return messages
 	}
 	out := messages

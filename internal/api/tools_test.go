@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"encoding/json"
@@ -38,7 +38,7 @@ const toolLoopHistory = `[
 
 func TestSanitizeMessagesKeepsToolFields(t *testing.T) {
 	withMaxMsgLen(t, 1000)
-	msgs := sanitizeMessages(decodeJSON(t, toolLoopHistory).([]interface{}))
+	msgs := testServer().sanitizeMessages(decodeJSON(t, toolLoopHistory).([]interface{}))
 
 	if len(msgs) != 3 {
 		t.Fatalf("got %d messages, want 3", len(msgs))
@@ -56,7 +56,7 @@ func TestSanitizeMessagesKeepsToolFields(t *testing.T) {
 
 func TestSanitizeMessagesAbsentContentStaysEmptyString(t *testing.T) {
 	withMaxMsgLen(t, 1000)
-	msgs := sanitizeMessages(decodeJSON(t, `[{"role":"user"}]`).([]interface{}))
+	msgs := testServer().sanitizeMessages(decodeJSON(t, `[{"role":"user"}]`).([]interface{}))
 	if msgs[0]["content"] != "" {
 		t.Errorf("content = %#v, want \"\" for a non-tool message", msgs[0]["content"])
 	}
@@ -74,7 +74,7 @@ func withMaxInputLen(t *testing.T, n int) {
 func TestSanitizeMessagesKeepsLongTextByDefault(t *testing.T) {
 	withMaxMsgLen(t, 5)
 	withMaxInputLen(t, 0)
-	msgs := sanitizeMessages(decodeJSON(t, `[{"role":"user","content":"0123456789"}]`).([]interface{}))
+	msgs := testServer().sanitizeMessages(decodeJSON(t, `[{"role":"user","content":"0123456789"}]`).([]interface{}))
 	if msgs[0]["content"] != "0123456789" {
 		t.Fatalf("content = %q, want it whole", msgs[0]["content"])
 	}
@@ -87,7 +87,7 @@ func TestSanitizeMessagesTruncatesArrayTextWithoutMutatingInput(t *testing.T) {
 		{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}
 	]}]`).([]interface{})
 
-	msgs := sanitizeMessages(raw)
+	msgs := testServer().sanitizeMessages(raw)
 	parts, ok := msgs[0]["content"].([]interface{})
 	if !ok || len(parts) != 2 {
 		t.Fatalf("content = %#v, want both parts preserved", msgs[0]["content"])

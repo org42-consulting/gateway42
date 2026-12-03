@@ -1,4 +1,4 @@
-package main
+package api
 
 // Prompt caching for Claude Desktop / Cowork / Claude Code clients. Local
 // engines cache by prompt prefix, so what matters is (1) the gateway hands
@@ -52,7 +52,7 @@ func TestEngineRequestPrefixStableAcrossTurns(t *testing.T) {
 			"tools":[{"name":"Read","description":"read","input_schema":{"type":"object","properties":{"path":{"type":"string"},"limit":{"type":"integer"}}}}],
 			"messages":[`+history+`]}`).(map[string]interface{})
 		data, raw := anthropicToOpenAI(body)
-		b, err := json.Marshal(openAICompatRequest(data, sanitizeMessages(raw)))
+		b, err := json.Marshal(openAICompatRequest(data, testServer().sanitizeMessages(raw)))
 		if err != nil {
 			t.Fatal(err)
 		}

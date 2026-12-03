@@ -1,7 +1,6 @@
 package main
 
 import (
-	"gateway42/internal/auth"
 	"sync"
 	"time"
 )
@@ -105,17 +104,3 @@ func (g *loginGuard) succeeded() {
 }
 
 // ── Admin default-password flag ───────────────────────────────────────────────
-
-// truncateEngineInput caps the text of a message sent to an engine at
-// MaxInputLen bytes, on a rune boundary; MaxInputLen <= 0 (the default) sends
-// it whole. This used to be truncateInput — the audit log's limit — so every
-// message over 256 KB reached the model cut short without a word: a large
-// tool result or pasted document silently lost its tail. What reaches the
-// model is now bounded only by GW42_MAX_REQUEST_BYTES unless an operator
-// sets a per-message limit on purpose.
-func truncateEngineInput(text string) string {
-	if cfg.MaxInputLen <= 0 {
-		return text
-	}
-	return auth.TruncateAt(text, cfg.MaxInputLen)
-}

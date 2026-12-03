@@ -1,4 +1,4 @@
-package main
+package api
 
 // POST /v1/embeddings — OpenAI's embeddings API.
 //
@@ -33,17 +33,17 @@ func openAICompatEmbeddingRequest(data map[string]interface{}) map[string]interf
 	return req
 }
 
-func handleEmbeddings(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	if q := st.CheckQuota(user.Name); q.Exceeded() {
+	if q := srv.store.CheckQuota(user.Name); q.Exceeded() {
 		writeOpenAIError(w, 429, "Daily token quota exceeded", "rate_limit_error")
 		return
 	}
-	data, ok := decodeAPIBody(w, r, writeOpenAIError)
+	data, ok := srv.decodeAPIBody(w, r, writeOpenAIError)
 	if !ok {
 		return
 	}
@@ -57,7 +57,7 @@ func handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	adapter, release, ok := acquireEngine(w, r, model, writeOpenAIError)
+	adapter, release, ok := srv.acquireEngine(w, r, model, writeOpenAIError)
 	if !ok {
 		return
 	}

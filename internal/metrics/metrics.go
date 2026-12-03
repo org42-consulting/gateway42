@@ -132,7 +132,7 @@ func Middleware(next http.Handler) http.Handler {
 		rec := httpx.EnsureRecorder(w)
 
 		// What fixes the recovered-panic gap is the ordering, not this defer:
-		// recoveryMiddleware runs inside this layer now, so it absorbs the panic
+		// the recovery middleware (httpx.Recovery) runs inside this layer now, so it absorbs the panic
 		// and writes its status before next.ServeHTTP returns here. Recording
 		// sequentially would in fact work for that case.
 		//
@@ -143,7 +143,7 @@ func Middleware(next http.Handler) http.Handler {
 		// in a defer is the property that made that bug possible to have.
 		//
 		// completed distinguishes the two: false means the panic got past
-		// recoveryMiddleware as well, the connection is about to be dropped by
+		// the recovery middleware (httpx.Recovery) as well, the connection is about to be dropped by
 		// net/http, and the recorder still holds an untouched 200 that no client
 		// ever saw. panicStatus is the same answer the response and the audit log
 		// use.

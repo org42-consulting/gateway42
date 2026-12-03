@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"context"
@@ -33,7 +33,7 @@ func runStream(t *testing.T, w http.ResponseWriter, ctx context.Context, body st
 	drainInteractionLog()
 	eng := &fakeEngine{stream: engine.NewSSEStream(io.NopCloser(strings.NewReader(body)))}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
-	streamCompletion(w, r, eng, nil, 42, "m", []map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
+	testServer().streamCompletion(w, r, eng, nil, 42, "m", []map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
 	return drainInteractionLog()
 }
 

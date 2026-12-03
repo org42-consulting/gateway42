@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"gateway42/internal/engine"
@@ -9,7 +9,7 @@ import (
 )
 
 // The per-minute limit moved from an inline check in each handler to
-// rateLimitMiddleware so that every /v1/ route is bounded, including
+// RateLimit so that every /v1/ route is bounded, including
 // /v1/models — the one endpoint a client could previously hammer for free.
 // These tests pin the middleware's behaviour end to end through the real
 // router: consumption, the 429 envelope per path, the missing Retry-After,
@@ -55,7 +55,6 @@ func rlDrive(t *testing.T, method, target, key, body string) *httptest.ResponseR
 // send Retry-After: the bucket refills gradually, so any fixed value would be
 // a guess.
 func TestRateLimitChatCompletionsReturns429WithOpenAIEnvelope(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	rlSeedUser(t, "rl-chat", "sk-gw-rl-chat", 3)
@@ -84,7 +83,6 @@ func TestRateLimitChatCompletionsReturns429WithOpenAIEnvelope(t *testing.T) {
 // the check lives in middleware. With a burst of two, the third /v1/models
 // request must be a 429, not another free listing.
 func TestRateLimitCoversModelsRoute(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	// One engine with a scripted model list, so the admitted requests answer
 	// 200 from the probe cache without touching a network.
@@ -121,12 +119,11 @@ func TestRateLimitCoversModelsRoute(t *testing.T) {
 // reaches the handler after the bucket is exhausted proves the OPTIONS cost
 // nothing.
 func TestRateLimitSkipsOptions(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	rlSeedUser(t, "rl-options", "sk-gw-rl-options", 1)
 
 	reached := 0
-	h := apiAuthMiddleware(rateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := testServer().Auth(testServer().RateLimit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached++
 		w.WriteHeader(http.StatusOK)
 	})))
@@ -175,7 +172,6 @@ func TestRateLimitSkipsOptions(t *testing.T) {
 // Code reads error.type from {"type":"error","error":{...}} to decide how to
 // react, and the OpenAI shape would leave it guessing.
 func TestRateLimitMessagesUsesAnthropicEnvelope(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	rlSeedUser(t, "rl-anthropic", "sk-gw-rl-anthropic", 4)

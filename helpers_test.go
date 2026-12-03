@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"gateway42/internal/api"
 	"gateway42/internal/engine"
 	"gateway42/internal/reqlog"
 	"gateway42/internal/store"
@@ -86,8 +87,6 @@ func (c *auditCapture) InsertRequestLog(method, path, clientIP, userName string,
 
 var testAudit = &auditCapture{}
 
-func init() { auditLog = testAudit }
-
 // drainRequestLog empties the captured request log and returns what was in it.
 func drainRequestLog() []requestLogEntry {
 	testAudit.mu.Lock()
@@ -97,18 +96,19 @@ func drainRequestLog() []requestLogEntry {
 	return out
 }
 
-// drainInteractionLog empties the captured interaction log and returns it.
-func drainInteractionLog() []interactionLogEntry {
-	testAudit.mu.Lock()
-	defer testAudit.mu.Unlock()
-	out := testAudit.interactions
-	testAudit.interactions = nil
-	return out
-}
-
 // Tests that never call useEngines still route through engineReg: give them
 // an empty registry rather than a nil one.
-func init() { engineReg = engine.New(engine.Options{}) }
+func init() {
+	engineReg = engine.New(engine.Options{})
+	refreshAPI()
+}
+
+// refreshAPI rebuilds the API server from the current test state (cfg, st,
+// engineReg), with the audit capture as its audit log. main builds it once;
+// tests swap the store and the engines, and the server must follow.
+func refreshAPI() {
+	apiSrv = api.New(api.Options{Config: cfg, Store: st, Engines: engineReg, Audit: testAudit})
+}
 
 // useEngines installs a fresh engine registry holding configs and adapters for
 // the duration of a test. It is backed by the test database when withTestDB
@@ -122,9 +122,10 @@ func useEngines(t *testing.T, configs []engine.Config, adapters map[int]engine.E
 	}
 	reg := engine.New(opts)
 	reg.SetEngines(configs, adapters)
-	prev := engineReg
+	prev, prevAPI := engineReg, apiSrv
 	engineReg = reg
-	t.Cleanup(func() { engineReg = prev })
+	refreshAPI()
+	t.Cleanup(func() { engineReg, apiSrv = prev, prevAPI })
 	return reg
 }
 

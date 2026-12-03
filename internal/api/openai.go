@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"gateway42/internal/wire"

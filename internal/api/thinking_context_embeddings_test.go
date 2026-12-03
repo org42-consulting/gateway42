@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"encoding/json"
@@ -20,7 +20,7 @@ func TestThinkingSwitchSentToEngine(t *testing.T) {
 		`{"model":"m","thinking":{"type":"adaptive"},"messages":[]}`:                     `"chat_template_kwargs":{"enable_thinking":true}`,
 	} {
 		data, raw := anthropicToOpenAI(decodeJSON(t, body).(map[string]interface{}))
-		got, _ := json.Marshal(openAICompatRequest(data, sanitizeMessages(raw)))
+		got, _ := json.Marshal(openAICompatRequest(data, testServer().sanitizeMessages(raw)))
 		if !strings.Contains(string(got), want) {
 			t.Errorf("%s → %s, want %s", body, got, want)
 		}
@@ -31,7 +31,7 @@ func TestEffortBecomesReasoningEffort(t *testing.T) {
 	for effort, want := range map[string]string{"low": "low", "medium": "medium", "high": "high", "max": "high"} {
 		body := `{"model":"m","output_config":{"effort":"` + effort + `"},"messages":[]}`
 		data, raw := anthropicToOpenAI(decodeJSON(t, body).(map[string]interface{}))
-		got, _ := json.Marshal(openAICompatRequest(data, sanitizeMessages(raw)))
+		got, _ := json.Marshal(openAICompatRequest(data, testServer().sanitizeMessages(raw)))
 		if !strings.Contains(string(got), `"reasoning_effort":"`+want+`"`) {
 			t.Errorf("effort %s → %s, want reasoning_effort %s", effort, got, want)
 		}
@@ -44,7 +44,7 @@ func TestEffortBecomesReasoningEffort(t *testing.T) {
 
 func TestOpenAIPlatformNeverGetsTemplateKwargs(t *testing.T) {
 	data, raw := anthropicToOpenAI(decodeJSON(t, `{"model":"gpt-x","messages":[]}`).(map[string]interface{}))
-	msgs := sanitizeMessages(raw)
+	msgs := testServer().sanitizeMessages(raw)
 	openai := engine.NewAdapter(engine.Config{Type: engine.TypeOpenAICompat, BaseURL: "https://api.openai.com/v1"}, 0)
 	if req := buildEngineRequest(openai, data, msgs); req["chat_template_kwargs"] != nil {
 		t.Errorf("api.openai.com got chat_template_kwargs: %v", req)
@@ -84,7 +84,6 @@ func TestModelContextWindow(t *testing.T) {
 }
 
 func TestListModelsCarriesContextWindowAndTier(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	foSeedUser(t, "ctx-user", "sk-gw-ctx", 60)
 	ec := engine.Config{ID: 1, Name: "omlx", Type: engine.TypeOpenAICompat, BaseURL: "http://omlx"}
@@ -128,7 +127,6 @@ func TestListModelsCarriesContextWindowAndTier(t *testing.T) {
 // full router.
 func embedFixture(t *testing.T, engineType string, handler http.HandlerFunc) func(body string) *httptest.ResponseRecorder {
 	t.Helper()
-	withSessionStore(t)
 	withTestDB(t)
 	foSeedUser(t, "emb-"+engineType, "sk-gw-emb-"+engineType, 600)
 	srv := httptest.NewServer(handler)

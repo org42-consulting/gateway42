@@ -1,4 +1,4 @@
-package main
+package api
 
 // HTTP handlers for the OpenAI-compatible /v1 surface, plus the two unauthenticated
 // endpoints that exist for the same audience (CORS preflight and health).
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/auth"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
@@ -32,8 +33,8 @@ import (
 
 // ─────────────────────────────── CORS preflight ────────────────────────────────
 
-// handleCorsPreflight handles CORS preflight requests
-func handleCorsPreflight(w http.ResponseWriter, r *http.Request) {
+// HandleCorsPreflight handles CORS preflight requests
+func HandleCorsPreflight(w http.ResponseWriter, r *http.Request) {
 	for k, v := range corsHeaders {
 		w.Header().Set(k, v)
 	}
@@ -42,23 +43,23 @@ func handleCorsPreflight(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Health ───────────────────────────────────────
 
-// handleHealth returns a simple health check response
-func handleHealth(w http.ResponseWriter, r *http.Request) {
+// HandleHealth returns a simple health check response
+func HandleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"status":"ok"}`))
 }
 
 // ─────────────────────────────── API: models ──────────────────────────────────
 
-func handleListModels(w http.ResponseWriter, r *http.Request) {
-	// Auth already resolved by apiAuthMiddleware; if user is nil here, the
+func (srv *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	// Auth already resolved by Auth; if user is nil here, the
 	// middleware was bypassed (programming error).
 	if userFromContext(r) == nil {
 		httpx.JSON(w, 401, openaiError("Invalid API key", "authentication_error"))
 		return
 	}
 
-	engines := engineReg.Configs()
+	engines := srv.engines.Configs()
 	if len(engines) == 0 {
 		httpx.JSON(w, 502, openaiError("No engines configured", "api_error"))
 		return
@@ -73,17 +74,17 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 	// client on the slowest engine for up to the warm budget, and then on any
 	// probe that had started earlier with no deadline of its own. Expired
 	// cache data still answers here; the refresh runs behind the response.
-	snap, stale := engineReg.ProbeSnapshot()
+	snap, stale := srv.engines.ProbeSnapshot()
 	if len(snap) == 0 {
 		// Nothing cached at all (cold start): pay one bounded wait so the
 		// first client after a restart gets a catalogue rather than a 502.
 		warmCtx, warmCancel := context.WithTimeout(r.Context(), 5*time.Second)
-		engineReg.WarmProbes(warmCtx)
+		srv.engines.WarmProbes(warmCtx)
 		warmCancel()
-		snap, stale = engineReg.ProbeSnapshot()
+		snap, stale = srv.engines.ProbeSnapshot()
 	}
 	if stale {
-		go engineReg.WarmProbes(context.Background())
+		go srv.engines.WarmProbes(context.Background())
 	}
 
 	modelList := make([]wire.Model, 0, 16)
@@ -161,7 +162,7 @@ type whoamiResponse struct {
 // can ask without reaching the admin UI. The auth middleware has already
 // validated the key; a nil user here means the middleware was bypassed (a
 // programming error), like the other /v1 handlers. It is a /v1/ route, so
-// rateLimitMiddleware covers it like the rest.
+// RateLimit covers it like the rest.
 func handleWhoami(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
@@ -178,14 +179,14 @@ func handleWhoami(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── API: chat completions ────────────────────────
 
-func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		httpx.JSON(w, 401, openaiError("Invalid API key", "authentication_error"))
 		return
 	}
 
-	// The per-minute rate limit is enforced by rateLimitMiddleware upstream
+	// The per-minute rate limit is enforced by RateLimit upstream
 	// of this handler, so there is no inline check left here — one token is
 	// consumed per request, not one per layer.
 
@@ -194,11 +195,11 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// traffic), so it is safe on the request path. It sits with the other
 	// admission checks, before the body is read: an over-quota client costs
 	// no parsing.
-	if q := st.CheckQuota(user.Name); q.Exceeded() {
+	if q := srv.store.CheckQuota(user.Name); q.Exceeded() {
 		httpx.JSON(w, 429, openaiError("Daily token quota exceeded", "rate_limit_error"))
 		return
 	}
-	data, ok := decodeAPIBody(w, r, writeOpenAIError)
+	data, ok := srv.decodeAPIBody(w, r, writeOpenAIError)
 	if !ok {
 		return
 	}
@@ -208,14 +209,14 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rawMsgs, _ := data["messages"].([]interface{})
-	messages := sanitizeMessages(rawMsgs)
+	messages := srv.sanitizeMessages(rawMsgs)
 	model, _ := data["model"].(string)
 
 	// Failover routing: engineReg.RouteModel returns every engine that holds the
 	// model, primary first, and each engine's TryAcquire takes a concurrency
 	// slot — so a busy or down primary falls through to its failover targets
 	// instead of the client seeing a 503.
-	engines := engineReg.RouteModel(model)
+	engines := srv.engines.RouteModel(model)
 	if len(engines) == 0 {
 		// nil: nothing is configured, or no engine could be probed at all;
 		// empty: engines were probed and none holds the model. Either way no
@@ -267,21 +268,21 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	if engine.IsOMLX(selected) {
 		// oMLX takes images only as data: URIs; see remote_images.go.
-		messages = inlineRemoteImages(r.Context(), messages)
+		messages = srv.inlineRemoteImages(r.Context(), messages)
 	}
 	engineReq := buildEngineRequest(selected, data, messages)
 	// Backend MCP tools (see mcp.go): calls for them are executed here.
-	session := newMCPSession(selected, data, user.ID)
+	session := srv.newMCPSession(selected, data, user.ID)
 
 	if streaming, _ := data["stream"].(bool); streaming {
-		streamCompletion(w, r, selected, engineReq, user.ID, model, messages, session, data)
+		srv.streamCompletion(w, r, selected, engineReq, user.ID, model, messages, session, data)
 		return
 	}
 
 	// Non-streaming. Passing the request context means a client that hangs up
 	// cancels the upstream call, which releases the concurrency slot now
 	// instead of up to the upstream timeout later.
-	result, rounds, err := chatWithMCP(r.Context(), selected, session, data, messages, engineReq)
+	result, rounds, err := srv.chatWithMCP(r.Context(), selected, session, data, messages, engineReq)
 	if err != nil {
 		// Client gone: nothing to write, and this is not an upstream fault —
 		// reporting it as a 502 would misattribute the failure in the metrics.
@@ -308,7 +309,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// Raw values, not marshalled strings: the JSON encoding happens on the
 	// writer goroutine, off this request's latency.
-	auditLog.LogInteraction(user.ID, messages, payload, model)
+	srv.audit.LogInteraction(user.ID, messages, payload, model)
 	httpx.JSON(w, 200, payload)
 }
 
@@ -318,24 +319,24 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 // is what Claude Code and the Anthropic SDKs call. The request is translated
 // to the OpenAI shape and sent down the same path as /v1/chat/completions;
 // see anthropic.go.
-func handleMessages(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		writeAnthropicError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	// The per-minute rate limit is enforced by rateLimitMiddleware, like for
+	// The per-minute rate limit is enforced by RateLimit, like for
 	// every other /v1/ route; one token per request, no inline check here.
 
 	// The daily token quota is enforced here too, not just in
 	// handleChatCompletions: checkQuota sums consumption from both the OpenAI
 	// and Anthropic completion paths, so a client that only calls /v1/messages
 	// would otherwise burn quota with no gate. Same fail-open semantics.
-	if q := st.CheckQuota(user.Name); q.Exceeded() {
+	if q := srv.store.CheckQuota(user.Name); q.Exceeded() {
 		writeAnthropicError(w, 429, "Daily token quota exceeded", "rate_limit_error")
 		return
 	}
-	body, ok := decodeAPIBody(w, r, writeAnthropicError)
+	body, ok := srv.decodeAPIBody(w, r, writeAnthropicError)
 	if !ok {
 		return
 	}
@@ -350,9 +351,9 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data, rawMsgs := anthropicToOpenAI(body)
-	messages := sanitizeMessages(rawMsgs)
+	messages := srv.sanitizeMessages(rawMsgs)
 
-	adapter, release, ok := acquireEngine(w, r, model, writeAnthropicError)
+	adapter, release, ok := srv.acquireEngine(w, r, model, writeAnthropicError)
 	if !ok {
 		return
 	}
@@ -360,13 +361,13 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 
 	if engine.IsOMLX(adapter) {
 		// oMLX takes images only as data: URIs; see remote_images.go.
-		messages = inlineRemoteImages(r.Context(), messages)
+		messages = srv.inlineRemoteImages(r.Context(), messages)
 	}
 	engineReq := buildEngineRequest(adapter, data, messages)
 	// Backend MCP tools (see mcp.go): calls for them are executed here, and
 	// shown as mcp_tool_use / mcp_tool_result blocks when the client asks
 	// for Anthropic's MCP blocks.
-	session := newMCPSession(adapter, data, user.ID)
+	session := srv.newMCPSession(adapter, data, user.ID)
 	showMCP := mcpBlocksRequested(r)
 
 	if streaming, _ := data["stream"].(bool); streaming {
@@ -374,12 +375,12 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		// runs for every engine — so the Claude Code case (its
 		// context window comes from message_delta.usage, and a stream without
 		// usage would read as zero tokens) is covered from one place.
-		streamMessages(w, r, adapter, engineReq, user.ID, model, messages, thinkingRequested(body),
+		srv.streamMessages(w, r, adapter, engineReq, user.ID, model, messages, thinkingRequested(body),
 			session, data, showMCP)
 		return
 	}
 
-	result, rounds, err := chatWithMCP(r.Context(), adapter, session, data, messages, engineReq)
+	result, rounds, err := srv.chatWithMCP(r.Context(), adapter, session, data, messages, engineReq)
 	if err != nil {
 		if r.Context().Err() != nil {
 			slog.Info("client disconnected before completion", "model", model, "user", user.ID)
@@ -403,14 +404,14 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		msg.Content = append(mcpRoundBlocks(rounds, session, showMCP), msg.Content...)
 	}
 	recordAnthropicDetail(r, msg)
-	auditLog.LogInteraction(user.ID, messages, msg, model)
+	srv.audit.LogInteraction(user.ID, messages, msg, model)
 	httpx.JSON(w, 200, msg)
 }
 
 // streamMessages relays a streaming completion as Anthropic SSE events. It
 // mirrors streamCompletion — same deadline, disconnect and audit handling —
 // with anthropicStream turning each OpenAI chunk into typed events.
-func streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
+func (srv *Server) streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
 	engineReq map[string]interface{}, userID int, model string,
 	messages []map[string]interface{}, thinking bool, session *mcpSession, data map[string]interface{}, showMCP bool) {
 
@@ -444,14 +445,14 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engin
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 
-	audit := streamAudit{limit: cfg.MaxMsgLen}
+	audit := streamAudit{limit: srv.cfg.MaxMsgLen}
 	var outcome string
 	defer func() {
 		resp := audit.String()
 		if outcome != "" {
 			resp += "\n[" + outcome + "]"
 		}
-		auditLog.LogInteraction(userID, messages, resp, model)
+		srv.audit.LogInteraction(userID, messages, resp, model)
 	}()
 
 	send := func(events ...sseEvent) bool {
@@ -570,7 +571,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engin
 		calls, text, clientCalled := tr.takeRound()
 		// Done: no backend MCP call, the client must run its own calls
 		// first (the backend ones are dropped), or the round limit is hit.
-		if len(calls) == 0 || clientCalled || round >= mcpMaxRounds() {
+		if len(calls) == 0 || clientCalled || round >= srv.mcpMaxRounds() {
 			break
 		}
 		if !send(tr.nextRound()...) {
@@ -628,19 +629,19 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter engine.Engin
 // estimate, which errs on the high side, the safe direction for the
 // compaction decision clients use it for. No concurrency slot is taken:
 // counting is cheap and must not queue behind generations.
-func handleCountTokens(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		writeAnthropicError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	// Rate limited like the completion endpoints by rateLimitMiddleware.
-	body, ok := decodeAPIBody(w, r, writeAnthropicError)
+	// Rate limited like the completion endpoints by RateLimit.
+	body, ok := srv.decodeAPIBody(w, r, writeAnthropicError)
 	if !ok {
 		return
 	}
 	model, _ := body["model"].(string)
-	if n, ok := engineTokenCount(r.Context(), model, body); ok {
+	if n, ok := srv.engineTokenCount(r.Context(), model, body); ok {
 		httpx.JSON(w, 200, map[string]int{"input_tokens": n})
 		return
 	}
@@ -652,9 +653,9 @@ func handleCountTokens(w http.ResponseWriter, r *http.Request) {
 // engineTokenCount asks the first OpenAI-compatible engine holding model to
 // count the request's tokens. The billing header is stripped first, as for a
 // completion, so the count is of the prompt the engine will actually see.
-func engineTokenCount(ctx context.Context, model string, body map[string]interface{}) (int, bool) {
+func (srv *Server) engineTokenCount(ctx context.Context, model string, body map[string]interface{}) (int, bool) {
 	var adapter *engine.OpenAICompatAdapter
-	for _, e := range engineReg.RouteModel(model) {
+	for _, e := range srv.engines.RouteModel(model) {
 		if a, ok := e.(*engine.OpenAICompatAdapter); ok {
 			adapter = a
 			break
@@ -789,9 +790,9 @@ const defaultMaxRequestBytes = config.DefaultMaxRequestBytes
 
 // maxRequestBytes is the configured body bound, or the default when the
 // setting is unset or not positive (a zero Config, as in tests, included).
-func maxRequestBytes() int64 {
-	if cfg.MaxRequestBytes > 0 {
-		return int64(cfg.MaxRequestBytes)
+func (srv *Server) maxRequestBytes() int64 {
+	if srv.cfg.MaxRequestBytes > 0 {
+		return int64(srv.cfg.MaxRequestBytes)
 	}
 	return defaultMaxRequestBytes
 }
@@ -799,8 +800,8 @@ func maxRequestBytes() int64 {
 // decodeAPIBody reads a bounded JSON object body. The bound is
 // maxRequestBytes; truncateEngineInput then trims each message's text if
 // GW42_MAX_INPUT_LENGTH is set.
-func decodeAPIBody(w http.ResponseWriter, r *http.Request, writeErr apiErrorWriter) (map[string]interface{}, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes())
+func (srv *Server) decodeAPIBody(w http.ResponseWriter, r *http.Request, writeErr apiErrorWriter) (map[string]interface{}, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, srv.maxRequestBytes())
 	var data map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil || data == nil {
 		var mbe *http.MaxBytesError
@@ -825,12 +826,12 @@ func decodeAPIBody(w http.ResponseWriter, r *http.Request, writeErr apiErrorWrit
 // the default engine for an empty model name or when no probe succeeded, a
 // 404 for a model the probed fleet does not have, a 502 when nothing is
 // configured.
-func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
+func (srv *Server) acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 	writeErr apiErrorWriter) (adapter engine.Engine, release func(), ok bool) {
 
-	candidates := engineReg.RouteModel(model)
+	candidates := srv.engines.RouteModel(model)
 	if len(candidates) == 0 {
-		fallback, rerr := engineReg.SelectEngine(model)
+		fallback, rerr := srv.engines.SelectEngine(model)
 		switch rerr {
 		case engine.RouteNoEngines:
 			writeErr(w, 502, "No engines configured", "api_error")
@@ -966,7 +967,7 @@ func openAICompatRequest(data map[string]interface{}, messages []map[string]inte
 // now hand back a ChatStream of OpenAI-shaped payloads, so framing, flushing,
 // the terminating [DONE] and the audit record are written once instead of
 // being duplicated (and drifting) per adapter.
-func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
+func (srv *Server) streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Engine,
 	engineReq map[string]interface{}, userID int, model string,
 	messages []map[string]interface{}, session *mcpSession, data map[string]interface{}) {
 
@@ -1015,7 +1016,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Eng
 	// the interaction log is a record of what each client was told, and a
 	// partial answer is still something it was told. outcome marks a
 	// completion that did not end normally.
-	audit := streamAudit{limit: cfg.MaxMsgLen}
+	audit := streamAudit{limit: srv.cfg.MaxMsgLen}
 	var outcome string
 	detail := reqlog.FromContext(r)
 	detail.SetStreamed()
@@ -1025,7 +1026,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Eng
 			resp += "\n[" + outcome + "]"
 			detail.SetOutcome(outcome)
 		}
-		auditLog.LogInteraction(userID, messages, resp, model)
+		srv.audit.LogInteraction(userID, messages, resp, model)
 	}()
 
 	// With backend MCP tools in play, chunks are rewritten (see
@@ -1111,7 +1112,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Eng
 			break
 		}
 		calls, text, clientCalled := filter.takeRound()
-		if len(calls) == 0 || clientCalled || round >= mcpMaxRounds() {
+		if len(calls) == 0 || clientCalled || round >= srv.mcpMaxRounds() {
 			break
 		}
 		// Tools can take a while; SSE comments keep the connection alive
@@ -1174,7 +1175,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter engine.Eng
 // tool_calls and a tool result lost its tool_call_id, so the second request of
 // any tool loop was rejected upstream. Array content (text and image parts)
 // was flattened to "" for the same reason.
-func sanitizeMessages(messages []interface{}) []map[string]interface{} {
+func (srv *Server) sanitizeMessages(messages []interface{}) []map[string]interface{} {
 	out := make([]map[string]interface{}, 0, len(messages))
 	for _, m := range messages {
 		msg, ok := m.(map[string]interface{})
@@ -1184,7 +1185,7 @@ func sanitizeMessages(messages []interface{}) []map[string]interface{} {
 		role, _ := msg["role"].(string)
 		clean := map[string]interface{}{
 			"role":    role,
-			"content": sanitizeContent(msg["content"]),
+			"content": srv.sanitizeContent(msg["content"]),
 		}
 		for _, key := range []string{"name", "tool_call_id", "tool_calls", "function_call"} {
 			if v, ok := msg[key]; ok && v != nil {
@@ -1208,10 +1209,10 @@ func sanitizeMessages(messages []interface{}) []map[string]interface{} {
 // string or an array of typed parts. Parts are copied, never edited in place,
 // so the caller's decoded request is not modified behind its back. Non-text
 // parts pass through: their size is already bounded by the request body limit.
-func sanitizeContent(content interface{}) interface{} {
+func (srv *Server) sanitizeContent(content interface{}) interface{} {
 	switch c := content.(type) {
 	case string:
-		return truncateEngineInput(c)
+		return srv.truncateEngineInput(c)
 	case []interface{}:
 		parts := make([]interface{}, 0, len(c))
 		for _, p := range c {
@@ -1224,7 +1225,7 @@ func sanitizeContent(content interface{}) interface{} {
 				for k, v := range part {
 					cp[k] = v
 				}
-				cp["text"] = truncateEngineInput(text)
+				cp["text"] = srv.truncateEngineInput(text)
 				part = cp
 			}
 			parts = append(parts, part)
@@ -1262,3 +1263,17 @@ func (a *streamAudit) write(s string) {
 }
 
 func (a *streamAudit) String() string { return strings.TrimPrefix(a.buf.String(), "\n") }
+
+// truncateEngineInput caps the text of a message sent to an engine at
+// MaxInputLen bytes, on a rune boundary; MaxInputLen <= 0 (the default) sends
+// it whole. This used to be truncateInput — the audit log's limit — so every
+// message over 256 KB reached the model cut short without a word: a large
+// tool result or pasted document silently lost its tail. What reaches the
+// model is now bounded only by GW42_MAX_REQUEST_BYTES unless an operator
+// sets a per-message limit on purpose.
+func (srv *Server) truncateEngineInput(text string) string {
+	if srv.cfg.MaxInputLen <= 0 {
+		return text
+	}
+	return auth.TruncateAt(text, srv.cfg.MaxInputLen)
+}

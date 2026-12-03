@@ -1,4 +1,4 @@
-package main
+package api
 
 // The compatibility gaps closed together: engine errors reach the client as
 // what they are, /v1/messages fails over like /v1/chat/completions, tool
@@ -72,7 +72,6 @@ func TestAnthropicContextOverflowWording(t *testing.T) {
 // End to end: a real OpenAI-compatible adapter against an engine that rejects
 // the prompt, through the full router, streaming and not, on both APIs.
 func TestEngineRejectionReachesClientEndToEnd(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 4096)
 	foSeedUser(t, "gap-user", "sk-gw-gap", 600)
@@ -106,7 +105,6 @@ func TestEngineRejectionReachesClientEndToEnd(t *testing.T) {
 // ── 3. Failover on /v1/messages ──────────────────────────────────────────────
 
 func TestMessagesFailsOverWhenPrimaryIsBusy(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	foSeedUser(t, "gap-fo", "sk-gw-gap-fo", 60)
@@ -131,7 +129,6 @@ func TestMessagesFailsOverWhenPrimaryIsBusy(t *testing.T) {
 }
 
 func TestMessagesAllBusyIs529Overloaded(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	foSeedUser(t, "gap-busy", "sk-gw-gap-busy", 60)
@@ -285,7 +282,7 @@ func TestDocumentBlocksReachTheModel(t *testing.T) {
 		{"type":"text","text":"Summarise."}
 	]}]}`).(map[string]interface{})
 	_, msgs := anthropicToOpenAI(body)
-	clean := sanitizeMessages(msgs)
+	clean := testServer().sanitizeMessages(msgs)
 	got, _ := json.Marshal(clean[0]["content"])
 	for _, want := range []string{
 		`"text":"Document: notes.txt\nMeeting notes\n\nShip on Friday."`,

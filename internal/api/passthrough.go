@@ -1,4 +1,4 @@
-package main
+package api
 
 // Pass-through OpenAI endpoints: /v1/responses, /v1/completions, /v1/audio/*,
 // /v1/images/generations and /v1/moderations.
@@ -48,17 +48,17 @@ var passthroughPaths = []string{
 // without being held.
 const maxRelayedJSON = 64 << 20
 
-func handlePassthrough(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	if q := st.CheckQuota(user.Name); q.Exceeded() {
+	if q := srv.store.CheckQuota(user.Name); q.Exceeded() {
 		writeOpenAIError(w, 429, "Daily token quota exceeded", "rate_limit_error")
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes()))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, srv.maxRequestBytes()))
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
@@ -82,7 +82,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 
 	// An empty model routes to the default engine, as for chat; moderations
 	// make model optional.
-	adapter, release, ok := acquireEngine(w, r, model, writeOpenAIError)
+	adapter, release, ok := srv.acquireEngine(w, r, model, writeOpenAIError)
 	if !ok {
 		return
 	}
@@ -104,7 +104,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		ctx = deadline.Context()
 	} else {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(r.Context(), engineReg.UpstreamChatTimeout())
+		ctx, cancel = context.WithTimeout(r.Context(), srv.engines.UpstreamChatTimeout())
 		defer cancel()
 	}
 

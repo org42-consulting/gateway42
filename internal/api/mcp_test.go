@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"encoding/json"
@@ -136,7 +136,6 @@ func readThenAnswer(round int, msgs []interface{}) fakeTurn {
 // routeTo makes engine the only one, holding model "m".
 func routeTo(t *testing.T, f *fakeOMLX) func(path, body string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1<<20)
 	foSeedUser(t, "mcp-user", "sk-gw-mcp", 6000)
@@ -422,7 +421,7 @@ func TestMCPBlocksInHistory(t *testing.T) {
 			{"type":"text","text":"The file says hi."}]},
 		{"role":"user","content":"thanks"}]}`).(map[string]interface{})
 	_, raw := anthropicToOpenAI(body)
-	got, _ := json.Marshal(sanitizeMessages(raw))
+	got, _ := json.Marshal(testServer().sanitizeMessages(raw))
 	want := `[{"content":"read a.txt","role":"user"},` +
 		`{"content":"Let me look.","role":"assistant","tool_calls":[{"function":{"arguments":"{\"path\":\"a.txt\"}","name":"fs__read"},"id":"call_1","type":"function"}]},` +
 		`{"content":"contents of a.txt","role":"tool","tool_call_id":"call_1"},` +
@@ -434,7 +433,7 @@ func TestMCPBlocksInHistory(t *testing.T) {
 	// The same turn as the gateway appended it while executing.
 	appended := appendMCPRound(nil, "Let me look.", []mcpCall{{ID: "call_1", Name: "fs__read", Args: `{ "path" : "a.txt" }`}},
 		[]mcpResult{{Content: "contents of a.txt"}})
-	a, _ := json.Marshal(sanitizeMessages(toInterfaces(appended)))
+	a, _ := json.Marshal(testServer().sanitizeMessages(toInterfaces(appended)))
 	if !strings.Contains(string(got), strings.Trim(string(a), "[]")) {
 		t.Errorf("appended round differs from its history form:\n%s\n%s", a, got)
 	}

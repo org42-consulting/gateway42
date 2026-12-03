@@ -847,7 +847,7 @@ type UsageRow struct {
 // fixed-width RFC3339 in UTC, so a text comparison is chronological and
 // idx_request_logs_ts stays usable — the same property pruneLogs depends on.
 //
-// The path filter is load-bearing. requestLoggingMiddleware logs every /v1/
+// The path filter is load-bearing. the request-log middleware (api.Server.RequestLog) logs every /v1/
 // path, and /v1/models and /v1/messages/count_tokens always carry zero tokens,
 // so without it a client that only polls the model list appears to be a heavy
 // free user and the request counts stop meaning "completions".

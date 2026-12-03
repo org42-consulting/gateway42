@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"net/http"
@@ -70,7 +70,6 @@ func qtDrive(t *testing.T, method, target, key, body string) *httptest.ResponseR
 
 // A user over their daily budget is a 429 before the body is even read.
 func TestQuotaDailyExceededReturns429(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	qtRequireQuotaColumn(t)
@@ -93,7 +92,6 @@ func TestQuotaDailyExceededReturns429(t *testing.T) {
 // Under the budget the request passes admission; with no engines configured
 // it dies later at routing (404), which is what "allowed" looks like here.
 func TestQuotaUnderLimitIsAllowed(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	qtRequireQuotaColumn(t)
@@ -112,7 +110,6 @@ func TestQuotaUnderLimitIsAllowed(t *testing.T) {
 
 // quota_daily_tokens = 0 means unlimited: usage past any budget is ignored.
 func TestQuotaZeroMeansUnlimited(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	qtRequireQuotaColumn(t)
@@ -133,7 +130,6 @@ func TestQuotaZeroMeansUnlimited(t *testing.T) {
 // both completion paths, so a Claude Code client that only calls /v1/messages
 // must still hit its quota. This was the previously-missed gap.
 func TestQuotaEnforcedOnMessagesRoute(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	qtRequireQuotaColumn(t)
@@ -159,7 +155,6 @@ func TestQuotaEnforcedOnMessagesRoute(t *testing.T) {
 // failure looks to checkQuota, and the second request must pass admission
 // instead of being blocked — 404 at routing, not 429 at the quota.
 func TestQuotaFailsOpenWhenReaderIsBroken(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	qtRequireQuotaColumn(t)

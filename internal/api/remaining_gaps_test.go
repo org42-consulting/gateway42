@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"bytes"
@@ -20,7 +20,6 @@ import (
 // handler, and returns a poster that sends a request through the full router.
 func engineFixture(t *testing.T, engineType, model string, handler http.HandlerFunc) func(method, path, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	withSessionStore(t)
 	withTestDB(t)
 	key := "sk-gw-gap3-" + engineType
 	foSeedUser(t, "gap3-"+engineType, key, 6000)
@@ -105,7 +104,7 @@ func TestRemoteImageToPrivateAddressRefused(t *testing.T) {
 	msgs := []map[string]interface{}{{"role": "user", "content": []interface{}{
 		map[string]interface{}{"type": "image_url", "image_url": map[string]interface{}{"url": srv.URL + "/secret.png"}},
 	}}}
-	out := inlineRemoteImages(context.Background(), msgs)
+	out := testServer().inlineRemoteImages(context.Background(), msgs)
 	part := out[0]["content"].([]interface{})[0].(map[string]interface{})
 	if part["type"] != "text" || !strings.Contains(part["text"].(string), "could not be loaded") {
 		t.Fatalf("part = %v", part)
@@ -137,7 +136,7 @@ func TestRemoteImageInlinedAndCached(t *testing.T) {
 		}}}
 	}
 	in := img("/a.png")
-	out := inlineRemoteImages(context.Background(), in)
+	out := testServer().inlineRemoteImages(context.Background(), in)
 	url := out[0]["content"].([]interface{})[1].(map[string]interface{})["image_url"].(map[string]interface{})["url"]
 	if url != "data:image/png;base64,UE5HREFUQQ==" {
 		t.Fatalf("url = %v", url)
@@ -145,12 +144,12 @@ func TestRemoteImageInlinedAndCached(t *testing.T) {
 	if in[0]["content"].([]interface{})[1].(map[string]interface{})["image_url"].(map[string]interface{})["url"] == url {
 		t.Error("the caller's messages were modified")
 	}
-	inlineRemoteImages(context.Background(), img("/a.png")) // next turn resends the image
+	testServer().inlineRemoteImages(context.Background(), img("/a.png")) // next turn resends the image
 	if hits != 1 {
 		t.Errorf("fetched %d times, want 1 (cached)", hits)
 	}
 	// Not an image: refused, with a note.
-	out = inlineRemoteImages(context.Background(), img("/page.html"))
+	out = testServer().inlineRemoteImages(context.Background(), img("/page.html"))
 	if p := out[0]["content"].([]interface{})[1].(map[string]interface{}); p["type"] != "text" {
 		t.Errorf("non-image content inlined: %v", p)
 	}
@@ -158,7 +157,7 @@ func TestRemoteImageInlinedAndCached(t *testing.T) {
 	prevFetch := cfg.FetchImageURLs
 	cfg.FetchImageURLs = false
 	t.Cleanup(func() { cfg.FetchImageURLs = prevFetch })
-	if out := inlineRemoteImages(context.Background(), img("/b.png")); out[0]["content"].([]interface{})[1].(map[string]interface{})["type"] != "image_url" {
+	if out := testServer().inlineRemoteImages(context.Background(), img("/b.png")); out[0]["content"].([]interface{})[1].(map[string]interface{})["type"] != "image_url" {
 		t.Error("fetched with GW42_FETCH_IMAGE_URLS=false")
 	}
 }
@@ -216,7 +215,7 @@ func TestStreamPingsWhileEngineIsSilent(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	engineReq := map[string]interface{}{"messages": []interface{}{map[string]interface{}{"role": "user", "content": strings.Repeat("x", 400)}}}
-	streamMessages(rec, r, eng, engineReq, 1, "m", nil, false, nil, nil, false)
+	testServer().streamMessages(rec, r, eng, engineReq, 1, "m", nil, false, nil, nil, false)
 	out := rec.Body.String()
 
 	if n := strings.Count(out, "event: ping"); n < 3 {

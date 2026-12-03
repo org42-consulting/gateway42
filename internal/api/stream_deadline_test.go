@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"context"
@@ -124,7 +124,7 @@ func runPacedStream(t *testing.T, chunks int, step time.Duration, hang bool) (*h
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	d, r := reqlog.New(r)
 	w := httptest.NewRecorder()
-	streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
+	testServer().streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
 		[]map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
 	return w, d, s
 }
@@ -215,7 +215,7 @@ func TestClientDisconnectIsNotRecordedAsTimeout(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	d, r := reqlog.New(r)
 	w := &failingWriter{ResponseRecorder: httptest.NewRecorder()}
-	streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
+	testServer().streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
 		[]map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
 
 	if d.Outcome != "client disconnected" {

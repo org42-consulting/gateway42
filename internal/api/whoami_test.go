@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"encoding/json"
@@ -38,7 +38,6 @@ func wmDrive(t *testing.T, key string) *httptest.ResponseRecorder {
 // A valid key reports the caller's identity with the exact field names the
 // contract declares: name, status, rate_limit_rpm, key_created_at.
 func TestWhoamiReportsCallerIdentity(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	wmSeedUser(t, "wm-user", "sk-gw-wm", 60)
 
@@ -76,7 +75,6 @@ func TestWhoamiReportsCallerIdentity(t *testing.T) {
 // No key at all is a 401 from the auth middleware, in the OpenAI envelope
 // because /v1/whoami is not an Anthropic path.
 func TestWhoamiMissingKeyIs401(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 
 	rec := wmDrive(t, "")
@@ -90,7 +88,6 @@ func TestWhoamiMissingKeyIs401(t *testing.T) {
 
 // A key no user holds is a 401 too — the handler must never see a nil user.
 func TestWhoamiInvalidKeyIs401(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 
 	rec := wmDrive(t, "sk-gw-wm-nope")

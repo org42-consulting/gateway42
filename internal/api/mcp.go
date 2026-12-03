@@ -1,4 +1,4 @@
-package main
+package api
 
 // MCP tools provided by the backend.
 //
@@ -46,11 +46,11 @@ import (
 )
 
 // mcpEnabled reports whether backend MCP support is on (GW42_MCP, default on).
-func mcpEnabled() bool { return cfg.MCPMode != "off" }
+func (srv *Server) mcpEnabled() bool { return srv.cfg.MCPMode != "off" }
 
-func mcpMaxRounds() int {
-	if cfg.MCPMaxRounds > 0 {
-		return cfg.MCPMaxRounds
+func (srv *Server) mcpMaxRounds() int {
+	if srv.cfg.MCPMaxRounds > 0 {
+		return srv.cfg.MCPMaxRounds
 	}
 	return 8
 }
@@ -74,9 +74,9 @@ const mcpCatalogTTL = 30 * time.Second
 // Any engine may expose them; oMLX does when started with an MCP config.
 // The list is cached briefly, failures included, so an engine without the
 // endpoint costs one probe per TTL rather than one per request.
-func mcpToolsFor(e engine.Engine) map[string]string {
+func (srv *Server) mcpToolsFor(e engine.Engine) map[string]string {
 	a, ok := e.(*engine.OpenAICompatAdapter)
-	if !ok || !mcpEnabled() {
+	if !ok || !srv.mcpEnabled() {
 		return nil
 	}
 	key := a.Upstream("/v1/mcp/tools")
@@ -171,8 +171,8 @@ type mcpSession struct {
 
 // newMCPSession returns nil when the request cannot involve backend MCP
 // tools: MCP is off, the engine has none, or the client disabled tools.
-func newMCPSession(e engine.Engine, data map[string]interface{}, userID int) *mcpSession {
-	tools := mcpToolsFor(e)
+func (srv *Server) newMCPSession(e engine.Engine, data map[string]interface{}, userID int) *mcpSession {
+	tools := srv.mcpToolsFor(e)
 	if len(tools) == 0 {
 		return nil
 	}
@@ -216,8 +216,7 @@ func (s *mcpSession) execute(ctx context.Context, call mcpCall) mcpResult {
 			return mcpResult{Content: "Invalid tool arguments (not a JSON object): " + err.Error(), IsError: true}
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, engineReg.UpstreamChatTimeout())
-	defer cancel()
+	// PostJSON bounds the call with the engine's upstream timeout.
 	res, err := s.adapter.PostJSON(ctx, "mcp_execute", "/v1/mcp/execute",
 		map[string]interface{}{"tool_name": call.Name, "arguments": args})
 	out := mcpResult{}
@@ -332,7 +331,7 @@ type mcpRound struct {
 // must run its calls before the model can continue, so the response carries
 // only the client's calls and the backend ones are dropped unrun — the model
 // can call them again on the next turn.
-func chatWithMCP(ctx context.Context, adapter engine.Engine, session *mcpSession, data map[string]interface{},
+func (srv *Server) chatWithMCP(ctx context.Context, adapter engine.Engine, session *mcpSession, data map[string]interface{},
 	messages []map[string]interface{}, firstReq map[string]interface{}) (map[string]interface{}, []mcpRound, error) {
 
 	result, err := adapter.Chat(ctx, firstReq)
@@ -345,7 +344,7 @@ func chatWithMCP(ctx context.Context, adapter engine.Engine, session *mcpSession
 		addUsage(&usage, result)
 		msg := firstChoiceMessage(result)
 		mcpCalls, clientCalls := session.splitCalls(msg["tool_calls"])
-		if len(mcpCalls) == 0 || len(clientCalls) > 0 || round >= mcpMaxRounds() {
+		if len(mcpCalls) == 0 || len(clientCalls) > 0 || round >= srv.mcpMaxRounds() {
 			if len(mcpCalls) > 0 {
 				keepToolCalls(result, clientCalls)
 			}
@@ -510,10 +509,10 @@ func mcpRoundBlocks(rounds []mcpRound, s *mcpSession, show bool) []AnthropicCont
 
 // mcpEngines lists the OpenAI-compatible engines, the only ones that can
 // expose MCP tools.
-func mcpEngines() []*engine.OpenAICompatAdapter {
+func (srv *Server) mcpEngines() []*engine.OpenAICompatAdapter {
 	var out []*engine.OpenAICompatAdapter
-	for _, ec := range engineReg.Configs() {
-		if a, ok := engineReg.Adapter(ec.ID).(*engine.OpenAICompatAdapter); ok {
+	for _, ec := range srv.engines.Configs() {
+		if a, ok := srv.engines.Adapter(ec.ID).(*engine.OpenAICompatAdapter); ok {
 			out = append(out, a)
 		}
 	}
@@ -523,14 +522,14 @@ func mcpEngines() []*engine.OpenAICompatAdapter {
 // handleMCPTools serves GET /v1/mcp/tools: every engine's MCP tools, each
 // tagged with the engine that has it. The first engine wins a duplicate name,
 // as it does for execution.
-func handleMCPTools(w http.ResponseWriter, r *http.Request) {
-	if !mcpEnabled() {
+func (srv *Server) handleMCPTools(w http.ResponseWriter, r *http.Request) {
+	if !srv.mcpEnabled() {
 		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
 		return
 	}
 	seen := map[string]bool{}
 	tools := []map[string]interface{}{}
-	for _, a := range mcpEngines() {
+	for _, a := range srv.mcpEngines() {
 		list, err := fetchMCPToolList(a)
 		if err != nil {
 			continue
@@ -548,13 +547,13 @@ func handleMCPTools(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMCPServers serves GET /v1/mcp/servers: every engine's MCP servers.
-func handleMCPServers(w http.ResponseWriter, r *http.Request) {
-	if !mcpEnabled() {
+func (srv *Server) handleMCPServers(w http.ResponseWriter, r *http.Request) {
+	if !srv.mcpEnabled() {
 		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
 		return
 	}
 	servers := []interface{}{}
-	for _, a := range mcpEngines() {
+	for _, a := range srv.mcpEngines() {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, a.Upstream("/v1/mcp/servers"), nil)
 		if a.Config().APIKey != "" {
@@ -580,17 +579,17 @@ func handleMCPServers(w http.ResponseWriter, r *http.Request) {
 
 // handleMCPExecute serves POST /v1/mcp/execute ({"tool_name", "arguments"}),
 // running the tool on the engine that exposes it.
-func handleMCPExecute(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) handleMCPExecute(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
 		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	if !mcpEnabled() {
+	if !srv.mcpEnabled() {
 		writeOpenAIError(w, 404, "MCP is turned off on this gateway", "invalid_request_error")
 		return
 	}
-	body, ok := decodeAPIBody(w, r, writeOpenAIError)
+	body, ok := srv.decodeAPIBody(w, r, writeOpenAIError)
 	if !ok {
 		return
 	}
@@ -602,8 +601,8 @@ func handleMCPExecute(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, 400, "'tool_name' is required", "invalid_request_error")
 		return
 	}
-	for _, a := range mcpEngines() {
-		tools := mcpToolsFor(a)
+	for _, a := range srv.mcpEngines() {
+		tools := srv.mcpToolsFor(a)
 		if _, ok := tools[name]; !ok {
 			continue
 		}

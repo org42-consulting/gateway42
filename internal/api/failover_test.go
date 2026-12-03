@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"context"
@@ -80,7 +80,6 @@ func foDrive(t *testing.T, key, model string) *httptest.ResponseRecorder {
 // With the primary at its concurrency cap, the request must be served by the
 // failover engine — not refused — and the audit row must say so.
 func TestFailoverServesFromSecondEngineWhenPrimaryIsExhausted(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	foSeedUser(t, "fo-user", "sk-gw-fo", 60)
@@ -127,7 +126,6 @@ func TestFailoverServesFromSecondEngineWhenPrimaryIsExhausted(t *testing.T) {
 // keys on that header, and the wait budget (250ms per engine) makes "2" an
 // honest lower bound.
 func TestFailoverAllEnginesExhaustedReturns503(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	foSeedUser(t, "fo-busy", "sk-gw-fo-busy", 60)
@@ -152,7 +150,6 @@ func TestFailoverAllEnginesExhaustedReturns503(t *testing.T) {
 // A model that at least one probed engine does not hold is a 404, whatever
 // the engines' saturation state.
 func TestFailoverUnknownModelReturns404(t *testing.T) {
-	withSessionStore(t)
 	withTestDB(t)
 	withMaxMsgLen(t, 1024)
 	foSeedUser(t, "fo-unknown", "sk-gw-fo-unknown", 60)

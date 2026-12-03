@@ -21,7 +21,7 @@ import (
 // outerTwo wraps h in the outermost two production middlewares, read out of the
 // same slice setupRoutes applies. Swapping metrics and recovery back around
 // therefore fails these tests instead of silently un-fixing the metrics. The
-// rest of the chain is left off because apiAuthMiddleware would reject an
+// rest of the chain is left off because the API auth middleware (api.Server.Auth) would reject an
 // unauthenticated /v1/ request long before the handler could panic.
 func outerTwo(h http.Handler) http.Handler {
 	chain := middlewareChain()
@@ -105,7 +105,7 @@ func TestInFlightGaugeUnwindsOnPanic(t *testing.T) {
 	}
 }
 
-// A panic can also get past recoveryMiddleware — one raised above it, or in it.
+// A panic can also get past the recovery middleware (httpx.Recovery) — one raised above it, or in it.
 // net/http drops that connection, so no status ever reaches the client and the
 // recorder is left holding an untouched 200. Recording the 500 it would have
 // been is the closer answer, and either way the request must not go unrecorded:
@@ -186,7 +186,7 @@ func TestPanickedRequestStillProducesAuditRow(t *testing.T) {
 
 	const path = "/v1/chat/completions"
 	rr := httptest.NewRecorder()
-	httpx.Recovery(nil)(requestLoggingMiddleware(panicOn(nil))).
+	httpx.Recovery(nil)(apiSrv.RequestLog(panicOn(nil))).
 		ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 
 	rows := drainRequestLog()
@@ -207,7 +207,7 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 	drainRequestLog()
 
 	rr := httptest.NewRecorder()
-	httpx.Recovery(nil)(requestLoggingMiddleware(panicOn(func(w http.ResponseWriter) {
+	httpx.Recovery(nil)(apiSrv.RequestLog(panicOn(func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("data: {}\n\n"))

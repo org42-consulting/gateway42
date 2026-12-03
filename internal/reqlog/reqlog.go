@@ -10,7 +10,7 @@ package reqlog
 // already compute (engine chosen, tokens billed, stop reason, time to first
 // token) from the moment they are known to the row that stores them.
 //
-// The mechanism is a context-injected collector: requestLoggingMiddleware
+// The mechanism is a context-injected collector: the request-log middleware (api.Server.RequestLog)
 // creates one per request and reads it in its deferred insert, and handlers
 // below fill it in place. No locks — the handler goroutine writes and the
 // deferred read on that same goroutine reads after ServeHTTP returns.
@@ -92,7 +92,7 @@ func TruncateTo(s string, n int) string {
 }
 
 // FromContext returns the collector, or nil when the request did not
-// pass through requestLoggingMiddleware (direct handler calls in tests).
+// pass through the request-log middleware (api.Server.RequestLog) (direct handler calls in tests).
 // Every setter below is nil-safe for exactly that reason.
 func FromContext(r *http.Request) *Detail {
 	d, _ := r.Context().Value(detailKey{}).(*Detail)

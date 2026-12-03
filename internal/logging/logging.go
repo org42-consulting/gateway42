@@ -104,7 +104,7 @@ func (m *multiHandler) WithGroup(name string) slog.Handler {
 	return &multiHandler{m.a.WithGroup(name), m.b.WithGroup(name)}
 }
 
-// slogRequestIDKey is the context key requestLoggingMiddleware stores the
+// slogRequestIDKey is the context key the request-log middleware (api.Server.RequestLog) stores the
 // request id under, so every log line emitted with that context — engine
 // calls, stream failures, quota warnings — carries the same id the client
 // sees in X-Request-ID and the request_logs row stores.

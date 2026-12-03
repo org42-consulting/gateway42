@@ -1,4 +1,4 @@
-package main
+package api
 
 import (
 	"gateway42/internal/reqlog"
@@ -18,7 +18,7 @@ func TestRequestDetailFlowsToLogEntry(t *testing.T) {
 
 	// A handler standing in for the real path: route, stream a first token,
 	// record usage.
-	h := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := testServer().RequestLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := reqlog.FromContext(r)
 		if d == nil {
 			t.Fatal("handler has no detail collector")
@@ -71,7 +71,7 @@ func TestRequestDetailFlowsToLogEntry(t *testing.T) {
 // row — the detail is empty, not missing.
 func TestRequestDetailAbsentStillLogs(t *testing.T) {
 	drainRequestLog()
-	h := requestLoggingMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := testServer().RequestLog(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 	entries := drainRequestLog()
 	if len(entries) != 1 || entries[0].detail == nil {

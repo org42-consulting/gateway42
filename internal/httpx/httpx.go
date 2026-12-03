@@ -19,7 +19,7 @@ import (
 
 // Recorder wraps an http.ResponseWriter to capture the status code for
 // metrics and request logging, and to record whether the response has been
-// committed. The commit flag is what lets recoveryMiddleware tell a panic it
+// committed. The commit flag is what lets the recovery middleware (httpx.Recovery) tell a panic it
 // can still answer with a status code from one it can only append to.
 type Recorder struct {
 	http.ResponseWriter
