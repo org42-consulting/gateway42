@@ -1887,8 +1887,37 @@ label.search-label {
 }
 
 #engine-overview.is-stale .ov,
-.ov.is-stale > :not(.ov-headline) {
+.ov.is-stale .ov-main > :not(.ov-headline),
+.ov.is-stale .ov-card {
     opacity: .55;
+}
+
+/* Overview tab: load and memory, then loaded models, then device and checks
+   side by side, each a card of its own. */
+.ov-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.ov-main,
+.ov-grid > .ov-card:has(#ov-models-h) {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+    .ov-grid > .ov-card {
+        grid-column: 1 / -1;
+    }
+}
+
+.card .ov-card-h {
+    margin: 0 0 12px;
+    font-size: 1.125rem;
+}
+
+.ov-device {
+    margin: 0;
 }
 
 .ov-headline {
@@ -2056,12 +2085,6 @@ label.search-label {
 .ov-model-state {
     margin-left: auto;
     color: var(--md-on-surface-variant);
-}
-
-.ov-foot {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 0 24px;
 }
 
 .ov-checks li {
@@ -2743,10 +2766,36 @@ label.search-label {
     color: var(--md-error);
 }
 
-.hf-section {
-    margin-top: 28px;
-    padding-top: 20px;
-    border-top: 1px solid var(--md-outline-variant, var(--md-outline));
+/* A tab made of several cards (Models), one under the other. */
+.card-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* Manage engines sits apart from the per-engine tabs: it is about all of them. */
+.view-tab-all {
+    margin-left: auto;
+}
+
+.card-stack-gap {
+    margin-bottom: 16px;
+}
+
+.manage-test {
+    margin: 16px 0 0;
+}
+
+/* Card titles on the Engines tabs share one size (as .ov-card-h and .hl-head). */
+.card-stack > .card > h2 {
+    margin: 0 0 12px;
+    font-size: 1.125rem;
+}
+
+/* An empty status line takes no room; it stays in place as a live region. */
+.card-stack .models-flash:empty {
+    min-height: 0;
+    margin: 0;
 }
 
 /* ── Usage tab ── */

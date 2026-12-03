@@ -76,9 +76,6 @@ func TestEnginesPageRendersOMLXTabsOnly(t *testing.T) {
 	if !strings.Contains(tabs, "studio") || strings.Contains(tabs, "cloud") {
 		t.Errorf("tabs = %q: want the oMLX engine only", tabs)
 	}
-	if !strings.Contains(between(body, `aria-label="Other engines"`, `</section>`), "cloud") {
-		t.Error("OpenAI-compatible engine missing from the other-engines strip")
-	}
 	for _, want := range []string{"avg since start", "0.7.3", "qwen3-32b-4bit", "27.0 GB", "54.0 GB", "Apple M3 Ultra", `href="/admin/engines"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -220,5 +217,30 @@ func TestOverviewFragmentDimsLastValuesWhenDown(t *testing.T) {
 	}
 	if !strings.Contains(body, "qwen3-32b-4bit") || !strings.Contains(body, "last values from") {
 		t.Errorf("down fragment lost the last values: %s", body)
+	}
+}
+
+// TestOverviewSectionsAreCards: loaded models, device and checks are cards of
+// their own, inside the refreshed fragment, and the Overview tab is not
+// wrapped in one big card around them.
+func TestOverviewSectionsAreCards(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withLiveEngines(t, newLiveOMLX(t))
+	body := serveEngines(t, adminGet(t, "/admin/engines/1/overview")).Body.String()
+	for _, c := range []struct{ id, title, inside string }{
+		{"ov-models-h", "Loaded models", "qwen3-32b-4bit"},
+		{"ov-device-h", "Device", "Apple M3 Ultra"},
+		{"ov-checks-h", "Checks", "/health"},
+	} {
+		card := between(body, `<section class="card ov-card" aria-labelledby="`+c.id+`">`, `</section>`)
+		if !strings.Contains(card, `<h2 id="`+c.id+`" class="ov-card-h">`+c.title+`</h2>`) || !strings.Contains(card, c.inside) {
+			t.Errorf("%s card: %q", c.title, card)
+		}
+	}
+	page := serveEngines(t, adminGet(t, "/admin/engines")).Body.String()
+	if i := strings.Index(page, "engine-overview-card"); i >= 0 && i < strings.Index(page, `id="engine-overview"`) {
+		t.Error("the Overview tab is still wrapped in one card")
 	}
 }

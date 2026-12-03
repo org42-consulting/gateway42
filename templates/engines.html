@@ -11,12 +11,16 @@
     </div>
 </section>
 
+{{range .Flashes}}
+<div class="flash flash-{{.Category}}">{{.Message}}</div>
+{{end}}
+
 {{if .Empty}}
-<div class="card">
+<div class="card card-stack-gap">
     <h2>No oMLX engine</h2>
-    <p>{{.Empty}}</p>
-    <p><a class="btn btn-outline" href="/admin/settings-page">Open Settings</a></p>
+    <p class="section-desc flush">{{.Empty}}</p>
 </div>
+{{template "manage-tab" .}}
 {{else}}
 <section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-label="oMLX engine">
     <nav class="engine-tabs" aria-label="oMLX engines">
@@ -34,15 +38,11 @@
     <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
     <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
     {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
+    <a href="/admin/engines/manage?engine={{.Selected}}" class="view-tab view-tab-all{{if eq .Tab "manage"}} active{{end}}"{{if eq .Tab "manage"}} aria-current="page"{{end}}>Manage engines</a>
 </nav>
 {{if eq .Tab "service"}}{{template "service-tab" .}}
-{{else}}
-<div class="card engine-overview-card">
-    {{if eq .Tab "models"}}{{template "models-tab" .}}
-    {{else if eq .Tab "usage"}}{{template "usage-tab" .}}
-    {{else if eq .Tab "config"}}{{template "config-tab" .}}
-    {{else}}
-    <div class="toolbar-row ov-toolbar">
+{{else if eq .Tab "overview"}}
+<div class="toolbar-row ov-toolbar">
         <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
         <select id="overview-refresh-interval" class="select-sm">
             <option value="0">Off</option>
@@ -52,27 +52,118 @@
             <option value="60000">60s</option>
         </select>
         <span id="overview-updated" class="text-hint" aria-live="polite"></span>
-    </div>
-    <div id="engine-overview" data-engine-id="{{.Selected}}">
-        {{with .Overview}}{{template "engine-overview" .}}{{end}}
-    </div>
-    {{end}}
+</div>
+<div id="engine-overview" data-engine-id="{{.Selected}}">
+    {{with .Overview}}{{template "engine-overview" .}}{{end}}
+</div>
+{{else if eq .Tab "models"}}{{template "models-tab" .}}
+{{else if eq .Tab "manage"}}{{template "manage-tab" .}}
+{{else}}
+<div class="card engine-overview-card">
+    {{if eq .Tab "usage"}}{{template "usage-tab" .}}
+    {{else}}{{template "config-tab" .}}{{end}}
 </div>
 {{end}}
 {{end}}
 
-{{if .Others}}
-<section class="other-engines card card-mt" aria-label="Other engines">
-    <h2>Other engines</h2>
-    <ul class="other-engines-list">
-        {{range .Others}}
-        <li><span class="model-tag">{{.Type}}</span> {{.Name}}
-            {{if .Up}}<span class="badge badge-active">ACTIVE</span>{{else}}<span class="badge badge-disabled">INACTIVE</span>{{end}}</li>
-        {{end}}
-    </ul>
-</section>
+
 {{end}}
 
+{{define "manage-tab"}}
+<div id="manage" class="card-stack">
+    <section class="card" aria-labelledby="eng-list-h">
+    <h2 id="eng-list-h">Engines</h2>
+    {{with .Manage}}{{if .Engines}}
+    <div class="table-wrap engines-wrap">
+        <div class="scroll-x">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Engine</th>
+                        <th>Status</th>
+                        <th>Models</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Engines}}
+                    <tr>
+                        <td><span class="model-tag">{{.Type}}</span> {{.Name}}</td>
+                        <td>{{if index $.Manage.Up .ID}}<span class="badge badge-active">ACTIVE</span>{{else}}<span class="badge badge-disabled">INACTIVE</span>{{end}}</td>
+                        <td>
+                            {{if eq .Type "omlx"}}
+                                <a class="link" href="/admin/engines/models?engine={{.ID}}">Manage its models →</a>
+                            {{else if index $.Manage.Models .ID}}
+                                <div class="flex-row tag-list">
+                                    {{range index $.Manage.Models .ID}}<span class="model-tag">{{.Name}}{{if .Size}} ({{.Size}}){{end}}</span>
+                                    {{end}}
+                                </div>
+                            {{else}}
+                                <span class="text-hint">No models</span>
+                            {{end}}
+                        </td>
+                        <td class="cell-nowrap">
+                            <!-- The API key is deliberately not exposed here: it is a
+                                 credential, and the edit handler keeps the stored key
+                                 when the field is submitted blank. -->
+                            <button type="button" class="btn btn-outline btn-small engine-edit"
+                                    data-id="{{.ID}}" data-name="{{.Name}}" data-type="{{.Type}}"
+                                    data-url="{{.BaseURL}}">Edit</button>
+                            <form action="/admin/engine-remove" method="post" class="form-inline"
+                                  onsubmit="return confirm('Remove this engine? This cannot be undone.');">
+                                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                                <input type="hidden" name="engine_id" value="{{.ID}}">
+                                <button type="submit" class="btn btn-danger btn-small">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <p class="manage-test"><a href="/admin/engine-test" class="btn btn-outline btn-small" title="Checks every saved engine answers">Test saved engines</a></p>
+    {{else}}
+    <p class="text-hint wraps no-engines">No engines configured. Add one below.</p>
+    {{end}}{{end}}
+    </section>
+
+    <section class="card" id="engine-settings" aria-labelledby="eng-form-h">
+    <h2 id="eng-form-h">Add an engine</h2>
+    <form action="/admin/engine-settings" method="post" class="space-y-3" id="engine-settings-form">
+        <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+        <div class="form-stack">
+            <div>
+                <label for="engine-type">Engine Type</label>
+                <select name="engine_type" id="engine-type" class="select-sm">
+                    <option value="omlx">oMLX</option>
+                    <option value="openai_compat">OpenAI-Compatible</option>
+                </select>
+            </div>
+            <div>
+                <label for="engine-name">Engine Name</label>
+                <input type="text" name="engine_name" id="engine-name" placeholder="e.g., Mac Studio">
+            </div>
+            <div>
+                <label for="base-url">Base URL</label>
+                <input type="text" name="base_url" id="base-url" placeholder="e.g., http://127.0.0.1:8000">
+            </div>
+            <div id="api-key-field">
+                <label for="api-key-input" id="api-key-label">API Key</label>
+                <input type="password" name="api_key" id="api-key-input" placeholder="e.g., sk-..." autocomplete="new-password">
+            </div>
+        </div>
+        <input type="hidden" name="engine_id" id="engine-id" value="">
+        <div class="flex-row form-actions">
+            <button class="btn" type="submit" id="save-btn">Add Engine</button>
+            <!-- Tests the values typed into this form, before they are saved. -->
+            <button class="btn btn-outline" type="button" id="test-draft-btn">Test Connection</button>
+            <button class="btn btn-outline is-hidden" type="button" id="cancel-edit-btn">Cancel Edit</button>
+        </div>
+        <p id="test-draft-result" class="pull-status-text test-draft-result" role="status" aria-live="polite"></p>
+    </form>
+    </section>
+</div>
 {{end}}
 
 {{define "engine-head"}}
@@ -106,7 +197,8 @@
 {{end}}
 
 {{define "engine-overview"}}
-<div class="ov{{if .Stale}} is-stale{{end}}" data-fetched="{{.FetchedAt.Unix}}">
+<div class="ov ov-grid{{if .Stale}} is-stale{{end}}" data-fetched="{{.FetchedAt.Unix}}">
+<section class="card ov-main" aria-label="Load and memory">
     <div class="ov-headline">
         <span class="ov-dot ov-{{.State}}" aria-hidden="true"></span>
         <strong>{{if eq .State "running"}}Running{{else if eq .State "auth"}}Key rejected — check the engine's API key in Settings{{else}}Not answering{{end}}</strong>
@@ -136,8 +228,10 @@
         </div>
         {{if .PressureEnabled}}<p class="text-hint ov-limits">Soft limit {{bytes .SoftBytes}} · hard limit {{bytes .HardBytes}}</p>{{end}}
     </div>
+</section>
 
-    <h3 class="ov-h">Loaded models</h3>
+<section class="card ov-card" aria-labelledby="ov-models-h">
+    <h2 id="ov-models-h" class="ov-card-h">Loaded models</h2>
     {{if .Models}}
     <ul class="ov-models">
         {{range .Models}}
@@ -154,32 +248,35 @@
     {{else}}
     <p class="text-hint">No model in memory.</p>
     {{end}}
+</section>
 
-    <div class="ov-foot">
-        <div>
-            <h3 class="ov-h">Device</h3>
-            {{with .Device}}<p>{{.ChipName}} · {{.MemoryGB}} GB · {{.GPUCores}} GPU cores</p>
-            {{else}}<p class="text-hint">{{or (index $.Errors "device") "—"}}</p>{{end}}
-        </div>
-        <div>
-            <h3 class="ov-h">Checks</h3>
-            <ul class="ov-checks">
-                {{range .Checks}}
-                <li class="{{if .OK}}is-ok{{else}}is-bad{{end}}" title="{{.Err}}"><code>{{.Path}}</code> {{if .OK}}✓{{else}}✗{{end}} {{.LatencyMS}} ms</li>
-                {{end}}
-            </ul>
-        </div>
-    </div>
+<section class="card ov-card" aria-labelledby="ov-device-h">
+    <h2 id="ov-device-h" class="ov-card-h">Device</h2>
+    {{with .Device}}<p class="ov-device">{{.ChipName}} · {{.MemoryGB}} GB · {{.GPUCores}} GPU cores</p>
+    {{else}}<p class="text-hint">{{or (index $.Errors "device") "—"}}</p>{{end}}
+</section>
+
+<section class="card ov-card" aria-labelledby="ov-checks-h">
+    <h2 id="ov-checks-h" class="ov-card-h">Checks</h2>
+    <ul class="ov-checks">
+        {{range .Checks}}
+        <li class="{{if .OK}}is-ok{{else}}is-bad{{end}}" title="{{.Err}}"><code>{{.Path}}</code> {{if .OK}}✓{{else}}✗{{end}} {{.LatencyMS}} ms</li>
+        {{end}}
+    </ul>
+</section>
 </div>
 {{end}}
 
 {{define "models-tab"}}
-<div id="models" data-engine-id="{{.Selected}}">
+<div id="models" class="card-stack" data-engine-id="{{.Selected}}">
+    <section class="card" aria-labelledby="models-list-h">
+    <h2 id="models-list-h">Models on this server</h2>
     <p id="models-flash" class="models-flash" role="status" aria-live="polite"></p>
     <div id="models-list" aria-busy="true">{{with .Models}}{{template "models-list" .}}{{else}}<p class="text-hint">Loading models…</p>{{end}}</div>
-    <section class="hf-section" aria-label="Download from Hugging Face">
-    <!-- Search Models Section: MLX models on Hugging Face, downloaded by oMLX. -->
-    <label>Download new model</label>
+    </section>
+    <!-- MLX models on Hugging Face, downloaded by oMLX. -->
+    <section class="card hf-section" aria-labelledby="hf-h">
+    <h2 id="hf-h">Download a new model</h2>
     <p class="section-desc flush">
         Search MLX models on <a class="link" href="https://huggingface.co/models?library=mlx" target="_blank" rel="noopener">Hugging Face</a>
         and download them to this oMLX engine. The engine needs its main oMLX API key for this.
@@ -229,6 +326,15 @@
 </div>
 {{end}}
 
+{{/* Model row icons, 24-unit grid, sized and stroked by .btn-icon svg like
+     the dashboard's row actions. Load and
+     Unload share a memory module (a RAM stick with three pins): the arrow goes
+     into it to load and comes out of it to unload. Settings is a set of
+     sliders, not a gear: the panel tunes the model's parameters. */}}
+{{define "icon-load"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12" width="16" height="7" rx="1.5"/><path d="M8 19v2M12 19v2M16 19v2"/><path d="M12 2.5v7"/><path d="m9 6.5 3 3 3-3"/></svg>{{end}}
+{{define "icon-unload"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12" width="16" height="7" rx="1.5"/><path d="M8 19v2M12 19v2M16 19v2"/><path d="M12 9.5v-7"/><path d="m9 5.5 3-3 3 3"/></svg>{{end}}
+{{define "icon-settings"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>{{end}}
+
 {{define "models-list"}}
 <div class="ml" data-any-loading="{{.AnyLoading}}" data-mem-used="{{.MemUsed}}" data-mem-ceiling="{{.MemCeiling}}" data-sec-per-gb="{{.SecPerGB}}">
     {{if .Err}}<p class="text-hint">{{.Err}}</p>{{else}}
@@ -251,9 +357,9 @@
                 {{if .Hidden}}<span class="model-tag">hidden</span>{{end}}
                 <span class="ml-used text-hint">{{if .Loading}}loading… {{.LoadingFor}}{{else}}{{.LastUsed}}{{end}}</span>
                 <span class="ml-actions">
-                    {{if .Loaded}}<button type="button" class="btn btn-outline btn-small" data-act="unload">Unload</button>
-                    {{else if not .Loading}}<button type="button" class="btn btn-small" data-act="preload">Load</button>{{end}}
-                    <button type="button" class="btn btn-outline btn-small" data-act="settings">Settings</button>
+                    {{if .Loaded}}<button type="button" class="btn btn-outline btn-small btn-icon" data-act="unload" aria-label="Unload {{.ID}}" title="Unload from memory">{{template "icon-unload"}}</button>
+                    {{else if not .Loading}}<button type="button" class="btn btn-small btn-icon" data-act="preload" aria-label="Load {{.ID}}" title="Load into memory">{{template "icon-load"}}</button>{{end}}
+                    <button type="button" class="btn btn-outline btn-small btn-icon" data-act="settings" aria-label="Settings for {{.ID}}" title="Model settings">{{template "icon-settings"}}</button>
                     <details class="ml-more">
                         <summary class="btn btn-outline btn-small" aria-label="More actions for {{.ID}}">⋯</summary>
                         <div class="ml-menu">
@@ -588,6 +694,95 @@
 {{end}}
 
 {{define "scripts"}}
+{{if .Manage}}<script>
+// Manage engines: one form adds an engine, or (after Edit) edits one; Test
+// Connection tries the typed values without saving them.
+(function() {
+    const sel = document.getElementById('engine-type');
+    if (!sel) return;
+    const apiKeyLabel = document.getElementById('api-key-label');
+    const baseUrlInput = document.getElementById('base-url');
+
+    function update() {
+        const isOMLX = sel.value === 'omlx';
+        // With or without /v1 both work.
+        baseUrlInput.placeholder = isOMLX ? 'e.g., http://127.0.0.1:8000' : 'e.g., http://127.0.0.1:1234/v1';
+        apiKeyLabel.textContent = isOMLX ? 'API Key (the main oMLX key, for model management)' : 'API Key (optional)';
+    }
+    sel.addEventListener('change', update);
+    update();
+
+    // ── Edit mode: the same form, pre-filled, with engine_id set ─────────────
+    const idInput   = document.getElementById('engine-id');
+    const nameInput = document.getElementById('engine-name');
+    const keyInput  = document.getElementById('api-key-input');
+    const saveBtn   = document.getElementById('save-btn');
+    const cancelBtn = document.getElementById('cancel-edit-btn');
+    const card      = document.getElementById('engine-settings');
+    const title     = document.getElementById('eng-form-h');
+
+    function exitEdit() {
+        card.querySelector('form').reset();
+        idInput.value = '';
+        saveBtn.textContent = 'Add Engine';
+        title.textContent = 'Add an engine';
+        cancelBtn.classList.add('is-hidden');
+        keyInput.placeholder = 'e.g., sk-...';
+        update();
+    }
+    document.querySelectorAll('.engine-edit').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const d = btn.dataset;
+            idInput.value   = d.id;
+            nameInput.value = d.name;
+            sel.value       = d.type;
+            baseUrlInput.value = d.url;
+            keyInput.value  = '';
+            // The stored key is never sent to the page; blank means "keep it".
+            keyInput.placeholder = 'Leave blank to keep the current key';
+            saveBtn.textContent = 'Save Changes';
+            title.textContent = 'Edit engine: ' + d.name;
+            cancelBtn.classList.remove('is-hidden');
+            update();
+            card.scrollIntoView({behavior: 'smooth', block: 'start'});
+            nameInput.focus({preventScroll: true});
+        });
+    });
+    cancelBtn.addEventListener('click', exitEdit);
+
+    // ── Test Connection: try the typed values without saving them ────────────
+    const testBtn    = document.getElementById('test-draft-btn');
+    const testResult = document.getElementById('test-draft-result');
+    const form       = document.getElementById('engine-settings-form');
+    function setTone(el, tone) {
+        el.classList.toggle('is-error', tone === 'error');
+        el.classList.toggle('is-ok', tone === 'ok');
+    }
+    testBtn.addEventListener('click', async () => {
+        testBtn.disabled = true;
+        testResult.textContent = 'Testing…';
+        setTone(testResult);
+        try {
+            // URL-encoded, not FormData: the server's ParseForm (and so the
+            // CSRF check) does not read multipart bodies.
+            const resp = await fetch('/admin/engine-test-draft', {
+                method: 'POST',
+                body: new URLSearchParams(new FormData(form)),
+            });
+            const data = await resp.json();
+            testResult.textContent = data.message;
+            setTone(testResult, data.ok ? 'ok' : 'error');
+        } catch (e) {
+            testResult.textContent = 'Test failed: ' + e.message;
+            setTone(testResult, 'error');
+        } finally {
+            testBtn.disabled = false;
+        }
+    });
+    // A result describes the values it tested; once they change, it no longer applies.
+    form.addEventListener('input', () => { testResult.textContent = ''; setTone(testResult); });
+})();
+</script>{{end}}
 {{if eq .Tab "models"}}<script src="/static/js/pagination.js"></script>
 <script src="/static/js/hf-download.js"></script>{{end}}
 <script>

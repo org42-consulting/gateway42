@@ -52,7 +52,7 @@ func TestPasswordChangeRedirectGuard(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("flag cleared: GET /admin/panel = %d, want 200 (body: %.300s)", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), `<h2>Registered Clients</h2>`) {
+	if !strings.Contains(rec.Body.String(), `<h2>Inference Engine Status</h2>`) {
 		t.Error("the cleared-flag panel rendered no dashboard content")
 	}
 }

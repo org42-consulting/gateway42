@@ -854,7 +854,7 @@ Access at `http://<host>:7000`. Admin-only — not intended for end users.
 
 ### User Management
 
-New users are registered with a unique API key and start in **DISABLED** status. Activate them manually once you have shared their key securely. Available actions per user:
+Clients are managed on the **Clients** page in the sidebar. New users are registered with a unique API key and start in **DISABLED** status. Activate them manually once you have shared their key securely. Available actions per user:
 
 | Action | Description |
 | ------ | ----------- |
@@ -870,7 +870,7 @@ New users are registered with a unique API key and start in **DISABLED** status.
 
 ### Token Usage
 
-Between engine health and the client list, the dashboard shows what each client actually spent, broken
+Below engine health, the dashboard shows what each client actually spent, broken
 down by model, over a 24-hour, 7-day or 30-day window.
 
 This reads the request log the gateway already writes — there is no second counter, no separate

@@ -142,10 +142,10 @@ func TestDashboardHasOpenCodeButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/panel", map[interface{}]interface{}{"admin": true}))
+	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/clients", map[interface{}]interface{}{"admin": true}))
 	body := rec.Body.String()
 	if !strings.Contains(body, `href="/admin/opencode-config/1"`) {
-		t.Fatalf("dashboard lacks the OpenCode config action (status %d)", rec.Code)
+		t.Fatalf("Clients page lacks the OpenCode config action (status %d)", rec.Code)
 	}
 	// The row actions are icon-only, so each must carry its name for screen
 	// readers, and every icon it references must be defined on the page.

@@ -7,102 +7,39 @@ import (
 	"testing"
 )
 
-// Renders the settings page against the same data shape
-// handleAdminSettingsPage builds. html/template resolves fields at render
-// time, not compile time, so without this a mistyped field is a 500 in the
-// admin UI that `go build` and `go vet` both report as clean.
+// Renders the settings page against the data handleAdminSettingsPage builds.
+// html/template resolves fields at render time, not compile time, so without
+// this a mistyped field is a 500 in the admin UI that `go build` and `go vet`
+// both report as clean. The engine list and form moved to the Engines page
+// (engines_manage_test.go covers them there).
 func TestRenderSettingsPage(t *testing.T) {
 	initTemplates()
-
 	tmpl := tmpls["settings"]
 	if tmpl == nil {
 		t.Fatal("settings template not registered")
 	}
-
-	data := SettingsData{
-		BaseData: BaseData{CurrentPath: "/admin/settings-page"},
-		Engines: []engine.Config{
-			{ID: 1, Name: "mac-studio", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:8000"},
-			{ID: 2, Name: "lmstudio", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1234/v1"},
-			{ID: 3, Name: "dead-engine", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:9"},
-		},
-		EngineURLs:   map[string]string{"1": "http://127.0.0.1:8000", "2": "http://127.0.0.1:1234/v1", "3": "http://127.0.0.1:9"},
-		EngineStatus: map[string]bool{"1": true, "2": true, "3": false},
-		EngineModelDetails: map[string][]engine.ModelDetail{
-			"1": {{Name: "Qwen3-8B-4bit", Size: "4.6 GB", Manageable: true, Loaded: true},
-				{Name: "gemma-3-12b", Size: "", Manageable: true}},
-			"2": {{Name: "qwen3-coder", Size: "N/A"}},
-			"3": {},
-		},
-		SearchResults: []engine.ModelDetail{},
-	}
-
 	var sb strings.Builder
-	if err := tmpl.ExecuteTemplate(&sb, "base.html", data); err != nil {
+	if err := tmpl.ExecuteTemplate(&sb, "base.html", SettingsData{BaseData: BaseData{CurrentPath: "/admin/settings-page"}}); err != nil {
 		t.Fatalf("render settings: %v", err)
 	}
 	out := sb.String()
-
-	// oMLX models are managed on the Engines page's Models tab: each oMLX
-	// engine links there; a non-oMLX engine still lists its models.
-	for _, want := range []string{
-		`href="/admin/engines/models?engine=1"`,
-		`href="/admin/engines/models?engine=3"`,
-		`qwen3-coder`,
-		`<option value="omlx">oMLX</option>`,
-		`<th>Actions</th>`,
-		`name="next" value="settings_page"`,
-	} {
+	for _, want := range []string{`action="/admin/change-password"`, `name="next" value="settings_page"`, `href="/admin/engines/manage"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered settings page missing %q", want)
 		}
 	}
-	for _, gone := range []string{`action="/admin/omlx-model-action"`, `id="search-model-name"`, `href="/admin/engines/models?engine=2"`} {
-		if strings.Contains(out, gone) {
-			t.Errorf("settings page still contains %q (moved to the Models tab)", gone)
-		}
-	}
-	for _, gone := range []string{"ollama", "Ollama", `name="port"`} {
+	for _, gone := range []string{`action="/admin/engine-settings"`, `action="/admin/omlx-model-action"`, `id="search-model-name"`} {
 		if strings.Contains(out, gone) {
 			t.Errorf("settings page still contains %q", gone)
 		}
 	}
-
-	// Every engine is editable.
-	if got := strings.Count(out, `class="btn btn-outline btn-small engine-edit"`); got != 3 {
-		t.Errorf("got %d Edit buttons, want one per engine (3)", got)
-	}
-
-	// The stored upstream credential must never reach the page.
-	data.Engines[1].APIKey = "sk-must-not-render"
-	sb.Reset()
-	if err := tmpl.ExecuteTemplate(&sb, "base.html", data); err != nil {
-		t.Fatalf("render settings: %v", err)
-	}
-	if strings.Contains(sb.String(), "sk-must-not-render") {
-		t.Error("an engine's API key was rendered into the settings page")
-	}
-
-	// Header/cell arity must match in the model-management table, or columns
-	// silently shift (the Remove button used to sit under the "Models" header
-	// with a fourth, unheadered cell after it). Scoped to the first table on
-	// the page; the search-results table below it has its own headers.
-	head, rows, _ := strings.Cut(out, "<tbody>")
-	if got := strings.Count(head, "</th>"); got != 4 {
-		t.Errorf("model-management table: got %d <th>, want 4", got)
-	}
-	firstRow, _, _ := strings.Cut(rows, "</tr>")
-	if got := strings.Count(firstRow, "</td>"); got != 4 {
-		t.Errorf("model-management row: got %d <td>, want 4", got)
-	}
-
 }
 
 // initTemplates uses template.Must, so a parse error in any page — including
 // base.html, which this change touched — panics here rather than at startup.
 func TestAllPagesParse(t *testing.T) {
 	initTemplates()
-	for _, page := range []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key", "login"} {
+	for _, page := range []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "login"} {
 		if tmpls[page] == nil {
 			t.Errorf("%s: template not registered", page)
 		}
@@ -193,6 +130,23 @@ func TestStylesheetDefinesTheLayoutClasses(t *testing.T) {
 	for _, gone := range []string{".site-header", ".header-inner", ".header-logo", ".header-wordmark", ".header-actions"} {
 		if strings.Contains(css, gone) {
 			t.Errorf("stylesheet still styles %s for markup that no longer exists", gone)
+		}
+	}
+}
+
+// A class defined twice in the stylesheet takes its later values everywhere:
+// a second .btn-icon rule (for the Models tab's icons) once squeezed the
+// dashboard's round icon buttons to 16 px wide. Each of these shared
+// component classes is defined once.
+func TestStylesheetDefinesSharedClassesOnce(t *testing.T) {
+	b, err := fs.ReadFile(staticFS, "static/gateway42.css")
+	if err != nil {
+		t.Fatalf("read stylesheet: %v", err)
+	}
+	css := string(b)
+	for _, sel := range []string{".btn-icon", ".btn-icon svg", ".btn-small", ".btn-danger", ".card-stack"} {
+		if n := strings.Count(css, "\n"+sel+" {"); n != 1 {
+			t.Errorf("%s is defined %d times, want once", sel, n)
 		}
 	}
 }

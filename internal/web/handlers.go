@@ -266,41 +266,13 @@ func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request
 	// Change Admin Password form and is changePasswordPage itself. Guarding
 	// it would turn the lockout into a redirect loop with no exit — the flag
 	// clears only in handleChangePassword, reachable only from this form.
-	engines := ws.engines.Configs()
-	engineURLs := getEngineURLs(engines)
-	engineStatus := make(map[string]bool)
-	engineModelDetails := make(map[string][]engine.ModelDetail)
-
-	// Same peek-first policy as the dashboard: render cached state, refresh
-	// behind the response, block only on a cold cache.
-	snap, stale := ws.engines.ProbeSnapshot()
-	if len(snap) == 0 {
-		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		ws.engines.WarmProbes(warmCtx)
-		warmCancel()
-		snap, stale = ws.engines.ProbeSnapshot()
-	}
-	if stale {
-		go ws.engines.WarmProbes(context.Background())
-	}
-
-	for _, e := range engines {
-		pd := snap[e.ID]
-		engineStatus[fmt.Sprintf("%d", e.ID)] = pd.Status
-		// oMLX engines link to the Engines page's Models tab instead of
-		// listing models here, so the page asks oMLX nothing more.
-		engineModelDetails[fmt.Sprintf("%d", e.ID)] = pd.Details
-	}
-
-	ws.renderPage(w, "settings", SettingsData{
-		BaseData:           ws.newBaseData(w, r),
-		Engines:            engines,
-		EngineURLs:         engineURLs,
-		EngineStatus:       engineStatus,
-		EngineModelDetails: engineModelDetails,
-		SearchResults:      []engine.ModelDetail{}, // Will be populated by search
-	})
+	// The engine list and form live on the Engines page (Manage engines).
+	ws.renderPage(w, "settings", SettingsData{BaseData: ws.newBaseData(w, r)})
 }
+
+// enginesManagePage is where the engine list and the add/edit form live: the
+// engine forms post elsewhere and come back here.
+const enginesManagePage = "/admin/engines/manage"
 
 func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
@@ -313,7 +285,7 @@ func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 		// say that, rather than leave the admin wondering why the engine they
 		// just typed in "is not configured".
 		ws.addFlash(w, r, "error", "No engines saved yet. Test Saved Engines only checks engines already added — click Add Engine first, then test.")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 	var results []string
@@ -340,7 +312,7 @@ func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	} else {
 		ws.addFlash(w, r, "info", msg)
 	}
-	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+	http.Redirect(w, r, enginesManagePage, http.StatusFound)
 }
 
 func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +320,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, enginesManagePage) {
 		return
 	}
 
@@ -359,7 +331,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	engineType, baseURL, portInt, msg := engineFormFields(r)
 	if msg != "" {
 		ws.addFlash(w, r, "error", msg)
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
@@ -371,7 +343,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		editID, err = strconv.Atoi(editIDStr)
 		if err != nil {
 			ws.addFlash(w, r, "error", "Invalid engine ID")
-			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+			http.Redirect(w, r, enginesManagePage, http.StatusFound)
 			return
 		}
 	}
@@ -380,7 +352,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
@@ -396,13 +368,13 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if !found {
 			ws.addFlash(w, r, "error", "Engine not found")
-			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+			http.Redirect(w, r, enginesManagePage, http.StatusFound)
 			return
 		}
 	} else {
 		if engineName == "" {
 			ws.addFlash(w, r, "error", "Engine name is required")
-			http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+			http.Redirect(w, r, enginesManagePage, http.StatusFound)
 			return
 		}
 		newID := 1
@@ -427,7 +399,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	if err := ws.engines.Save(engines); err != nil {
 		slog.Error("saveEngines", "err", err)
 		ws.addFlash(w, r, "error", "Failed to save engine config")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
@@ -437,7 +409,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("Engine "+action, "id", editID, "type", engineType, "url", baseURL)
 	ws.addFlash(w, r, "success", "Engine "+action)
-	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+	http.Redirect(w, r, enginesManagePage, http.StatusFound)
 }
 
 // applyEngineEdit merges a submitted edit form into an existing engine.
@@ -543,21 +515,21 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !ws.parseAdminForm(w, r, "/admin/settings-page") {
+	if !ws.parseAdminForm(w, r, enginesManagePage) {
 		return
 	}
 
 	editIDStr := r.FormValue("engine_id")
 	if editIDStr == "" {
 		ws.addFlash(w, r, "error", "Engine ID required")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
 	editID, err := strconv.Atoi(editIDStr)
 	if err != nil {
 		ws.addFlash(w, r, "error", "Invalid engine ID")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
@@ -565,7 +537,7 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 	var filtered []engine.Config
@@ -577,19 +549,19 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 
 	if len(filtered) == len(engines) {
 		ws.addFlash(w, r, "error", "Engine not found")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 
 	if err := ws.engines.Save(filtered); err != nil {
 		slog.Error("saveEngines", "err", err)
 		ws.addFlash(w, r, "error", "Failed to remove engine")
-		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+		http.Redirect(w, r, enginesManagePage, http.StatusFound)
 		return
 	}
 	slog.Info("Engine removed", "id", editID)
 	ws.addFlash(w, r, "success", "Engine removed")
-	http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
+	http.Redirect(w, r, enginesManagePage, http.StatusFound)
 }
 
 // ─────────────────────────────── Model search ─────────────────────────────────
@@ -692,21 +664,21 @@ func (ws *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !ws.parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, clientsPage) {
 		return
 	}
 	name := auth.TruncateAt(r.FormValue("name"), ws.cfg.MaxMsgLen)
 
 	if !auth.ValidateName(name) {
 		ws.addFlash(w, r, "error", "Client name must be between 1 and 100 characters")
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	}
 
 	apiKey := auth.GenerateAPIKey()
 	if err := ws.store.CreateUser(name, apiKey, ws.cfg.DefaultRL); err != nil {
 		ws.addFlash(w, r, "error", err.Error())
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	}
 
@@ -755,7 +727,7 @@ func (ws *Server) handleToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("User status toggled", "uid", uid, "status", newStatus)
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // handleSetMCP turns backend MCP tool use on or off for one key. The form
@@ -769,7 +741,7 @@ func (ws *Server) handleSetMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := uidFromVars(r)
-	if !ws.parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, clientsPage) {
 		return
 	}
 	user, err := ws.store.UserByID(uid)
@@ -798,7 +770,7 @@ func (ws *Server) handleSetMCP(w http.ResponseWriter, r *http.Request) {
 		state = "enabled"
 	}
 	ws.addFlash(w, r, "success", fmt.Sprintf("MCP tools %s for %s", state, user.Name))
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // handleAdminResetKey issues a user a new API key. It takes effect at once:
@@ -814,7 +786,7 @@ func (ws *Server) handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "User not found", 404)
 		return
 	}
-	if !ws.parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, clientsPage) {
 		return
 	}
 	newKey, err := ws.store.RotateAPIKey(uid)
@@ -833,7 +805,7 @@ func (ws *Server) handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	uid := uidFromVars(r)
-	if !ws.parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, clientsPage) {
 		return
 	}
 	rl, err := strconv.Atoi(r.FormValue("rate_limit"))
@@ -850,7 +822,7 @@ func (ws *Server) handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) 
 	}
 	slog.Info("Rate limit updated", "uid", uid, "limit", rl)
 	ws.addFlash(w, r, "success", fmt.Sprintf("Rate limit updated for user %d: %d requests/minute", uid, rl))
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // handleSetQuota sets a user's daily token quota (0 = unlimited). It mirrors
@@ -870,7 +842,7 @@ func (ws *Server) handleSetQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := uidFromVars(r)
-	if !ws.parseAdminForm(w, r, "/admin/panel") {
+	if !ws.parseAdminForm(w, r, clientsPage) {
 		return
 	}
 	user, err := ws.store.UserByID(uid)
@@ -892,13 +864,13 @@ func (ws *Server) handleSetQuota(w http.ResponseWriter, r *http.Request) {
 		// non-integer one is a typo that clamping would launder into a real
 		// budget the admin never meant.
 		ws.addFlash(w, r, "error", "Token quota must be a whole number of tokens; 0 means unlimited")
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	}
 	if err := ws.store.SetQuota(user.Name, quota); err != nil {
 		slog.Error("set quota", "uid", uid, "user", user.Name, "err", err)
 		ws.addFlash(w, r, "error", "Could not save the token quota — nothing was changed")
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	}
 	slog.Info("Token quota set", "uid", uid, "user", user.Name, "quota", quota)
@@ -907,7 +879,7 @@ func (ws *Server) handleSetQuota(w http.ResponseWriter, r *http.Request) {
 	} else {
 		ws.addFlash(w, r, "success", fmt.Sprintf("Token quota for %s set to %d tokens/day.", user.Name, quota))
 	}
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // ─────────────────────────────── Help ─────────────────────────────────────────
@@ -1183,7 +1155,7 @@ func (ws *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	// The user row is already gone; the stale exported_ flag is cosmetic.
 	_ = saveSession(w, r, sess)
 	slog.Info("User deleted", "uid", uid)
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // ─────────────────────────────── Reset system ─────────────────────────────────
@@ -1216,6 +1188,29 @@ func (ws *Server) handleResetSystem(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest, http.StatusFound)
 }
 
+// ─────────────────────────────── Clients page ─────────────────────────────────
+
+// clientsPage lists the registered clients and registers new ones; every
+// client action that redirects comes back here.
+const clientsPage = "/admin/clients"
+
+func (ws *Server) handleAdminClients(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	if !ws.requirePasswordChanged(w, r) {
+		return
+	}
+	users, err := ws.store.AllUsers()
+	if err != nil {
+		slog.Error("getAllUsers", "err", err)
+		http.Error(w, "Internal server error", 500)
+		return
+	}
+	ws.renderPage(w, "clients", ClientsData{BaseData: ws.newBaseData(w, r), Users: users})
+}
+
 // ─────────────────────────────── Users redirect ───────────────────────────────
 
 func (ws *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
@@ -1223,7 +1218,7 @@ func (ws *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+	http.Redirect(w, r, clientsPage, http.StatusFound)
 }
 
 // ─────────────────────────────── Helpers ──────────────────────────────────────

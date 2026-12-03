@@ -18,7 +18,7 @@
     </p>
     <ul>
         <li><strong>OpenAI-compatible API</strong> — clients built for the OpenAI API work with Gateway42 without modification — just swap the base URL and API key.</li>
-        <li><strong>Multiple engine backends</strong> — connect oMLX instances and OpenAI-compatible endpoints; manage them from the Settings page without restarting.</li>
+        <li><strong>Multiple engine backends</strong> — connect oMLX instances and OpenAI-compatible endpoints; manage them from the Engines page (<em>Manage engines</em>) without restarting.</li>
         <li><strong>API key authentication</strong> — every user receives a unique key; only active users can send requests.</li>
         <li><strong>Per-user rate limiting</strong> — configurable maximum requests per minute per user.</li>
         <li><strong>Daily token quotas</strong> — optional per-user budget of tokens per day (input + output combined), enforced alongside rate limiting.</li>
@@ -38,7 +38,7 @@
         Displays whether the configured inference engines are reachable, along with their connection
         details and the list of available models. This panel is refreshed every time the page loads.
         If an engine is unreachable, its status shows <strong>INACTIVE</strong> and its model list
-        is unavailable. Configure engines on the <strong>Settings</strong> page.
+        is unavailable. Configure engines on the <strong>Engines</strong> page, under <em>Manage engines</em>.
     </p>
 
     <h3>Token Usage</h3>
@@ -61,10 +61,25 @@
         The daily token budget per client, reset at UTC midnight, with used and remaining figures
         and a bar showing how much of the budget is consumed. Only clients with a positive budget
         are listed; unlimited clients have no row, so a fleet with no budgets renders no panel.
-        Set or clear a budget from the <em>Token quota</em> column of the client table below.
+        Set or clear a budget from the <em>Token quota</em> column on the <strong>Clients</strong> page.
     </p>
 
-    <h3>Registered Users</h3>
+    <h3>Reset System</h3>
+    <p>
+        Permanently deletes <strong>all HTTP request logs</strong> and <strong>all AI interaction logs</strong>,
+        then discards <strong>every in-memory rate-limit bucket</strong>, so any user currently being
+        throttled is immediately free to burst again.
+        User accounts and engine configurations are not affected. A confirmation dialog is shown first.
+        The log deletion cannot be undone.
+    </p>
+</div>
+
+<!-- Clients -->
+<div class="card help-section">
+    <h2>Clients</h2>
+    <p>The Clients page, in the sidebar, lists every client allowed to call the gateway and registers new ones.</p>
+
+    <h3>Registered Clients</h3>
     <p>A table of every user account, with the following columns and actions:</p>
     <table class="help-table">
         <thead><tr><th>Column / Action</th><th>Description</th></tr></thead>
@@ -99,20 +114,11 @@
         </tbody>
     </table>
 
-    <h3>Register New User</h3>
+    <h3>Register New Client</h3>
     <p>
-        Enter a client name and click <em>Register User</em>. A unique API key is generated automatically
+        Enter a client name and click <em>Register Client</em>. A unique API key is generated automatically
         and displayed on the next page. The user starts in <strong>DISABLED</strong> status — activate them
         manually once you have shared their API key securely.
-    </p>
-
-    <h3>Reset System</h3>
-    <p>
-        Permanently deletes <strong>all HTTP request logs</strong> and <strong>all AI interaction logs</strong>,
-        then discards <strong>every in-memory rate-limit bucket</strong>, so any user currently being
-        throttled is immediately free to burst again.
-        User accounts and engine configurations are not affected. A confirmation dialog is shown first.
-        The log deletion cannot be undone.
     </p>
 </div>
 
@@ -213,7 +219,7 @@
         Gateway42 maintains two layers of logs. The Logs page shows the <strong>HTTP request log</strong> —
         every request to <code>/v1/</code> endpoints, most recent first, paginated 10 entries per page.
         The <strong>AI interaction log</strong> (prompt and response per completion) is stored per user
-        and accessible via the <em>Export CSV</em> button on each user's row in the Dashboard.
+        and accessible via the <em>Export CSV</em> button on each client's row on the Clients page.
     </p>
     <p>
         Both tables are pruned automatically: rows older than <code>GW42_LOG_RETENTION_DAYS</code>
@@ -383,7 +389,7 @@ print(response.choices[0].message.content)</pre>
     </p>
     <ul>
         <li>The default rate limit for new users is set by the <code>DEFAULT_RATE_LIMIT</code> environment variable (default: 10 req/min).</li>
-        <li>Each user's limit can be adjusted individually from the Dashboard. Changing it rebuilds that user's bucket, which also refills it.</li>
+        <li>Each user's limit can be adjusted individually on the Clients page. Changing it rebuilds that user's bucket, which also refills it.</li>
         <li>Buckets live in memory, not in the database, so they are also cleared by a gateway restart. A user's bucket is discarded when they are deleted, and the <em>Reset System</em> action discards every bucket at once.</li>
         <li>Because buckets are per-process, running more than one Gateway42 instance behind a load balancer multiplies the effective limit by the number of instances.</li>
     </ul>

@@ -86,13 +86,13 @@ func (ws *Server) handleOpenCodeConfig(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNoStoredKey):
 		ws.addFlash(w, r, "error", fmt.Sprintf(
 			"The API key of %q was issued before Gateway42 kept keys, so it cannot go in a config. Click New API Key first, then generate the OpenCode config.", user.Name))
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	case errors.Is(err, auth.ErrKeyDecrypt):
 		slog.Error("opencode config: stored key does not decrypt", "uid", uid)
 		ws.addFlash(w, r, "error", fmt.Sprintf(
 			"The stored API key of %q could not be decrypted (the key encryption secret changed). Click New API Key to issue one under the current secret.", user.Name))
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	case err != nil:
 		slog.Error("opencode config: read stored key", "uid", uid, "err", err)
@@ -103,7 +103,7 @@ func (ws *Server) handleOpenCodeConfig(w http.ResponseWriter, r *http.Request) {
 	models, order := ws.opencodeModels(r.Context())
 	if len(models) == 0 {
 		ws.addFlash(w, r, "error", "No engine is reachable, so there are no models to put in an OpenCode config. Check Settings → Engines and try again.")
-		http.Redirect(w, r, "/admin/panel", http.StatusFound)
+		http.Redirect(w, r, clientsPage, http.StatusFound)
 		return
 	}
 

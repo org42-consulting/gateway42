@@ -43,12 +43,12 @@ func TestSetMCPPermission(t *testing.T) {
 	}
 	uid := "1"
 
-	// The dashboard shows the column, off.
+	// The Clients page shows the column, off.
 	rec := httptest.NewRecorder()
-	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/panel", map[interface{}]interface{}{"admin": true}))
+	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/clients", map[interface{}]interface{}{"admin": true}))
 	body := rec.Body.String()
 	if !strings.Contains(body, "MCP tools</th>") || !strings.Contains(body, `action="/admin/set-mcp/1"`) || !strings.Contains(body, `name="mcp" value="on"`) {
-		t.Fatalf("dashboard lacks the MCP control in its off state (status %d)", rec.Code)
+		t.Fatalf("Clients page lacks the MCP control in its off state (status %d)", rec.Code)
 	}
 
 	if rec := postSetMCP(t, uid, "on", testCSRF); rec.Code != http.StatusFound {

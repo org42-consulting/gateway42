@@ -64,11 +64,13 @@ type DashboardData struct {
 // SettingsData holds data for the settings page
 type SettingsData struct {
 	BaseData
-	Engines            []engine.Config
-	EngineURLs         map[string]string
-	EngineStatus       map[string]bool
-	EngineModelDetails map[string][]engine.ModelDetail // engineID → model details
-	SearchResults      []engine.ModelDetail
+}
+
+// ClientsData holds data for the Clients page: the registered clients and the
+// form that registers a new one.
+type ClientsData struct {
+	BaseData
+	Users []store.User
 }
 
 // LogsData holds data for the logs page
@@ -192,7 +194,7 @@ var templateFuncs = template.FuncMap{
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.
-var pageTemplates = []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key", "engines"}
+var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines"}
 
 // assetFS returns the tree holding templates/ and static/: the checkout on
 // disk in dev mode, else the copy embedded in the binary.

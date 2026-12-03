@@ -281,8 +281,6 @@ func TestAdminPanelShowsTokenUsage(t *testing.T) {
 	if !strings.Contains(body, `class="page-btn is-current">24 hours<`) {
 		t.Error("the 24h control is not marked current")
 	}
-	// A client with no traffic in the window must still be listed by the
-	// Registered Clients panel — the usage panel only shows who was active.
 	if strings.Contains(body, "No chat requests") {
 		t.Error("the panel reported no traffic despite a row inside the window")
 	}
@@ -326,10 +324,6 @@ func TestAdminPanelUsageEmptyWindow(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, "No chat requests in the last 24 hours") {
 		t.Error("a window with no completions did not say so")
-	}
-	// The empty state is about the window, not about the roster.
-	if !strings.Contains(body, "idle-client") {
-		t.Error("the Registered Clients panel lost a client that simply had no traffic")
 	}
 }
 

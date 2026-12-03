@@ -22,24 +22,18 @@ import (
 // bounds each call to 2s on its own; this is the backstop for the request.
 const overviewBudget = 3 * time.Second
 
-// OtherEngine is a non-oMLX engine, listed on the Engines page by up/down only.
-type OtherEngine struct {
-	Name, Type string
-	Up         bool
-}
-
 // EnginesData holds data for the Engines page and its tabs.
 type EnginesData struct {
 	BaseData
-	Tab      string          // "overview", "models", "usage", "config" or "service"
+	Tab      string          // "overview", "models", "usage", "config", "service" or "manage"
 	Tabs     []engine.Config // oMLX engines only
 	Selected int             // engine ID; 0 when there is no oMLX engine
 	Overview *omlx.Overview  // Overview tab; nil when there is no oMLX engine
 	Models   *ModelsView     // Models tab
 	Usage    *UsageView      // Usage tab
-	Others   []OtherEngine
-	Empty    string // empty-state message when there is no oMLX engine
-	Local    bool   // the selected engine runs on this Mac (Service tab)
+	Manage   *ManageView     // Manage engines tab, and the empty state
+	Empty    string          // empty-state message when there is no oMLX engine
+	Local    bool            // the selected engine runs on this Mac (Service tab)
 }
 
 // TabPath is the address of the current tab, which the engine tabs keep.
@@ -53,13 +47,15 @@ func (d EnginesData) TabPath() string {
 		return "/admin/engines/config"
 	case "service":
 		return "/admin/engines/service"
+	case "manage":
+		return "/admin/engines/manage"
 	}
 	return "/admin/engines"
 }
 
 // enginesPageData builds what every Engines tab shares: the oMLX engine
 // tabs, the selected engine (an unknown or non-oMLX ?engine= falls back to
-// the first), the other engines and the empty state. ok is false when it
+// the first) and the empty state, which carries the engine list and form. ok is false when it
 // already answered (no admin session, or the password must be changed).
 func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab string) (EnginesData, bool) {
 	if !ws.IsAdmin(r) {
@@ -71,10 +67,8 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	}
 	data := EnginesData{BaseData: ws.newBaseData(w, r), Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
-	snap, _ := ws.engines.ProbeSnapshot()
 	for _, e := range ws.engines.Configs() {
 		if e.Type != engine.TypeOMLX {
-			data.Others = append(data.Others, OtherEngine{Name: e.Name, Type: e.Type, Up: snap[e.ID].Status})
 			continue
 		}
 		data.Tabs = append(data.Tabs, e)
@@ -83,7 +77,8 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 		}
 	}
 	if len(data.Tabs) == 0 {
-		data.Empty = ws.engines.NoOMLXEngineError("No oMLX engine configured. Add one in Settings → Engines.")
+		data.Empty = ws.engines.NoOMLXEngineError("No oMLX engine configured. Add one below.")
+		data.Manage = ws.manageView(r.Context())
 	} else if data.Selected == 0 {
 		data.Selected = data.Tabs[0].ID
 	}

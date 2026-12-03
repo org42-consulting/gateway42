@@ -24,7 +24,7 @@ func TestAPIKeyPageUsesLayoutAndIsNotCached(t *testing.T) {
 		"Registration Successful", // heading
 		"sk-test-123",             // the key itself
 		"&lt;b&gt;client&lt;/b&gt;",
-		`href="/admin/panel"`,
+		`href="/admin/clients"`, // back to the client list
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("key page missing %q", want)

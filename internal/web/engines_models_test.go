@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -397,11 +399,11 @@ func TestSettingsPageSkipsOMLXStatus(t *testing.T) {
 	ec := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL, APIKey: liveKey}
 	reg := useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
 	reg.WarmProbes(t.Context())
-	rec := serveEngines(t, adminGet(t, "/admin/settings-page"))
+	rec := serveEngines(t, adminGet(t, "/admin/engines/manage"))
 	mu.Lock()
 	defer mu.Unlock()
 	if rec.Code != 200 || statusReads != 0 {
-		t.Errorf("settings page: %d, /v1/models/status read %d times, want 0", rec.Code, statusReads)
+		t.Errorf("manage engines: %d, /v1/models/status read %d times, want 0", rec.Code, statusReads)
 	}
 }
 
@@ -426,6 +428,65 @@ func TestTabsDontWaitForOMLX(t *testing.T) {
 		rec := serveEngines(t, adminGet(t, path))
 		if d := time.Since(start); d > time.Second || rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: %d in %v, has %q: %v", path, rec.Code, d, want, strings.Contains(rec.Body.String(), want))
+		}
+	}
+}
+
+// TestModelsTabCards: the model list and the Hugging Face download are cards
+// of their own, each with a card title, and the tab has no outer card.
+func TestModelsTabCards(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withModelsEngine(t, newModelsOMLX(t))
+	body := serveEngines(t, adminGet(t, "/admin/engines/models?engine=1")).Body.String()
+	list := between(body, `<section class="card" aria-labelledby="models-list-h">`, `</section>`)
+	if !strings.Contains(list, `<h2 id="models-list-h">Models on this server</h2>`) || !strings.Contains(list, `id="models-list"`) {
+		t.Errorf("model list card: %q", list)
+	}
+	dl := between(body, `<section class="card hf-section" aria-labelledby="hf-h">`, `</section>`)
+	if !strings.Contains(dl, `<h2 id="hf-h">Download a new model</h2>`) || !strings.Contains(dl, `id="search-model-name"`) || !strings.Contains(dl, `id="pull-status"`) {
+		t.Errorf("download card: %q", dl)
+	}
+	if strings.Contains(body, "<label>Download new model</label>") {
+		t.Error("the old label is still the download section's title")
+	}
+	if i := strings.Index(body, "engine-overview-card"); i >= 0 && i < strings.Index(body, `id="models"`) {
+		t.Error("the Models tab is still wrapped in one card")
+	}
+}
+
+// TestModelRowButtonsHaveIcons: Load, Unload and Settings are icon-only
+// buttons. The icon is decoration; the button's accessible name says what it
+// does to which model, and its tooltip says the same to a mouse.
+func TestModelRowButtonsHaveIcons(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withModelsEngine(t, newModelsOMLX(t))
+	frag := serveEngines(t, adminGet(t, "/admin/engines/1/models")).Body.String()
+	for _, c := range []struct{ act, name string }{
+		{"preload", "Load alpha"},
+		{"unload", "Unload mlx-community/Qwen3-8B-4bit"},
+		{"settings", "Settings for alpha"},
+	} {
+		var btn []string
+		for _, m := range regexp.MustCompile(`(?s)(<button[^>]*data-act="`+c.act+`"[^>]*>)(.*?)</button>`).FindAllStringSubmatch(frag, -1) {
+			if strings.Contains(m[1], `aria-label="`+c.name+`"`) {
+				btn = m
+			}
+		}
+		if btn == nil {
+			t.Errorf("no %s button named %q", c.act, c.name)
+			continue
+		}
+		// The dashboard's icon-only row action style (.btn-icon), not one of its own.
+		class := regexp.MustCompile(`class="([^"]*)"`).FindStringSubmatch(btn[1])
+		if !strings.Contains(btn[1], `title="`) || class == nil || !slices.Contains(strings.Fields(class[1]), "btn-icon") {
+			t.Errorf("%s button lacks a tooltip or the shared icon-button style: %s", c.act, btn[1])
+		}
+		if !strings.Contains(btn[2], "<svg") || !strings.Contains(btn[2], `aria-hidden="true"`) || strings.Contains(btn[2], "<span>") {
+			t.Errorf("%s button content: %q", c.act, btn[2])
 		}
 	}
 }
