@@ -13,11 +13,13 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"time"
 
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
+	"gateway42/internal/omlx"
 	"gateway42/internal/store"
 
 	"github.com/gorilla/mux"
@@ -58,6 +60,10 @@ type Server struct {
 	imageFS    fs.FS
 	devDir     string
 	tmpls      map[string]*template.Template
+
+	// omlx caches each oMLX engine's live overview for the Engines page and
+	// the dashboard tile (2s, so many open pages cost oMLX one round).
+	omlx *omlx.Cache
 }
 
 // New returns a Server for opts, with its session store keyed and its page
@@ -75,6 +81,7 @@ func New(opts Options) *Server {
 		staticFS:   opts.Static,
 		imageFS:    opts.Images,
 		devDir:     opts.DevDir,
+		omlx:       omlx.NewCache(2 * time.Second),
 	}
 	ws.initTemplates()
 	return ws
@@ -166,6 +173,9 @@ func (ws *Server) Routes(r *mux.Router) {
 	// Admin UI
 	r.HandleFunc("/admin/panel", ws.handleAdminPanel).Methods("GET")
 	r.HandleFunc("/admin/panel/engines", ws.handleAdminPanelEngines).Methods("GET")
+	r.HandleFunc("/admin/engines", ws.handleEnginesPage).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview", ws.handleEngineOverviewFragment).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview.json", ws.handleEngineOverviewJSON).Methods("GET")
 	r.HandleFunc("/admin/settings-page", ws.handleAdminSettingsPage).Methods("GET")
 	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")

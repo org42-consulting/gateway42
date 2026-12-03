@@ -41,6 +41,11 @@
         <span class="kpi-value">{{.Summary.EnginesOnline}} of {{.Summary.EnginesTotal}}</span>
         <span class="kpi-note">{{if eq .Summary.EnginesTotal 0}}Add one in Settings{{else if .Summary.EnginesDown}}{{.Summary.EnginesDown}} not answering{{else}}All answering{{end}}</span>
     </div>
+    <a class="kpi kpi-link{{if .OMLXTile.Alert}} is-alert{{end}}" href="/admin/engines">
+        <span class="kpi-label">oMLX memory</span>
+        <span class="kpi-value">{{if .OMLXTile.Has}}{{.OMLXTile.Pct}}%{{else}}—{{end}}</span>
+        <span class="kpi-note">{{if .OMLXTile.Has}}{{.OMLXTile.Value}} · {{end}}{{.OMLXTile.Note}}</span>
+    </a>
     <div class="kpi">
         <span class="kpi-label">Active clients</span>
         <span class="kpi-value">{{.Summary.ActiveClients}} of {{.Summary.TotalClients}}</span>

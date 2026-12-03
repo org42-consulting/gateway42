@@ -44,6 +44,8 @@
             <ul class="sidebar-nav">
                 <li><a href="/admin/panel" class="{{if eq .CurrentPath "/admin/panel"}}active{{end}}"{{if eq .CurrentPath "/admin/panel"}} aria-current="page"{{end}}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</a></li>
+                <li><a href="/admin/engines" class="{{if hasPrefix .CurrentPath "/admin/engines"}}active{{end}}"{{if hasPrefix .CurrentPath "/admin/engines"}} aria-current="page"{{end}}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h0M7 16.5h0M11 7.5h6M11 16.5h6"/></svg>Engines</a></li>
                 <li><a href="/admin/settings-page" class="{{if eq .CurrentPath "/admin/settings-page"}}active{{end}}"{{if eq .CurrentPath "/admin/settings-page"}} aria-current="page"{{end}}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</a></li>
                 <li><a href="/admin/logs" class="{{if hasPrefix .CurrentPath "/admin/logs"}}active{{end}}"{{if hasPrefix .CurrentPath "/admin/logs"}} aria-current="page"{{end}}>

@@ -1236,15 +1236,23 @@ html {
 /* Key figures: the highest tonal tier, so they sit forward of the cards. */
 .kpi-grid {
     display: grid;
-    /* Four tiles: 4 across, else 2 × 2, never 3 + 1. */
+    /* Five tiles: 5 across, else 2 + 2 with the last tile spanning the row. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 24px;
 }
 
+.kpi-grid > .kpi:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
 @media (min-width: 1280px) {
     .kpi-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .kpi-grid > .kpi:last-child:nth-child(odd) {
+        grid-column: auto;
     }
 }
 
@@ -1289,6 +1297,18 @@ html {
 
 .kpi.is-alert .kpi-note {
     color: var(--md-error);
+}
+
+/* A tile that opens a page (oMLX memory → Engines). */
+.kpi-link {
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.kpi-link:hover,
+.kpi-link:focus-visible {
+    background: var(--md-surface-container-high, var(--md-surface-container-highest));
+    outline-offset: 2px;
 }
 
 .data-table .empty-row {
@@ -1839,4 +1859,226 @@ label.search-label {
     height: 1px;
     background: var(--md-outline-variant);
     margin: 24px 0;
+}
+
+/* ── Engines page: live oMLX overview (templates/engines.html) ── */
+.engine-overview-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.engine-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.engine-tab {
+    padding: 6px 16px;
+    border-radius: var(--shape-full);
+    border: 1px solid var(--md-outline);
+    color: var(--md-on-surface-variant);
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.engine-tab.active {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+    color: var(--md-on-primary);
+}
+
+#engine-overview.is-stale .ov {
+    opacity: .55;
+}
+
+.ov-headline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.ov-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--md-error);
+}
+
+.ov-dot.ov-running {
+    background: var(--md-tertiary);
+}
+
+.ov-dot.ov-auth {
+    background: var(--gw-warn);
+}
+
+.ov-load {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px;
+}
+
+.ov-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border-radius: var(--shape-lg, 16px);
+    background: var(--md-surface-container-highest);
+}
+
+.ov-label {
+    font-size: .8125rem;
+    color: var(--md-on-surface-variant);
+    font-weight: 500;
+}
+
+.ov-value {
+    font-size: 1.75rem;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-primary);
+}
+
+.ov-value small {
+    font-size: .8125rem;
+    color: var(--md-on-surface-variant);
+}
+
+.ov-note {
+    margin: 8px 0 20px;
+    font-size: .78125rem;
+}
+
+.ov-mem-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.mem-bar {
+    position: relative;
+    height: 14px;
+    border-radius: var(--shape-full);
+    background: var(--md-surface-container-highest);
+    overflow: visible;
+}
+
+.mem-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: var(--shape-full);
+    overflow: hidden;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    color: var(--md-tertiary);
+}
+
+.mem-fill::-webkit-progress-bar {
+    background: transparent;
+}
+
+.mem-fill::-webkit-progress-value {
+    background: currentColor;
+    border-radius: var(--shape-full);
+    transition: width .4s ease;
+}
+
+.mem-fill::-moz-progress-bar {
+    background: currentColor;
+    border-radius: var(--shape-full);
+}
+
+.mem-fill.is-soft {
+    color: var(--gw-warn);
+}
+
+.mem-fill.is-hard {
+    color: var(--md-error);
+}
+
+.ov-limits {
+    margin: 6px 0 0;
+    font-size: .78125rem;
+}
+
+.mem-mark {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: var(--gw-warn);
+}
+
+.mem-mark.is-hard {
+    background: var(--md-error);
+}
+
+.ov-h {
+    margin: 24px 0 10px;
+    font-size: .875rem;
+    font-weight: 600;
+    color: var(--md-on-surface-variant);
+}
+
+.ov-models,
+.ov-checks,
+.other-engines-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ov-models li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--md-outline-variant, var(--md-outline));
+}
+
+.ov-model-id {
+    font-family: var(--font-mono);
+    font-weight: 500;
+}
+
+.ov-model-state {
+    margin-left: auto;
+    color: var(--md-on-surface-variant);
+}
+
+.ov-foot {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0 24px;
+}
+
+.ov-checks li {
+    padding: 2px 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.ov-checks .is-bad {
+    color: var(--md-error);
+}
+
+.other-engines-list li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
 }

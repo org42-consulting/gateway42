@@ -56,6 +56,9 @@ type DashboardData struct {
 	// Summary feeds the header: the lede and the key-figure tiles. Built from
 	// the fields above by buildDashboardSummary (dashboard_summary.go).
 	Summary DashboardSummary
+	// OMLXTile is the "oMLX memory" key figure linking to the Engines page,
+	// built within a short budget so a slow oMLX never holds up the page.
+	OMLXTile OMLXTile
 }
 
 // SettingsData holds data for the settings page
@@ -180,10 +183,13 @@ func engineEndpoint(cfg engine.Config) string {
 var templateFuncs = template.FuncMap{
 	"hasPrefix": strings.HasPrefix,
 	"humanNum":  humanNum,
+	"bytes":     engine.FormatBytes,
+	"dur":       humanDuration,
+	"pctOf":     pctOf,
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.
-var pageTemplates = []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key"}
+var pageTemplates = []string{"dashboard", "settings", "logs", "help", "confirm_delete", "api_key", "engines"}
 
 // assetFS returns the tree holding templates/ and static/: the checkout on
 // disk in dev mode, else the copy embedded in the binary.

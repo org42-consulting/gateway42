@@ -1,0 +1,179 @@
+{{/* Engines page: live load and memory of each oMLX engine (engines_page.go).
+     "engine-overview" is also served alone at /admin/engines/{id}/overview,
+     which the auto-refresh swaps in, so the first render and every refresh
+     come from this one template. */}}
+{{define "content"}}
+
+<section class="dash-head">
+    <div class="dash-head-text">
+        <p class="eyebrow dash-eyebrow">Admin · engines</p>
+        <h1 class="page-title">Live load and memory, <em>straight from oMLX.</em></h1>
+    </div>
+</section>
+
+{{if .Empty}}
+<div class="card">
+    <h2>No oMLX engine</h2>
+    <p>{{.Empty}}</p>
+    <p><a class="btn btn-outline" href="/admin/settings-page">Open Settings</a></p>
+</div>
+{{else}}
+<div class="card engine-overview-card">
+    <div class="engine-overview-top">
+        <nav class="engine-tabs" aria-label="oMLX engines">
+            {{range .Tabs}}
+            <a href="/admin/engines?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
+            {{end}}
+        </nav>
+        <div class="toolbar-row">
+            <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
+            <select id="overview-refresh-interval" class="select-sm">
+                <option value="0">Off</option>
+                <option value="5000" selected>5s</option>
+                <option value="10000">10s</option>
+                <option value="30000">30s</option>
+                <option value="60000">60s</option>
+            </select>
+            <span id="overview-updated" class="text-hint" aria-live="polite"></span>
+        </div>
+    </div>
+    <div id="engine-overview" data-engine-id="{{.Selected}}">
+        {{with .Overview}}{{template "engine-overview" .}}{{end}}
+    </div>
+</div>
+{{end}}
+
+{{if .Others}}
+<section class="other-engines card card-mt" aria-label="Other engines">
+    <h2>Other engines</h2>
+    <ul class="other-engines-list">
+        {{range .Others}}
+        <li><span class="model-tag">{{.Type}}</span> {{.Name}}
+            {{if .Up}}<span class="badge badge-active">ACTIVE</span>{{else}}<span class="badge badge-disabled">INACTIVE</span>{{end}}</li>
+        {{end}}
+    </ul>
+</section>
+{{end}}
+
+{{end}}
+
+{{define "engine-overview"}}
+<div class="ov" data-fetched="{{.FetchedAt.Unix}}">
+    <div class="ov-headline">
+        <span class="ov-dot ov-{{.State}}" aria-hidden="true"></span>
+        <strong>{{if eq .State "running"}}Running{{else if eq .State "auth"}}Key rejected — check the engine's API key in Settings{{else}}Not answering{{end}}</strong>
+        {{if .Version}}<span class="text-hint">v{{.Version}} · up {{dur .UptimeSeconds}}</span>{{end}}
+    </div>
+
+    <div class="ov-load" role="list">
+        <div class="ov-stat" role="listitem"><span class="ov-label">Active</span><span class="ov-value">{{.Active}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Waiting</span><span class="ov-value">{{.Waiting}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Generation</span><span class="ov-value">{{printf "%.0f" .GenTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Prefill</span><span class="ov-value">{{printf "%.0f" .PrefillTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Cache hits</span><span class="ov-value">{{printf "%.0f" .CachePct}}<small>%</small></span></div>
+    </div>
+    <p class="text-hint ov-note">Tok/s and cache hits are averages since the server started (avg since start); active and waiting are now.</p>
+
+    <div class="ov-mem">
+        <div class="ov-mem-head">
+            <span class="ov-label">Model memory</span>
+            <span>{{if .MemCeiling}}{{bytes .MemUsed}} / {{bytes .MemCeiling}} · {{pctOf .MemUsed .MemCeiling}}%{{else if .MemUsed}}{{bytes .MemUsed}}{{else}}—{{end}}
+                {{if .PressureEnabled}}<span class="text-hint">· pressure {{.PressureLevel}}</span>{{end}}</span>
+        </div>
+        <div class="mem-bar">
+            <progress class="mem-fill is-{{.Mem}}" max="100" value="{{pctOf .MemUsed .MemCeiling}}" aria-label="Model memory">{{pctOf .MemUsed .MemCeiling}}%</progress>
+            {{if and .PressureEnabled .SoftBytes}}<span class="mem-mark" data-left="{{pctOf .SoftBytes .MemCeiling}}" title="soft limit {{bytes .SoftBytes}}"></span>{{end}}
+            {{if and .PressureEnabled .HardBytes}}<span class="mem-mark is-hard" data-left="{{pctOf .HardBytes .MemCeiling}}" title="hard limit {{bytes .HardBytes}}"></span>{{end}}
+        </div>
+        {{if .PressureEnabled}}<p class="text-hint ov-limits">Soft limit {{bytes .SoftBytes}} · hard limit {{bytes .HardBytes}}</p>{{end}}
+    </div>
+
+    <h3 class="ov-h">Loaded models</h3>
+    {{if .Models}}
+    <ul class="ov-models">
+        {{range .Models}}
+        <li>
+            <span class="ov-model-id">{{.ID}}</span>
+            <span class="text-hint">{{bytes .ResidentBytes}}</span>
+            {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}
+            <span class="ov-model-state">{{if .Loading}}loading… {{dur .LoadingForSec}}{{else if or .Active .Waiting}}generating {{.Generating}} · prefilling {{.Prefilling}}{{if .Waiting}} · waiting {{.Waiting}}{{end}}{{else}}idle {{dur .IdleSeconds}}{{end}}</span>
+        </li>
+        {{end}}
+    </ul>
+    {{else if index .Errors "models"}}
+    <p class="text-hint">{{index .Errors "models"}}</p>
+    {{else}}
+    <p class="text-hint">No model in memory.</p>
+    {{end}}
+
+    <div class="ov-foot">
+        <div>
+            <h3 class="ov-h">Device</h3>
+            {{with .Device}}<p>{{.ChipName}} · {{.MemoryGB}} GB · {{.GPUCores}} GPU cores</p>
+            {{else}}<p class="text-hint">{{or (index $.Errors "device") "—"}}</p>{{end}}
+        </div>
+        <div>
+            <h3 class="ov-h">Checks</h3>
+            <ul class="ov-checks">
+                {{range .Checks}}
+                <li class="{{if .OK}}is-ok{{else}}is-bad{{end}}" title="{{.Err}}"><code>{{.Path}}</code> {{if .OK}}✓{{else}}✗{{end}} {{.LatencyMS}} ms</li>
+                {{end}}
+            </ul>
+        </div>
+    </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+// Auto-refresh: swap in the server-rendered overview fragment on the chosen
+// interval. A failed fetch keeps the last view, dimmed, with its age.
+(function () {
+    const box = document.getElementById('engine-overview');
+    const select = document.getElementById('overview-refresh-interval');
+    const updated = document.getElementById('overview-updated');
+    if (!box || !select) return;
+    const id = box.dataset.engineId;
+    let timer = null, lastOK = Date.now();
+
+    // Soft/hard markers sit at a percentage the template puts in data-left
+    // (templates carry no inline styles).
+    function placeMarks() {
+        box.querySelectorAll('.mem-mark[data-left]').forEach(function (m) {
+            m.style.left = m.dataset.left + '%';
+        });
+    }
+
+    function age() {
+        const s = Math.round((Date.now() - lastOK) / 1000);
+        updated.textContent = box.classList.contains('is-stale')
+            ? 'Not updating · last updated ' + s + 's ago'
+            : (select.value === '0' ? '' : 'Updated ' + s + 's ago');
+    }
+    async function refresh() {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/overview', { headers: { 'Accept': 'text/html' } });
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            box.innerHTML = await resp.text();
+            placeMarks();
+            box.classList.remove('is-stale');
+            lastOK = Date.now();
+        } catch (e) {
+            box.classList.add('is-stale');
+        }
+        age();
+    }
+    function schedule() {
+        clearInterval(timer);
+        const ms = parseInt(select.value, 10);
+        if (ms > 0) timer = setInterval(refresh, ms);
+        age();
+    }
+    placeMarks();
+    select.addEventListener('change', schedule);
+    setInterval(age, 1000);
+    schedule();
+})();
+</script>
+{{end}}

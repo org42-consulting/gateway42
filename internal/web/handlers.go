@@ -138,6 +138,11 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The oMLX tile reads live engines within its own budget; started first so
+	// it runs alongside the probe warm below instead of adding to it.
+	tileCh := make(chan OMLXTile, 1)
+	go func() { tileCh <- ws.buildOMLXTile(r.Context()) }()
+
 	engines := ws.engines.Configs()
 	enginesURLs := getEngineURLs(engines)
 	enginesStatus := make(map[string]bool)
@@ -192,6 +197,7 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		EngineModels: enginesModels,
 		Usage:        panel,
 		Summary:      buildDashboardSummary(engines, enginesStatus, users, panel),
+		OMLXTile:     <-tileCh,
 		// Nil — not an empty slice — when no user has a budget: the template
 		// tests {{if .QuotaRows}}, and a fully unlimited fleet renders no
 		// panel at all. buildQuotaRows also returns nil on a pre-migration
