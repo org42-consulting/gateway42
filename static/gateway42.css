@@ -1931,7 +1931,9 @@ label.search-label {
     gap: 4px;
     padding: 14px 16px;
     border-radius: var(--shape-lg, 16px);
-    background: var(--md-surface-container-highest);
+    /* A tint of the text colour, not a surface token: the card these sit on
+       is itself surface-container-highest in the dark theme. */
+    background: color-mix(in srgb, var(--md-on-surface) 7%, transparent);
 }
 
 .ov-label {
@@ -1970,7 +1972,7 @@ label.search-label {
     position: relative;
     height: 14px;
     border-radius: var(--shape-full);
-    background: var(--md-surface-container-highest);
+    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
     overflow: visible;
 }
 
