@@ -208,6 +208,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service", ws.handleServiceStatus).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/host", ws.handleServiceHost).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/log", ws.handleServiceLog).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/log/download", ws.handleServiceLogDownload).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/{verb:[a-z]+}", ws.handleServiceAction).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys/{fp:[0-9a-f]{12}}/{act:rotate|delete}", ws.handleSubKeyAction).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/usage", ws.handleUsageFragment).Methods("GET")

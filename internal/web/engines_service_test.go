@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"gateway42/internal/engine"
 	"io"
 	"net/http"
@@ -383,5 +384,58 @@ func TestServiceHostDiskIsModelsVolume(t *testing.T) {
 	body := serve(r, adminGet(t, "/admin/engines/1/service/host")).Body.String()
 	if !strings.Contains(body, models) {
 		t.Errorf("disk tile does not name the models folder %s: %s", models, body)
+	}
+}
+
+// TestServiceLogDownload: the whole current log (not only the 200 lines the
+// page shows), keys masked, as a file.
+func TestServiceLogDownload(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	var sb strings.Builder
+	for i := 0; i < 500; i++ {
+		fmt.Fprintf(&sb, "2026-12-03 18:00:00,%03d - omlx.server - INFO - line %d\n", i%1000, i)
+	}
+	sb.WriteString("2026-12-03 18:00:01,000 - omlx.server - WARNING - client sent Authorization: Bearer abcdef1234567890 key omlx-0123456789abcdef0123456789abcdef\n")
+	os.WriteFile(logPath, []byte(sb.String()), 0o600)
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, logPath)
+	rec := serve(r, adminGet(t, "/admin/engines/1/service/log/download"))
+	body := rec.Body.String()
+	if rec.Code != 200 {
+		t.Fatalf("download: %d %s", rec.Code, body)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment;") || !strings.Contains(cd, ".log") {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	if !strings.Contains(body, "- line 0\n") || !strings.Contains(body, "- line 499\n") {
+		t.Error("download is not the whole log")
+	}
+	if strings.Contains(body, "abcdef1234567890") || strings.Contains(body, "0123456789abcdef0123") ||
+		!strings.Contains(body, "Bearer ••••") || !strings.Contains(body, "omlx-••••") {
+		t.Errorf("keys not masked: %s", body[len(body)-200:])
+	}
+}
+
+func TestServiceLogDownloadMissingAndRemote(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, filepath.Join(t.TempDir(), "nope.log"))
+	if rec := serve(r, adminGet(t, "/admin/engines/1/service/log/download")); rec.Code != 404 {
+		t.Errorf("missing log: %d", rec.Code)
+	}
+	_, r = serviceSetup(t, "http://192.168.1.20:8000", &svcRunner{}, "")
+	if rec := serve(r, adminGet(t, "/admin/engines/1/service/log/download")); rec.Code != 404 {
+		t.Errorf("remote engine: %d", rec.Code)
+	}
+}
+
+func TestServiceTabOffersLogDownload(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	page := serve(r, adminGet(t, "/admin/engines/service?engine=1")).Body.String()
+	if !strings.Contains(page, `href="/admin/engines/1/service/log/download"`) {
+		t.Error("the Service tab has no log download link")
 	}
 }

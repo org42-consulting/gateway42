@@ -486,6 +486,7 @@
         </select>
         <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
         <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
+        <a class="btn btn-outline btn-small" href="/admin/engines/{{.Selected}}/service/log/download" download title="The whole current log, keys masked">Download</a>
     </div>
     <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
 </div>

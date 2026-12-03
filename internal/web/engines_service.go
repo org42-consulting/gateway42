@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/omlx"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -400,4 +402,47 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: fmt.Sprintf("oMLX is answering (%s after the %s)", took, verb)})
+}
+
+// handleServiceLogDownload serves the whole current server log as a file,
+// every line masked as the page masks it: a downloaded log gets attached to
+// tickets and chats, and a key in it should not travel. It streams line by
+// line, so a large log is never held in memory.
+func (ws *Server) handleServiceLogDownload(w http.ResponseWriter, r *http.Request) {
+	id, a, ok := ws.serviceTarget(w, r)
+	if !ok {
+		return
+	}
+	path := ws.serverLogPath(r.Context(), id, portOf(a.Config().BaseURL))
+	f, err := os.Open(path)
+	if err != nil {
+		msg := "Cannot read " + path + ": " + err.Error()
+		if os.IsNotExist(err) {
+			msg = "No log at " + path
+		}
+		http.Error(w, msg, http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	name := "omlx-" + strings.TrimSuffix(filepath.Base(path), ".log") + "-" + time.Now().Format("20060102-150405") + ".log"
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	br := bufio.NewReaderSize(f, 64*1024)
+	bw := bufio.NewWriterSize(w, 64*1024)
+	defer func() { _ = bw.Flush() }() // fails only when the browser went away
+	for {
+		line, err := br.ReadString('\n')
+		if line != "" {
+			if _, werr := bw.WriteString(host.MaskSecrets(line)); werr != nil {
+				return // the browser went away
+			}
+		}
+		if err != nil {
+			if err != io.EOF {
+				slog.Warn("server log download cut short", "engine", id, "err", err)
+			}
+			return
+		}
+	}
 }
