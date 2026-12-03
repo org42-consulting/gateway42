@@ -18,6 +18,7 @@ import (
 	"gateway42/internal/config"
 	"gateway42/internal/httpx"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
 	"gateway42/internal/wire"
 	"io"
 	"log/slog"
@@ -119,7 +120,7 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 				Type:        "model",
 				DisplayName: name,
 				CreatedAt:   time.Unix(int64(created), 0).UTC().Format(time.RFC3339),
-				Size:        int64(toInt(m["size"])),
+				Size:        int64(wire.ToInt(m["size"])),
 
 				MaxInputTokens:      modelContextWindow(m),
 				AnthropicFamilyTier: stringField(m, "anthropic_family_tier"),
@@ -254,7 +255,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, 503, openaiError("Engine busy, please retry", "api_error"))
 		return
 	}
-	detailFromContext(r).setRouted(selected.Name(), selected.Type(), model)
+	reqlog.FromContext(r).SetRouted(selected.Name(), selected.Type(), model)
 	// In-flight gauge per engine name; the deferred pair returns the slot and
 	// the gauge on every exit from this handler.
 	metrics.EngineInflight.WithLabelValues(selected.Name()).Inc()
@@ -288,7 +289,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Error("engine request", "err", err)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeOpenAIEngineFailure(w, err)
 		return
 	}
@@ -302,7 +303,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if len(rounds) > 0 {
 		prependRoundText(result, rounds)
 	}
-	recordCompletionDetail(r, payload)
+	reqlog.RecordCompletion(r, payload)
 
 	// Raw values, not marshalled strings: the JSON encoding happens on the
 	// writer goroutine, off this request's latency.
@@ -384,7 +385,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Error("engine request", "err", err)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeAnthropicEngineFailure(w, err)
 		return
 	}
@@ -428,7 +429,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 			return
 		}
 		slog.Error("engine stream", "err", err, "model", model)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeAnthropicEngineFailure(w, err)
 		return
 	}
@@ -466,8 +467,8 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 		return true
 	}
 
-	detail := detailFromContext(r)
-	detail.setStreamed()
+	detail := reqlog.FromContext(r)
+	detail.SetStreamed()
 
 	tr := newAnthropicStream(model)
 	tr.thinking = thinking
@@ -494,7 +495,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 	// client left).
 	type recvResult struct {
 		payload []byte
-		meta    chunkMeta
+		meta    reqlog.ChunkMeta
 		err     error
 	}
 	relay := func(stream ChatStream) bool {
@@ -523,7 +524,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 			case <-ping.C:
 				if !send(pingEvent) {
 					outcome = "client disconnected"
-					detail.setOutcome(outcome)
+					detail.SetOutcome(outcome)
 					return false
 				}
 				continue
@@ -545,19 +546,19 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 				slog.Error("engine stream read", "err", why, "model", model)
 				send(sseEvent{"error", anthropicError(500, "Stream interrupted", "api_error")})
 				outcome = "stream interrupted"
-				detail.setOutcome(outcome)
-				detail.setUpstreamErr(why)
+				detail.SetOutcome(outcome)
+				detail.SetUpstreamErr(why)
 				return false
 			}
 			if !send(tr.chunk(res.payload)...) {
 				slog.Info("client disconnected mid-stream", "model", model, "user", userID)
 				outcome = "client disconnected"
-				detail.setOutcome(outcome)
+				detail.SetOutcome(outcome)
 				return false
 			}
-			detail.setFirstToken()
-			detail.applyMeta(res.meta)
-			audit.write(res.meta.auditText)
+			detail.SetFirstToken()
+			detail.ApplyMeta(res.meta)
+			audit.write(res.meta.AuditText)
 		}
 	}
 
@@ -604,15 +605,15 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 			status, msg, errType := engineFailure(err)
 			send(sseEvent{"error", anthropicError(status, msg, errType)})
 			outcome = "stream interrupted"
-			detail.setOutcome(outcome)
-			detail.setUpstreamErr(err)
+			detail.SetOutcome(outcome)
+			detail.SetUpstreamErr(err)
 			return
 		}
 		_ = current.Close()
 		current = next
 	}
 	if usage := tr.priorUsage.plus(tr.usage); usage.PromptTokens() > 0 || usage.OutputTokens > 0 {
-		detail.setTokens(usage.PromptTokens(), usage.OutputTokens)
+		detail.SetTokens(usage.PromptTokens(), usage.OutputTokens)
 	}
 	send(tr.end()...)
 }
@@ -674,7 +675,7 @@ func engineTokenCount(ctx context.Context, model string, body map[string]interfa
 	if err != nil {
 		return 0, false
 	}
-	n := toInt(result["input_tokens"])
+	n := wire.ToInt(result["input_tokens"])
 	return n, n > 0
 }
 
@@ -769,7 +770,7 @@ func isContextOverflow(msg string) bool {
 // listing entry, under each name engines use for it; 0 when none is present.
 func modelContextWindow(m map[string]interface{}) int {
 	for _, key := range []string{"max_input_tokens", "max_model_len", "max_context_length", "context_length", "context_window"} {
-		if n := toInt(m[key]); n > 0 {
+		if n := wire.ToInt(m[key]); n > 0 {
 			return n
 		}
 	}
@@ -855,12 +856,12 @@ func acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 		metrics.UpstreamBusy.WithLabelValues(eng.Type()).Inc()
 	}
 	if adapter == nil {
-		detailFromContext(r).setRouted(candidates[0].Name(), candidates[0].Type(), model)
+		reqlog.FromContext(r).SetRouted(candidates[0].Name(), candidates[0].Type(), model)
 		w.Header().Set("Retry-After", "2")
 		writeErr(w, 503, "Engine busy, please retry", "api_error")
 		return nil, nil, false
 	}
-	detailFromContext(r).setRouted(adapter.Name(), adapter.Type(), model)
+	reqlog.FromContext(r).SetRouted(adapter.Name(), adapter.Type(), model)
 	// Saturation per engine, where the busy counter only shows that *some*
 	// engine of a type refused. Cardinality is bounded by the engine count.
 	metrics.EngineInflight.WithLabelValues(adapter.Name()).Inc()
@@ -994,7 +995,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			return
 		}
 		slog.Error("engine stream", "err", err, "model", model)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeOpenAIEngineFailure(w, err)
 		return
 	}
@@ -1015,13 +1016,13 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 	// completion that did not end normally.
 	audit := streamAudit{limit: cfg.MaxMsgLen}
 	var outcome string
-	detail := detailFromContext(r)
-	detail.setStreamed()
+	detail := reqlog.FromContext(r)
+	detail.SetStreamed()
 	defer func() {
 		resp := audit.String()
 		if outcome != "" {
 			resp += "\n[" + outcome + "]"
-			detail.setOutcome(outcome)
+			detail.SetOutcome(outcome)
 		}
 		logInteraction(userID, messages, resp, model)
 	}()
@@ -1075,7 +1076,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 				}
 				slog.Error("engine stream read", "err", why, "model", model)
 				outcome = "stream interrupted"
-				detail.setUpstreamErr(why)
+				detail.SetUpstreamErr(why)
 				writeStreamError("Stream interrupted")
 				return false
 			}
@@ -1083,7 +1084,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			// whether the engine is alive, and a client that drains slowly
 			// must not get its own completion killed for reading it carefully.
 			deadline.touch()
-			detail.applyMeta(meta)
+			detail.ApplyMeta(meta)
 			if filter != nil {
 				if payload = filter.filter(payload); payload == nil {
 					continue
@@ -1092,12 +1093,12 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			if !writeData(payload) {
 				return false
 			}
-			detail.setFirstToken()
+			detail.SetFirstToken()
 			// Recorded after the write succeeds, so the audit holds what
 			// reached the client rather than what the engine produced. The
 			// text was extracted by the adapter while it parsed the frame —
 			// no second unmarshal here.
-			audit.write(meta.auditText)
+			audit.write(meta.AuditText)
 		}
 	}
 
@@ -1140,7 +1141,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 		if err != nil {
 			slog.Error("engine stream (mcp round)", "err", err, "model", model)
 			outcome = "stream interrupted"
-			detail.setUpstreamErr(err)
+			detail.SetUpstreamErr(err)
 			_, msg, _ := engineFailure(err)
 			writeStreamError(msg)
 			return
@@ -1157,7 +1158,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			}
 		}
 		if in, out := filter.tokens(); in > 0 || out > 0 {
-			detail.setTokens(in, out)
+			detail.SetTokens(in, out)
 		}
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")

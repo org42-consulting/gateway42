@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -113,7 +114,7 @@ type requestLogEntry struct {
 	clientIP string
 	userName string
 	status   int
-	detail   *requestDetail
+	detail   *reqlog.Detail
 }
 
 var (
@@ -121,7 +122,7 @@ var (
 	droppedRequest atomic.Uint64
 )
 
-func enqueueRequestLog(method, path, clientIP, userName string, status int, detail *requestDetail) {
+func enqueueRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
 	e := requestLogEntry{
 		ts:       time.Now().UTC().Format(time.RFC3339),
 		method:   method,
@@ -167,17 +168,17 @@ func flushRequestBatch(batch []requestLogEntry) {
 			ttftMS, durationMS, inTok, outTok                        int
 		)
 		if d := e.detail; d != nil {
-			requestID, modelReq, modelServed = d.id, d.modelRequested, d.modelServed
-			engineName, engineType = d.engineName, d.engineType
-			stopReason, outcome = d.stopReason, d.outcome
-			upstreamErr, userAgent = d.upstreamErr, d.userAgent
-			inTok, outTok = d.inTokens, d.outTokens
-			durationMS = int(d.duration.Milliseconds())
-			if d.streamed {
+			requestID, modelReq, modelServed = d.ID, d.ModelRequested, d.ModelServed
+			engineName, engineType = d.EngineName, d.EngineType
+			stopReason, outcome = d.StopReason, d.Outcome
+			upstreamErr, userAgent = d.UpstreamErr, d.UserAgent
+			inTok, outTok = d.InTokens, d.OutTokens
+			durationMS = int(d.Duration.Milliseconds())
+			if d.Streamed {
 				streamed = 1
 			}
-			if d.ttft != 0 {
-				ttftMS = int(d.ttft.Milliseconds())
+			if d.TTFT != 0 {
+				ttftMS = int(d.TTFT.Milliseconds())
 			}
 		}
 		if _, err := stmt.Exec(e.ts, e.method, e.path, e.clientIP, e.userName, e.status,

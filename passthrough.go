@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"errors"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
+	"gateway42/internal/wire"
 	"io"
 	"log/slog"
 	"mime"
@@ -132,14 +134,14 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Error("engine passthrough", "err", err, "path", r.URL.Path, "model", model)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeOpenAIEngineFailure(w, err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		ue := newUpstreamStatusError(resp)
-		detailFromContext(r).setUpstreamErr(ue)
+		reqlog.FromContext(r).SetUpstreamErr(ue)
 		writeOpenAIEngineFailure(w, ue)
 		return
 	}
@@ -150,7 +152,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	respType := resp.Header.Get("Content-Type")
-	detail := detailFromContext(r)
+	detail := reqlog.FromContext(r)
 	switch {
 	case strings.HasPrefix(respType, "text/event-stream"):
 		var src io.Reader = resp.Body
@@ -159,7 +161,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
-		detail.setStreamed()
+		detail.SetStreamed()
 		relaySSE(w, src, detail)
 	case strings.Contains(respType, "json"):
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxRelayedJSON))
@@ -170,7 +172,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]interface{}
 		if json.Unmarshal(data, &payload) == nil {
 			if in, out, ok := passthroughUsage(payload); ok {
-				detail.setTokens(in, out)
+				detail.SetTokens(in, out)
 			}
 		}
 		w.WriteHeader(http.StatusOK)
@@ -243,7 +245,7 @@ func passthroughTarget(adapter Engine, path string) (url, apiKey string) {
 // relaySSE copies an SSE stream line for line, flushing at each event
 // boundary, and records the usage found in the stream: a completions chunk's
 // usage, or the Responses API's response.completed event.
-func relaySSE(w http.ResponseWriter, src io.Reader, detail *requestDetail) {
+func relaySSE(w http.ResponseWriter, src io.Reader, detail *reqlog.Detail) {
 	flusher, _ := w.(http.Flusher)
 	scanner := newStreamScanner(src)
 	first := true
@@ -253,7 +255,7 @@ func relaySSE(w http.ResponseWriter, src io.Reader, detail *requestDetail) {
 			return // client gone
 		}
 		if first && line != "" {
-			detail.setFirstToken()
+			detail.SetFirstToken()
 			first = false
 		}
 		if line == "" && flusher != nil {
@@ -263,7 +265,7 @@ func relaySSE(w http.ResponseWriter, src io.Reader, detail *requestDetail) {
 			var m map[string]interface{}
 			if json.Unmarshal([]byte(strings.TrimSpace(payload)), &m) == nil {
 				if in, out, ok := passthroughUsage(m); ok {
-					detail.setTokens(in, out)
+					detail.SetTokens(in, out)
 				}
 			}
 		}
@@ -286,7 +288,7 @@ func passthroughUsage(m map[string]interface{}) (in, out int, ok bool) {
 	if u == nil {
 		return 0, 0, false
 	}
-	in = max(toInt(u["prompt_tokens"]), toInt(u["input_tokens"]))
-	out = max(toInt(u["completion_tokens"]), toInt(u["output_tokens"]))
+	in = max(wire.ToInt(u["prompt_tokens"]), wire.ToInt(u["input_tokens"]))
+	out = max(wire.ToInt(u["completion_tokens"]), wire.ToInt(u["output_tokens"]))
 	return in, out, in > 0 || out > 0
 }

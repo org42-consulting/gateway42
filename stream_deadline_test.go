@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"gateway42/internal/reqlog"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,17 +44,17 @@ type quietChunkStream struct {
 	stalled bool
 }
 
-func (s *quietChunkStream) Recv() ([]byte, chunkMeta, error) {
+func (s *quietChunkStream) Recv() ([]byte, reqlog.ChunkMeta, error) {
 	// Both cancellation returns report ctx.Err(), never the cause: that is
 	// what a cancelled body read does, and it is why the handler must read the
 	// deadline's cause itself rather than infer one from this error.
 	if s.provided >= s.chunks {
 		if !s.hang {
-			return nil, chunkMeta{}, io.EOF
+			return nil, reqlog.ChunkMeta{}, io.EOF
 		}
 		<-s.ctx.Done()
 		s.stalled = true
-		return nil, chunkMeta{}, s.ctx.Err()
+		return nil, reqlog.ChunkMeta{}, s.ctx.Err()
 	}
 	// A read on a live connection dies the moment its context does, so waiting
 	// for the next chunk has to watch for cancellation rather than sleep past
@@ -61,22 +62,22 @@ func (s *quietChunkStream) Recv() ([]byte, chunkMeta, error) {
 	// has nothing to notice.
 	if err := s.ctx.Err(); err != nil {
 		s.stalled = true
-		return nil, chunkMeta{}, err
+		return nil, reqlog.ChunkMeta{}, err
 	}
 	select {
 	case <-time.After(s.step):
 	case <-s.ctx.Done():
 		s.stalled = true
-		return nil, chunkMeta{}, s.ctx.Err()
+		return nil, reqlog.ChunkMeta{}, s.ctx.Err()
 	}
 	s.provided++
 	text := strings.Repeat("x", s.provided)
 	payload := `{"choices":[{"index":0,"delta":{"content":"` + text + `"}}]}`
 	// Usage rides the terminal frame in both wire formats; carrying it here
 	// keeps the loop's applyMeta on the path these tests exercise.
-	meta := chunkMeta{auditText: text, outTokens: s.provided}
+	meta := reqlog.ChunkMeta{AuditText: text, OutTokens: s.provided}
 	if s.provided == s.chunks {
-		meta.inTokens = 11
+		meta.InTokens = 11
 	}
 	return []byte(payload), meta, nil
 }
@@ -245,14 +246,14 @@ func TestDeadlineCauseSurvivesStop(t *testing.T) {
 
 // runPacedStream drives streamCompletion with a stream that produces at a fixed
 // pace and then either ends or falls silent.
-func runPacedStream(t *testing.T, chunks int, step time.Duration, hang bool) (*httptest.ResponseRecorder, *requestDetail, *quietChunkStream) {
+func runPacedStream(t *testing.T, chunks int, step time.Duration, hang bool) (*httptest.ResponseRecorder, *reqlog.Detail, *quietChunkStream) {
 	t.Helper()
 	withMaxMsgLen(t, 1000)
 	drainInteractionLog()
 
 	s := &quietChunkStream{chunks: chunks, step: step, hang: hang}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	d, r := newRequestDetail(r)
+	d, r := reqlog.New(r)
 	w := httptest.NewRecorder()
 	streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
 		[]map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
@@ -279,14 +280,14 @@ func TestActiveStreamOutlivesTheIdleGap(t *testing.T) {
 	if elapsed < 2*idle {
 		t.Errorf("ran %v, want well past the %v idle gap to prove the bound is per-gap", elapsed, idle)
 	}
-	if d.outcome != "" {
-		t.Errorf("outcome = %q, want empty for a completion that finished", d.outcome)
+	if d.Outcome != "" {
+		t.Errorf("outcome = %q, want empty for a completion that finished", d.Outcome)
 	}
-	if d.upstreamErr != "" {
-		t.Errorf("upstream_error = %q, want empty", d.upstreamErr)
+	if d.UpstreamErr != "" {
+		t.Errorf("upstream_error = %q, want empty", d.UpstreamErr)
 	}
-	if d.inTokens != 11 || d.outTokens != 8 {
-		t.Errorf("tokens = %d/%d, want 11/8 carried through the loop", d.inTokens, d.outTokens)
+	if d.InTokens != 11 || d.OutTokens != 8 {
+		t.Errorf("tokens = %d/%d, want 11/8 carried through the loop", d.InTokens, d.OutTokens)
 	}
 	if !s.closed {
 		t.Error("stream was not closed")
@@ -316,11 +317,11 @@ func TestStalledStreamIsCappedAndAudited(t *testing.T) {
 	if doneAt := strings.Index(body, "data: [DONE]"); errAt >= 0 && (doneAt < 0 || doneAt < errAt) {
 		t.Errorf("error frame must precede the terminator: %s", body)
 	}
-	if d.outcome != "stream interrupted" {
-		t.Errorf("outcome = %q, want \"stream interrupted\"", d.outcome)
+	if d.Outcome != "stream interrupted" {
+		t.Errorf("outcome = %q, want \"stream interrupted\"", d.Outcome)
 	}
-	if !strings.Contains(d.upstreamErr, errStreamIdle.Error()) {
-		t.Errorf("upstream_error = %q, want it to name %q", d.upstreamErr, errStreamIdle)
+	if !strings.Contains(d.UpstreamErr, errStreamIdle.Error()) {
+		t.Errorf("upstream_error = %q, want it to name %q", d.UpstreamErr, errStreamIdle)
 	}
 	if elapsed < idle || elapsed > 5*time.Second {
 		t.Errorf("capped after %v, want just past the %v idle gap", elapsed, idle)
@@ -343,16 +344,16 @@ func TestClientDisconnectIsNotRecordedAsTimeout(t *testing.T) {
 
 	s := &quietChunkStream{chunks: 5, step: time.Millisecond}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	d, r := newRequestDetail(r)
+	d, r := reqlog.New(r)
 	w := &failingWriter{ResponseRecorder: httptest.NewRecorder()}
 	streamCompletion(w, r, &streamEngine{stream: s}, nil, 7, "paced-model",
 		[]map[string]interface{}{{"role": "user", "content": "hi"}}, nil, nil)
 
-	if d.outcome != "client disconnected" {
-		t.Errorf("outcome = %q, want \"client disconnected\"", d.outcome)
+	if d.Outcome != "client disconnected" {
+		t.Errorf("outcome = %q, want \"client disconnected\"", d.Outcome)
 	}
-	if d.upstreamErr != "" {
-		t.Errorf("upstream_error = %q, want empty for a client that hung up", d.upstreamErr)
+	if d.UpstreamErr != "" {
+		t.Errorf("upstream_error = %q, want empty for a client that hung up", d.UpstreamErr)
 	}
 	if !s.closed {
 		t.Error("stream was not closed after the client left")

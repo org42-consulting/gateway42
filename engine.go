@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
 	"gateway42/internal/wire"
 	"io"
 	"net"
@@ -349,7 +350,7 @@ type Engine interface {
 // ChatStream is a live streaming completion. Recv returns successive SSE data
 // payloads — the bytes that belong after "data: " — already in OpenAI wire
 // shape, the metadata the adapter extracted from that payload (audit text,
-// served model, finish reason, token counts — see chunkMeta), and io.EOF once
+// served model, finish reason, token counts — see reqlog.ChunkMeta), and io.EOF once
 // the upstream stream ends normally. Close must always be called, and releases
 // the underlying response body.
 //
@@ -367,7 +368,7 @@ type Engine interface {
 // second full parse of every token of every completion, on the request path,
 // to re-derive text that was in hand one frame earlier.
 type ChatStream interface {
-	Recv() (payload []byte, meta chunkMeta, err error)
+	Recv() (payload []byte, meta reqlog.ChunkMeta, err error)
 	Close() error
 }
 
@@ -394,16 +395,16 @@ type auditChunk struct {
 // metaFromChunk extracts the request-log metadata from an upstream chunk that
 // arrives as bytes (the passthrough path). A payload that is not a chunk — an
 // error object, say — contributes nothing: the stream already relayed it.
-func metaFromChunk(payload []byte) chunkMeta {
+func metaFromChunk(payload []byte) reqlog.ChunkMeta {
 	var c auditChunk
 	if json.Unmarshal(payload, &c) != nil {
-		return chunkMeta{}
+		return reqlog.ChunkMeta{}
 	}
 	var b strings.Builder
-	var meta chunkMeta
-	meta.model = c.Model
+	var meta reqlog.ChunkMeta
+	meta.Model = c.Model
 	if c.Usage != nil {
-		meta.inTokens, meta.outTokens = c.Usage.PromptTokens, c.Usage.CompletionTokens
+		meta.InTokens, meta.OutTokens = c.Usage.PromptTokens, c.Usage.CompletionTokens
 	}
 	for _, ch := range c.Choices {
 		b.WriteString(ch.Delta.Content)
@@ -414,10 +415,10 @@ func metaFromChunk(payload []byte) chunkMeta {
 			b.WriteString(tc.Function.Arguments)
 		}
 		if ch.FinishReason != nil {
-			meta.finish = *ch.FinishReason
+			meta.Finish = *ch.FinishReason
 		}
 	}
-	meta.auditText = b.String()
+	meta.AuditText = b.String()
 	return meta
 }
 
@@ -432,9 +433,9 @@ type passthroughStream struct {
 	done    bool
 }
 
-func (s *passthroughStream) Recv() ([]byte, chunkMeta, error) {
+func (s *passthroughStream) Recv() ([]byte, reqlog.ChunkMeta, error) {
 	if s.done {
-		return nil, chunkMeta{}, io.EOF
+		return nil, reqlog.ChunkMeta{}, io.EOF
 	}
 	for s.scanner.Scan() {
 		payload, ok := strings.CutPrefix(strings.TrimSpace(s.scanner.Text()), "data:")
@@ -448,16 +449,16 @@ func (s *passthroughStream) Recv() ([]byte, chunkMeta, error) {
 			// Swallow the upstream terminator; the handler emits its own, so
 			// a stream that ends without one still terminates correctly.
 			s.done = true
-			return nil, chunkMeta{}, io.EOF
+			return nil, reqlog.ChunkMeta{}, io.EOF
 		}
 		// One parse serves the audit text, the served model and the usage
 		// block; the bytes go to the client unmodified either way.
 		return []byte(payload), metaFromChunk([]byte(payload)), nil
 	}
 	if err := s.scanner.Err(); err != nil {
-		return nil, chunkMeta{}, err
+		return nil, reqlog.ChunkMeta{}, err
 	}
-	return nil, chunkMeta{}, io.EOF
+	return nil, reqlog.ChunkMeta{}, io.EOF
 }
 
 func (s *passthroughStream) Close() error { return s.body.Close() }

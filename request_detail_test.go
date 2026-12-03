@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"gateway42/internal/reqlog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -21,14 +22,14 @@ func TestRequestDetailFlowsToLogEntry(t *testing.T) {
 	// A handler standing in for the real path: route, stream a first token,
 	// record usage.
 	h := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d := detailFromContext(r)
+		d := reqlog.FromContext(r)
 		if d == nil {
 			t.Fatal("handler has no detail collector")
 		}
-		d.setRouted("omlx", "openai-compat", "qwen3")
-		d.setStreamed()
-		d.setFirstToken()
-		d.applyMeta(chunkMeta{model: "qwen3:8b", finish: "length", inTokens: 120, outTokens: 340})
+		d.SetRouted("omlx", "openai-compat", "qwen3")
+		d.SetStreamed()
+		d.SetFirstToken()
+		d.ApplyMeta(reqlog.ChunkMeta{Model: "qwen3:8b", Finish: "length", InTokens: 120, OutTokens: 340})
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -46,26 +47,26 @@ func TestRequestDetailFlowsToLogEntry(t *testing.T) {
 	if d == nil {
 		t.Fatal("log entry has no detail")
 	}
-	if !strings.HasPrefix(d.id, "req_") {
-		t.Errorf("request id = %q, want req_ prefix", d.id)
+	if !strings.HasPrefix(d.ID, "req_") {
+		t.Errorf("request id = %q, want req_ prefix", d.ID)
 	}
-	if got := rec.Header().Get("X-Request-ID"); got != d.id {
-		t.Errorf("X-Request-ID = %q, want the row's id %q", got, d.id)
+	if got := rec.Header().Get("X-Request-ID"); got != d.ID {
+		t.Errorf("X-Request-ID = %q, want the row's id %q", got, d.ID)
 	}
-	if d.engineName != "omlx" || d.engineType != "openai-compat" || d.modelRequested != "qwen3" {
-		t.Errorf("routing = %s/%s/%s", d.engineName, d.engineType, d.modelRequested)
+	if d.EngineName != "omlx" || d.EngineType != "openai-compat" || d.ModelRequested != "qwen3" {
+		t.Errorf("routing = %s/%s/%s", d.EngineName, d.EngineType, d.ModelRequested)
 	}
-	if d.modelServed != "qwen3:8b" {
-		t.Errorf("model served = %q, want qwen3:8b", d.modelServed)
+	if d.ModelServed != "qwen3:8b" {
+		t.Errorf("model served = %q, want qwen3:8b", d.ModelServed)
 	}
-	if !d.streamed || d.stopReason != "length" || d.inTokens != 120 || d.outTokens != 340 {
+	if !d.Streamed || d.StopReason != "length" || d.InTokens != 120 || d.OutTokens != 340 {
 		t.Errorf("stream facts = %+v", d)
 	}
-	if d.ttft == 0 || d.duration == 0 {
-		t.Errorf("ttft=%v duration=%v, want both measured", d.ttft, d.duration)
+	if d.TTFT == 0 || d.Duration == 0 {
+		t.Errorf("ttft=%v duration=%v, want both measured", d.TTFT, d.Duration)
 	}
-	if d.userAgent != "claude-cli/2.0" {
-		t.Errorf("user agent = %q", d.userAgent)
+	if d.UserAgent != "claude-cli/2.0" {
+		t.Errorf("user agent = %q", d.UserAgent)
 	}
 }
 
@@ -84,14 +85,14 @@ func TestRequestDetailAbsentStillLogs(t *testing.T) {
 func TestFlushRequestBatchWritesDetails(t *testing.T) {
 	withTestDB(t)
 
-	d := &requestDetail{
-		id: "req_test1234", start: time.Now().Add(-2 * time.Second),
-		duration: 1500 * time.Millisecond, ttft: 400 * time.Millisecond,
-		modelRequested: "qwen3", modelServed: "qwen3:8b",
-		engineName: "omlx", engineType: "openai-compat",
-		streamed: true, stopReason: "stop", inTokens: 11, outTokens: 5,
-		outcome: "client disconnected", upstreamErr: "connection reset",
-		userAgent: "claude-cli/2.0",
+	d := &reqlog.Detail{
+		ID: "req_test1234", Start: time.Now().Add(-2 * time.Second),
+		Duration: 1500 * time.Millisecond, TTFT: 400 * time.Millisecond,
+		ModelRequested: "qwen3", ModelServed: "qwen3:8b",
+		EngineName: "omlx", EngineType: "openai-compat",
+		Streamed: true, StopReason: "stop", InTokens: 11, OutTokens: 5,
+		Outcome: "client disconnected", UpstreamErr: "connection reset",
+		UserAgent: "claude-cli/2.0",
 	}
 	flushRequestBatch([]requestLogEntry{{
 		ts: time.Now().UTC().Format(time.RFC3339), method: "POST",

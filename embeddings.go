@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"gateway42/internal/httpx"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
 	"log/slog"
 	"net/http"
 )
@@ -116,13 +117,13 @@ func handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Error("engine embeddings", "err", err, "model", model)
-		detailFromContext(r).setUpstreamErr(err)
+		reqlog.FromContext(r).SetUpstreamErr(err)
 		writeOpenAIEngineFailure(w, err)
 		return
 	}
 	var payload interface{} = result
 	// The usage block (prompt_tokens) is what the request log and the daily
 	// quota count, as for completions; the vectors themselves are not logged.
-	recordCompletionDetail(r, payload)
+	reqlog.RecordCompletion(r, payload)
 	httpx.JSON(w, 200, payload)
 }

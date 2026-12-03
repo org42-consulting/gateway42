@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/reqlog"
 	"io"
 	"strings"
 	"testing"
@@ -96,8 +97,8 @@ data: [DONE]
 		t.Fatalf("Recv: %v", err)
 	}
 	want := "\n[tool_call get_weather] {\"city\":\"Tokyo\"}"
-	if meta.auditText != want {
-		t.Errorf("passthrough audit text = %q, want %q", meta.auditText, want)
+	if meta.AuditText != want {
+		t.Errorf("passthrough audit text = %q, want %q", meta.AuditText, want)
 	}
 }
 
@@ -109,7 +110,7 @@ func TestRecvCarriesUsage(t *testing.T) {
 data: [DONE]
 
 `)
-	var last chunkMeta
+	var last reqlog.ChunkMeta
 	for {
 		_, meta, err := s.Recv()
 		if err == io.EOF {
@@ -120,13 +121,13 @@ data: [DONE]
 		}
 		last = meta
 	}
-	if last.inTokens != 11 || last.outTokens != 5 {
-		t.Errorf("usage = %d/%d, want 11/5", last.inTokens, last.outTokens)
+	if last.InTokens != 11 || last.OutTokens != 5 {
+		t.Errorf("usage = %d/%d, want 11/5", last.InTokens, last.OutTokens)
 	}
-	if last.finish != "stop" {
-		t.Errorf("finish = %q, want \"stop\"", last.finish)
+	if last.Finish != "stop" {
+		t.Errorf("finish = %q, want \"stop\"", last.Finish)
 	}
-	if last.model != "gpt-x" {
-		t.Errorf("model = %q, want \"gpt-x\"", last.model)
+	if last.Model != "gpt-x" {
+		t.Errorf("model = %q, want \"gpt-x\"", last.Model)
 	}
 }

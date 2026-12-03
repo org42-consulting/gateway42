@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/auth"
+	"gateway42/internal/reqlog"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -742,7 +743,7 @@ func getUserLogs(userID int) ([]UserLogRow, error) {
 // performed by the batched writer in logwriter.go. detail carries the
 // per-request facts handlers collected; it may be nil for callers that
 // predate the detail collector.
-func insertRequestLog(method, path, clientIP, userName string, status int, detail *requestDetail) {
+func insertRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
 	enqueueRequestLog(method, path, clientIP, userName, status, detail)
 }
 

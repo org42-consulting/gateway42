@@ -118,10 +118,10 @@ func TestFailoverServesFromSecondEngineWhenPrimaryIsExhausted(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("audit rows = %d, want 1", len(rows))
 	}
-	if rows[0].detail == nil || rows[0].detail.engineName != "fo-failover" {
+	if rows[0].detail == nil || rows[0].detail.EngineName != "fo-failover" {
 		t.Errorf("audit engine = %+v, want fo-failover", rows[0].detail)
 	}
-	if rows[0].detail == nil || rows[0].detail.modelRequested != "fo-model" {
+	if rows[0].detail == nil || rows[0].detail.ModelRequested != "fo-model" {
 		t.Errorf("audit model = %+v, want fo-model", rows[0].detail)
 	}
 	// The handler releases the slot on every exit, so the failover is free

@@ -18,7 +18,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"gateway42/internal/reqlog"
 	"gateway42/internal/wire"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -266,8 +268,8 @@ func anthropicToOpenAI(data map[string]interface{}) (map[string]interface{}, []i
 	out["chat_template_kwargs"] = map[string]interface{}{"enable_thinking": thinkingRequested(data)}
 	// budget_tokens caps the thinking. oMLX reads it as thinking_budget; an
 	// engine without a budget ignores the field.
-	if t, _ := data["thinking"].(map[string]interface{}); thinkingRequested(data) && toInt(t["budget_tokens"]) > 0 {
-		out["thinking_budget"] = toInt(t["budget_tokens"])
+	if t, _ := data["thinking"].(map[string]interface{}); thinkingRequested(data) && wire.ToInt(t["budget_tokens"]) > 0 {
+		out["thinking_budget"] = wire.ToInt(t["budget_tokens"])
 	}
 	if effort := anthropicEffort(data); effort != "" {
 		out["reasoning_effort"] = effort
@@ -1083,3 +1085,22 @@ func estimateTokens(v ...interface{}) int {
 	}
 	return (n + 3) / 4
 }
+// recordAnthropicDetail fills the collector from a translated Anthropic
+// message, whose usage and stop reason are already typed.
+func recordAnthropicDetail(r *http.Request, msg *AnthropicMessage) {
+	d := reqlog.FromContext(r)
+	if d == nil || msg == nil {
+		return
+	}
+	if msg.Model != "" {
+		d.ModelServed = msg.Model
+	}
+	// The whole prompt, cached share included: the log and the quota count
+	// what the request consumed, as on the OpenAI path.
+	d.InTokens, d.OutTokens = msg.Usage.PromptTokens(), msg.Usage.OutputTokens
+	if msg.StopReason != nil {
+		d.StopReason = *msg.StopReason
+	}
+}
+
+

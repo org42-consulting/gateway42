@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"gateway42/internal/reqlog"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -205,14 +206,14 @@ type slowStream struct {
 	payloads []string
 }
 
-func (s *slowStream) Recv() ([]byte, chunkMeta, error) {
+func (s *slowStream) Recv() ([]byte, reqlog.ChunkMeta, error) {
 	if len(s.payloads) == 0 {
-		return nil, chunkMeta{}, io.EOF
+		return nil, reqlog.ChunkMeta{}, io.EOF
 	}
 	time.Sleep(s.delay)
 	p := s.payloads[0]
 	s.payloads = s.payloads[1:]
-	return []byte(p), chunkMeta{}, nil
+	return []byte(p), reqlog.ChunkMeta{}, nil
 }
 func (s *slowStream) Close() error { return nil }
 
@@ -315,7 +316,7 @@ func TestPassthroughResponsesNonStreaming(t *testing.T) {
 		t.Errorf("engine got %s auth=%q body=%v", path, auth, body)
 	}
 	rows := drainRequestLog()
-	if len(rows) != 1 || rows[0].detail == nil || rows[0].detail.inTokens != 12 || rows[0].detail.outTokens != 3 {
+	if len(rows) != 1 || rows[0].detail == nil || rows[0].detail.InTokens != 12 || rows[0].detail.OutTokens != 3 {
 		t.Errorf("request log usage = %+v", rows)
 	}
 }
@@ -337,7 +338,7 @@ func TestPassthroughResponsesStreaming(t *testing.T) {
 		t.Errorf("Content-Type = %q", ct)
 	}
 	rows := drainRequestLog()
-	if len(rows) != 1 || rows[0].detail.inTokens != 20 || rows[0].detail.outTokens != 5 || !rows[0].detail.streamed {
+	if len(rows) != 1 || rows[0].detail.InTokens != 20 || rows[0].detail.OutTokens != 5 || !rows[0].detail.Streamed {
 		t.Errorf("request log = %+v", rows[0].detail)
 	}
 }

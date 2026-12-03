@@ -35,6 +35,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/httpx"
+	"gateway42/internal/reqlog"
+	"gateway42/internal/wire"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -421,10 +423,10 @@ func keepToolCalls(result map[string]interface{}, calls []interface{}) {
 
 func addUsage(sum *[3]int, result map[string]interface{}) {
 	u, _ := result["usage"].(map[string]interface{})
-	sum[0] += toInt(u["prompt_tokens"])
-	sum[1] += toInt(u["completion_tokens"])
+	sum[0] += wire.ToInt(u["prompt_tokens"])
+	sum[1] += wire.ToInt(u["completion_tokens"])
 	if d, ok := u["prompt_tokens_details"].(map[string]interface{}); ok {
-		sum[2] += toInt(d["cached_tokens"])
+		sum[2] += wire.ToInt(d["cached_tokens"])
 	}
 }
 
@@ -604,7 +606,7 @@ func handleMCPExecute(w http.ResponseWriter, r *http.Request) {
 		if _, ok := tools[name]; !ok {
 			continue
 		}
-		detailFromContext(r).setRouted(a.Name(), a.Type(), name)
+		reqlog.FromContext(r).SetRouted(a.Name(), a.Type(), name)
 		args, _ := json.Marshal(body["arguments"])
 		if body["arguments"] == nil {
 			args = []byte("{}")
@@ -686,7 +688,7 @@ func (f *openAIStreamFilter) filter(payload []byte) []byte {
 			var kept []interface{}
 			for _, t := range tcs {
 				tc, _ := t.(map[string]interface{})
-				idx := toInt(tc["index"])
+				idx := wire.ToInt(tc["index"])
 				fn, _ := tc["function"].(map[string]interface{})
 				name, _ := fn["name"].(string)
 				args, _ := fn["arguments"].(string)

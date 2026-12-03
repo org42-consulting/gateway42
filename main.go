@@ -13,6 +13,7 @@ import (
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
+	"gateway42/internal/reqlog"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -566,14 +567,14 @@ func requestLoggingMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		detail, r := newRequestDetail(r)
+		detail, r := reqlog.New(r)
 		// The client sees the same id the audit row stores, so an error it
 		// displays traces to exactly one row: search the id on the Logs page.
-		w.Header().Set("X-Request-ID", detail.id)
+		w.Header().Set("X-Request-ID", detail.ID)
 		// Same id into the log context: app-log lines emitted with this
 		// request's context pick it up via logging.WithRequestID, so a line and
 		// the audit row it belongs to share one join key.
-		r = r.WithContext(logging.WithRequestID(r.Context(), detail.id))
+		r = r.WithContext(logging.WithRequestID(r.Context(), detail.ID))
 
 		rec := httpx.EnsureRecorder(w)
 
@@ -583,7 +584,7 @@ func requestLoggingMiddleware(next http.Handler) http.Handler {
 		// rather than the 200 the recorder still holds.
 		panicking := true
 		defer func() {
-			detail.duration = time.Since(detail.start)
+			detail.Duration = time.Since(detail.Start)
 			status := rec.Status()
 			if panicking {
 				status = httpx.PanicStatus(rec)
