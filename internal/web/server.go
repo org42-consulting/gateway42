@@ -176,6 +176,7 @@ func (ws *Server) Routes(r *mux.Router) {
 
 	r.HandleFunc("/register", ws.handleRegister).Methods("POST")
 	r.HandleFunc("/toggle/{uid:[0-9]+}", ws.handleToggle).Methods("POST")
+	r.HandleFunc("/admin/set-mcp/{uid:[0-9]+}", ws.handleSetMCP).Methods("POST")
 	r.HandleFunc("/export/{uid:[0-9]+}", ws.handleExport).Methods("GET")
 	r.HandleFunc("/confirm-delete/{uid:[0-9]+}", ws.handleConfirmDelete).Methods("GET")
 	r.HandleFunc("/delete/{uid:[0-9]+}", ws.handleDelete).Methods("POST")

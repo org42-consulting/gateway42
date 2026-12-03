@@ -758,6 +758,49 @@ func (ws *Server) handleToggle(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/panel", http.StatusFound)
 }
 
+// handleSetMCP turns backend MCP tool use on or off for one key. The form
+// sends the state it wants (mcp=on|off) instead of asking for a flip, so a
+// double submit or a stale tab cannot undo what the admin just chose.
+//
+// Registered in Server.Routes as /admin/set-mcp/{uid:[0-9]+} (POST).
+func (ws *Server) handleSetMCP(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	uid := uidFromVars(r)
+	if !ws.parseAdminForm(w, r, "/admin/panel") {
+		return
+	}
+	user, err := ws.store.UserByID(uid)
+	if err != nil || user == nil {
+		http.Error(w, "User not found", 404)
+		return
+	}
+	var enabled bool
+	switch r.FormValue("mcp") {
+	case "on":
+		enabled = true
+	case "off":
+		enabled = false
+	default:
+		http.Error(w, "mcp must be on or off", http.StatusBadRequest)
+		return
+	}
+	if err := ws.store.SetUserMCP(uid, enabled); err != nil {
+		slog.Error("set mcp", "err", err)
+		http.Error(w, "Internal server error", 500)
+		return
+	}
+	slog.Info("MCP permission updated", "uid", uid, "enabled", enabled)
+	state := "disabled"
+	if enabled {
+		state = "enabled"
+	}
+	ws.addFlash(w, r, "success", fmt.Sprintf("MCP tools %s for %s", state, user.Name))
+	http.Redirect(w, r, "/admin/panel", http.StatusFound)
+}
+
 // handleAdminResetKey issues a user a new API key. It takes effect at once:
 // the old key stops working the moment RotateAPIKey returns.
 func (ws *Server) handleAdminResetKey(w http.ResponseWriter, r *http.Request) {

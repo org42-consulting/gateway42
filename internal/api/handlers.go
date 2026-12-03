@@ -272,7 +272,7 @@ func (srv *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request)
 	}
 	engineReq := buildEngineRequest(selected, data, messages)
 	// Backend MCP tools (see mcp.go): calls for them are executed here.
-	session := srv.newMCPSession(selected, data, user.ID)
+	session := srv.newMCPSession(selected, data, user)
 
 	if streaming, _ := data["stream"].(bool); streaming {
 		srv.streamCompletion(w, r, selected, engineReq, user.ID, model, messages, session, data)
@@ -367,7 +367,7 @@ func (srv *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	// Backend MCP tools (see mcp.go): calls for them are executed here, and
 	// shown as mcp_tool_use / mcp_tool_result blocks when the client asks
 	// for Anthropic's MCP blocks.
-	session := srv.newMCPSession(adapter, data, user.ID)
+	session := srv.newMCPSession(adapter, data, user)
 	showMCP := mcpBlocksRequested(r)
 
 	if streaming, _ := data["stream"].(bool); streaming {
