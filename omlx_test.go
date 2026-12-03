@@ -165,6 +165,38 @@ func TestOMLXSearch(t *testing.T) {
 	}
 }
 
+// TestOMLXSearchNamesMistypedEngine checks the case that bit a real install:
+// an engine named "oMLX" saved with type OpenAI-Compatible. The error must
+// name that engine and the fix, not just say no oMLX engine exists.
+func TestOMLXSearchNamesMistypedEngine(t *testing.T) {
+	withSessionStore(t)
+	search := func() string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handleOMLXSearch(rec, adminGet(t, "/admin/omlx-search?q=qwen"))
+		var body struct{ Error string }
+		json.Unmarshal(rec.Body.Bytes(), &body)
+		return body.Error
+	}
+	prev := engineCachePtr.Load()
+	t.Cleanup(func() { engineCachePtr.Store(prev) })
+
+	compat := EngineConfig{ID: 1, Name: "oMLX", Type: EngineOpenAICompat, BaseURL: "http://127.0.0.1:8000"}
+	engineCachePtr.Store(&engineCache{engines: []EngineConfig{compat}, adapters: map[int]Engine{}})
+	got := search()
+	for _, want := range []string{`"oMLX"`, "OpenAI-Compatible", "change its type to oMLX"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("error = %q, want it to contain %q", got, want)
+		}
+	}
+
+	// No engines at all: the plain message stays.
+	engineCachePtr.Store(&engineCache{engines: nil, adapters: map[int]Engine{}})
+	if got := search(); got != "No oMLX engine configured" {
+		t.Errorf("no engines: error = %q", got)
+	}
+}
+
 func TestOMLXDownloadStreamsProgress(t *testing.T) {
 	withSessionStore(t)
 	prev := omlxDownloadPoll
