@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gateway42/internal/httpx"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -156,7 +157,7 @@ func TestNormalRequestLeavesPanicCounterAlone(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	outerTwo(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, http.StatusOK, map[string]string{"object": "list"})
+		httpx.JSON(w, http.StatusOK, map[string]string{"object": "list"})
 	})).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, bucket, nil))
 
 	if got := panicsCounted(bucket) - beforePanics; got != 0 {
@@ -177,7 +178,7 @@ func TestChainInstallsExactlyOneStatusRecorder(t *testing.T) {
 
 	outerTwo(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for {
-			rec, ok := w.(*statusRecorder)
+			rec, ok := w.(*httpx.Recorder)
 			if !ok {
 				return
 			}
@@ -187,7 +188,7 @@ func TestChainInstallsExactlyOneStatusRecorder(t *testing.T) {
 	})).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 
 	if depth != 1 {
-		t.Errorf("handler saw %d nested statusRecorders, want 1", depth)
+		t.Errorf("handler saw %d nested httpx.Recorders, want 1", depth)
 	}
 }
 
@@ -199,7 +200,7 @@ func TestPanickedRequestStillProducesAuditRow(t *testing.T) {
 
 	const path = "/v1/chat/completions"
 	rr := httptest.NewRecorder()
-	recoveryMiddleware(requestLoggingMiddleware(panicOn(nil))).
+	httpx.Recovery(nil)(requestLoggingMiddleware(panicOn(nil))).
 		ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 
 	rows := drainRequestLog()
@@ -220,7 +221,7 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 	drainRequestLog()
 
 	rr := httptest.NewRecorder()
-	recoveryMiddleware(requestLoggingMiddleware(panicOn(func(w http.ResponseWriter) {
+	httpx.Recovery(nil)(requestLoggingMiddleware(panicOn(func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("data: {}\n\n"))
@@ -236,23 +237,3 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 	}
 }
 
-func TestPanicStatusReflectsCommitment(t *testing.T) {
-	fresh := newStatusRecorder(httptest.NewRecorder())
-	if got := panicStatus(fresh); got != http.StatusInternalServerError {
-		t.Errorf("uncommitted: panicStatus = %d, want 500", got)
-	}
-
-	committed := newStatusRecorder(httptest.NewRecorder())
-	committed.WriteHeader(http.StatusOK)
-	if got := panicStatus(committed); got != http.StatusOK {
-		t.Errorf("committed: panicStatus = %d, want 200", got)
-	}
-
-	// An implicit 200 from a bare Write counts as committed too, which is the
-	// case a rendered template hits.
-	implicit := newStatusRecorder(httptest.NewRecorder())
-	implicit.Write([]byte("half a page"))
-	if got := panicStatus(implicit); got != http.StatusOK {
-		t.Errorf("implicit commit: panicStatus = %d, want 200", got)
-	}
-}

@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"gateway42/internal/httpx"
 	"log/slog"
 	"net/http"
 )
@@ -122,5 +123,5 @@ func handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	// The usage block (prompt_tokens) is what the request log and the daily
 	// quota count, as for completions; the vectors themselves are not logged.
 	recordCompletionDetail(r, payload)
-	jsonResponse(w, 200, payload)
+	httpx.JSON(w, 200, payload)
 }

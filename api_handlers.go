@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/config"
+	"gateway42/internal/httpx"
 	"gateway42/internal/wire"
 	"io"
 	"log/slog"
@@ -50,13 +51,13 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 	// Auth already resolved by apiAuthMiddleware; if user is nil here, the
 	// middleware was bypassed (programming error).
 	if userFromContext(r) == nil {
-		jsonResponse(w, 401, openaiError("Invalid API key", "authentication_error"))
+		httpx.JSON(w, 401, openaiError("Invalid API key", "authentication_error"))
 		return
 	}
 
 	engines := cachedEngines()
 	if len(engines) == 0 {
-		jsonResponse(w, 502, openaiError("No engines configured", "api_error"))
+		httpx.JSON(w, 502, openaiError("No engines configured", "api_error"))
 		return
 	}
 
@@ -128,7 +129,7 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 
 	if reachable == 0 {
 		slog.Error("v1/models: no engine reachable", "configured", len(engines))
-		jsonResponse(w, 502, openaiError("Could not reach any engine", "api_error"))
+		httpx.JSON(w, 502, openaiError("Could not reach any engine", "api_error"))
 		return
 	}
 
@@ -137,7 +138,7 @@ func handleListModels(w http.ResponseWriter, r *http.Request) {
 		list.FirstID = &modelList[0].ID
 		list.LastID = &modelList[len(modelList)-1].ID
 	}
-	jsonResponse(w, 200, list)
+	httpx.JSON(w, 200, list)
 }
 
 // ─────────────────────────────── API: whoami ─────────────────────────────────
@@ -161,10 +162,10 @@ type whoamiResponse struct {
 func handleWhoami(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
-		jsonResponse(w, 401, openaiError("Invalid API key", "authentication_error"))
+		httpx.JSON(w, 401, openaiError("Invalid API key", "authentication_error"))
 		return
 	}
-	jsonResponse(w, 200, whoamiResponse{
+	httpx.JSON(w, 200, whoamiResponse{
 		Name:         user.Name,
 		Status:       user.Status,
 		RateLimitRPM: user.RateLimit,
@@ -177,7 +178,7 @@ func handleWhoami(w http.ResponseWriter, r *http.Request) {
 func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r)
 	if user == nil {
-		jsonResponse(w, 401, openaiError("Invalid API key", "authentication_error"))
+		httpx.JSON(w, 401, openaiError("Invalid API key", "authentication_error"))
 		return
 	}
 
@@ -191,7 +192,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// admission checks, before the body is read: an over-quota client costs
 	// no parsing.
 	if q := checkQuota(user.Name); q.quotaExceeded() {
-		jsonResponse(w, 429, openaiError("Daily token quota exceeded", "rate_limit_error"))
+		httpx.JSON(w, 429, openaiError("Daily token quota exceeded", "rate_limit_error"))
 		return
 	}
 	data, ok := decodeAPIBody(w, r, writeOpenAIError)
@@ -199,7 +200,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := data["messages"]; !ok {
-		jsonResponse(w, 400, openaiError("'messages' is required", "invalid_request_error"))
+		httpx.JSON(w, 400, openaiError("'messages' is required", "invalid_request_error"))
 		return
 	}
 
@@ -217,7 +218,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// empty: engines were probed and none holds the model. Either way no
 		// reachable engine serves it, so the client gets the same 404 it
 		// always got for a model the fleet does not have.
-		jsonResponse(w, 404, openaiError(
+		httpx.JSON(w, 404, openaiError(
 			fmt.Sprintf("Model '%s' is not available on any configured engine", model),
 			"invalid_request_error"))
 		return
@@ -249,7 +250,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		// Every engine that holds the model is at its concurrency cap.
 		w.Header().Set("Retry-After", "2")
-		jsonResponse(w, 503, openaiError("Engine busy, please retry", "api_error"))
+		httpx.JSON(w, 503, openaiError("Engine busy, please retry", "api_error"))
 		return
 	}
 	detailFromContext(r).setRouted(selected.Name(), selected.Type(), model)
@@ -305,7 +306,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// Raw values, not marshalled strings: the JSON encoding happens on the
 	// writer goroutine, off this request's latency.
 	logInteraction(user.ID, messages, payload, model)
-	jsonResponse(w, 200, payload)
+	httpx.JSON(w, 200, payload)
 }
 
 // ─────────────────────────────── API: Anthropic messages ──────────────────────
@@ -400,7 +401,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	recordAnthropicDetail(r, msg)
 	logInteraction(user.ID, messages, msg, model)
-	jsonResponse(w, 200, msg)
+	httpx.JSON(w, 200, msg)
 }
 
 // streamMessages relays a streaming completion as Anthropic SSE events. It
@@ -637,10 +638,10 @@ func handleCountTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	model, _ := body["model"].(string)
 	if n, ok := engineTokenCount(r.Context(), model, body); ok {
-		jsonResponse(w, 200, map[string]int{"input_tokens": n})
+		httpx.JSON(w, 200, map[string]int{"input_tokens": n})
 		return
 	}
-	jsonResponse(w, 200, map[string]int{
+	httpx.JSON(w, 200, map[string]int{
 		"input_tokens": estimateTokens(body["system"], body["messages"], body["tools"]),
 	})
 }
@@ -684,11 +685,11 @@ func engineTokenCount(ctx context.Context, model string, body map[string]interfa
 type apiErrorWriter func(w http.ResponseWriter, status int, message, errType string)
 
 func writeOpenAIError(w http.ResponseWriter, status int, message, errType string) {
-	jsonResponse(w, status, openaiError(message, errType))
+	httpx.JSON(w, status, openaiError(message, errType))
 }
 
 func writeAnthropicError(w http.ResponseWriter, status int, message, errType string) {
-	jsonResponse(w, status, anthropicError(status, message, errType))
+	httpx.JSON(w, status, anthropicError(status, message, errType))
 }
 
 // engineFailure decides how a failed engine call reaches the client.
@@ -968,7 +969,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		jsonResponse(w, 500, openaiError("Streaming not supported", "api_error"))
+		httpx.JSON(w, 500, openaiError("Streaming not supported", "api_error"))
 		return
 	}
 

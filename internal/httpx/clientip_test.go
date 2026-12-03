@@ -1,4 +1,4 @@
-package main
+package httpx
 
 import (
 	"net/http"
@@ -12,15 +12,21 @@ import (
 // chain from the closest hop outward and returns the first entry not covered
 // by the set, so a middle hop cannot launder a spoofed left-side entry.
 // It is log metadata only, never an authorization input — and a near-pure
-// function of the request plus cfg.TrustedProxies, so it is tested directly.
+// function of the request plus the trusted set, so it is tested directly.
 
-// tpWithProxies sets cfg.TrustedProxies for the duration of a test.
+// tpTrusted is the trusted set the clientIP helper below resolves with.
+var tpTrusted []string
+
+// tpWithProxies sets the trusted set for the duration of a test.
 func tpWithProxies(t *testing.T, proxies ...string) {
 	t.Helper()
-	prev := cfg.TrustedProxies
-	cfg.TrustedProxies = proxies
-	t.Cleanup(func() { cfg.TrustedProxies = prev })
+	prev := tpTrusted
+	tpTrusted = proxies
+	t.Cleanup(func() { tpTrusted = prev })
 }
+
+// clientIP resolves r against the test's trusted set.
+func clientIP(r *http.Request) string { return ClientIP(r, tpTrusted) }
 
 func tpRequest(xff, remoteAddr string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/v1/whoami", nil)

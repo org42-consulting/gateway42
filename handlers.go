@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/auth"
+	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"log/slog"
 	"net/http"
@@ -206,7 +207,7 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 // answer from the probe cache, warm behind the response.
 func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, 401, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	engines := cachedEngines()
@@ -244,7 +245,7 @@ func handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
 			Models: models,
 		})
 	}
-	jsonResponse(w, 200, map[string]interface{}{"engines": out})
+	httpx.JSON(w, 200, map[string]interface{}{"engines": out})
 }
 
 // ─────────────────────────────── Settings page ────────────────────────────────
@@ -897,7 +898,7 @@ func handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 
 func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, 401, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	const pageSize = 10
@@ -907,7 +908,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	total, err := getRequestLogsCount(search)
 	if err != nil {
 		slog.Error("getRequestLogsCount", "err", err)
-		jsonResponse(w, 500, map[string]string{"error": "Internal server error"})
+		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
 		return
 	}
 
@@ -918,11 +919,11 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	slice, err := getRequestLogsPage(search, pageSize, offset)
 	if err != nil {
 		slog.Error("getRequestLogsPage", "err", err)
-		jsonResponse(w, 500, map[string]string{"error": "Internal server error"})
+		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
 		return
 	}
 
-	jsonResponse(w, 200, map[string]interface{}{
+	httpx.JSON(w, 200, map[string]interface{}{
 		"logs":   slice,
 		"count":  len(slice),
 		"total":  total,
@@ -934,7 +935,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 
 func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, 401, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
@@ -965,7 +966,7 @@ func handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
 		slice = entries[start:end]
 	}
 
-	jsonResponse(w, 200, map[string]interface{}{
+	httpx.JSON(w, 200, map[string]interface{}{
 		"logs":   slice,
 		"count":  len(slice),
 		"total":  total,
@@ -1010,12 +1011,12 @@ func handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
 
 func handleAdminSystemLogsReset(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, 401, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	syslogBuf.Clear()
 	slog.Info("System log buffer cleared by admin")
-	jsonResponse(w, 200, map[string]bool{"ok": true})
+	httpx.JSON(w, 200, map[string]bool{"ok": true})
 }
 
 // ─────────────────────────────── CSV Export ───────────────────────────────────
@@ -1252,18 +1253,6 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func jsonResponse(w http.ResponseWriter, status int, v interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		// The status is already on the wire, so this cannot become an error
-		// response. It is still worth a line, because unlike a plain Write this
-		// also fails on values that cannot be marshalled at all — a bug in the
-		// caller rather than a client that hung up.
-		slog.Warn("json response encode", "status", status, "err", err)
-	}
 }
 
 // handleSetQuota is registered in setupRouter (main.go) as

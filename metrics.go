@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/subtle"
+	"gateway42/internal/httpx"
 	"net/http"
 	"strconv"
 	"strings"
@@ -91,7 +92,7 @@ var (
 	// Only this counter sees both.
 	metricPanics = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gw42_panics_total",
-		Help: "Handler panics recovered by recoveryMiddleware, by path bucket.",
+		Help: "Handler panics recovered by the recovery middleware, by path bucket.",
 	}, []string{"path"})
 )
 
@@ -123,7 +124,7 @@ func metricsMiddleware(next http.Handler) http.Handler {
 		metricInFlight.WithLabelValues(bucket).Inc()
 
 		start := time.Now()
-		rec := ensureRecorder(w)
+		rec := httpx.EnsureRecorder(w)
 
 		// What fixes the recovered-panic gap is the ordering, not this defer:
 		// recoveryMiddleware runs inside this layer now, so it absorbs the panic
@@ -145,9 +146,9 @@ func metricsMiddleware(next http.Handler) http.Handler {
 		defer func() {
 			metricInFlight.WithLabelValues(bucket).Dec()
 
-			status := rec.status
+			status := rec.Status()
 			if !completed {
-				status = panicStatus(rec)
+				status = httpx.PanicStatus(rec)
 			}
 			metricRequestDuration.WithLabelValues(bucket, r.Method).Observe(time.Since(start).Seconds())
 			metricRequestsTotal.WithLabelValues(bucket, r.Method, strconv.Itoa(status)).Inc()

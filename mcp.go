@@ -34,6 +34,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gateway42/internal/httpx"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -540,7 +541,7 @@ func handleMCPTools(w http.ResponseWriter, r *http.Request) {
 				"server": t.Server, "parameters": t.Parameters, "engine": a.Name()})
 		}
 	}
-	jsonResponse(w, 200, map[string]interface{}{"tools": tools, "count": len(tools)})
+	httpx.JSON(w, 200, map[string]interface{}{"tools": tools, "count": len(tools)})
 }
 
 // handleMCPServers serves GET /v1/mcp/servers: every engine's MCP servers.
@@ -571,7 +572,7 @@ func handleMCPServers(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	}
-	jsonResponse(w, 200, map[string]interface{}{"servers": servers})
+	httpx.JSON(w, 200, map[string]interface{}{"servers": servers})
 }
 
 // handleMCPExecute serves POST /v1/mcp/execute ({"tool_name", "arguments"}),
@@ -614,7 +615,7 @@ func handleMCPExecute(w http.ResponseWriter, r *http.Request) {
 		if res.IsError {
 			out["error_message"] = res.Content
 		}
-		jsonResponse(w, 200, out)
+		httpx.JSON(w, 200, out)
 		return
 	}
 	writeOpenAIError(w, 404, fmt.Sprintf("No engine exposes the MCP tool '%s'", name), "invalid_request_error")

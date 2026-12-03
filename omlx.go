@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gateway42/internal/httpx"
 	"io"
 	"log/slog"
 	"net/http"
@@ -176,18 +177,18 @@ func formatBytes(n int64) string {
 // models on Hugging Face, searched by the oMLX engine.
 func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
-		jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "Search query required"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "Search query required"})
 		return
 	}
 	engineID, _ := strconv.Atoi(r.URL.Query().Get("engine_id"))
 	a := omlxEngine(engineID)
 	if a == nil {
-		jsonResponse(w, http.StatusOK, map[string]string{"error": noOMLXEngineError("No oMLX engine configured")})
+		httpx.JSON(w, http.StatusOK, map[string]string{"error": noOMLXEngineError("No oMLX engine configured")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -202,14 +203,14 @@ func handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 	path := "/admin/api/hf/search?" + url.Values{"q": {q}, "limit": {"30"}, "sort": {"trending"}}.Encode()
 	if err := omlxJSON(ctx, a, http.MethodGet, path, nil, &body); err != nil {
 		slog.Warn("omlx search", "q", q, "engine", a.Name(), "err", err)
-		jsonResponse(w, http.StatusOK, map[string]string{"error": omlxErrMessage(err)})
+		httpx.JSON(w, http.StatusOK, map[string]string{"error": omlxErrMessage(err)})
 		return
 	}
 	results := make([]ModelDetail, 0, len(body.Models))
 	for _, m := range body.Models {
 		results = append(results, ModelDetail{Name: m.RepoID, Size: m.SizeFormatted, Downloads: m.Downloads})
 	}
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"results": results})
+	httpx.JSON(w, http.StatusOK, map[string]interface{}{"results": results})
 }
 
 // omlxErrMessage words an engine failure for the admin page.
@@ -243,18 +244,18 @@ var omlxDownloadPoll = time.Second
 // stream, not the download.
 func handleOMLXDownloadStream(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
-		jsonResponse(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 		return
 	}
 	if !csrfQueryValid(r) {
 		slog.Warn("csrf: rejected download", "ip", clientIP(r))
-		jsonResponse(w, http.StatusForbidden,
+		httpx.JSON(w, http.StatusForbidden,
 			map[string]string{"error": "CSRF token missing or invalid — reload the page and retry."})
 		return
 	}
 	repo := strings.TrimSpace(r.URL.Query().Get("repo_id"))
 	if repo == "" {
-		jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "Model (repo_id) required"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "Model (repo_id) required"})
 		return
 	}
 	flusher, ok := w.(http.Flusher)

@@ -1,4 +1,4 @@
-package main
+package httpx
 
 import (
 	"bufio"
@@ -32,7 +32,7 @@ func TestPanicOnAPIPathReturnsJSONEnvelope(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	recoveryMiddleware(panicOn(nil)).ServeHTTP(rr, req)
+	recovery(panicOn(nil), nil).ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rr.Code)
@@ -62,7 +62,7 @@ func TestPanicOnAdminPathStaysPlainText(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
 
-	recoveryMiddleware(panicOn(nil)).ServeHTTP(rr, req)
+	recovery(panicOn(nil), nil).ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rr.Code)
@@ -79,11 +79,11 @@ func TestPanicMidStreamEmitsSSEFrameNotJSONBody(t *testing.T) {
 
 	// Reproduce the state streamCompletion leaves the response in: headers out,
 	// 200 committed, one content frame already delivered.
-	recoveryMiddleware(panicOn(func(w http.ResponseWriter) {
+	recovery(panicOn(func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n"))
-	})).ServeHTTP(rr, req)
+	}), nil).ServeHTTP(rr, req)
 
 	// The status was committed before the panic and cannot be rewritten.
 	if rr.Code != http.StatusOK {
@@ -130,10 +130,10 @@ func TestPanicAfterPartialBodyWritesNothingFurther(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
 
 	const partial = "<html><body>half a page"
-	recoveryMiddleware(panicOn(func(w http.ResponseWriter) {
+	recovery(panicOn(func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte(partial))
-	})).ServeHTTP(rr, req)
+	}), nil).ServeHTTP(rr, req)
 
 	// Appending an error to a half-rendered page produces a corrupt page and a
 	// "superfluous WriteHeader" warning. Logging it is the only honest option.
@@ -146,9 +146,9 @@ func TestRecoveredPanicDoesNotAffectNormalResponses(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 
-	recoveryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, http.StatusOK, map[string]string{"object": "list"})
-	})).ServeHTTP(rr, req)
+	recovery(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		JSON(w, http.StatusOK, map[string]string{"object": "list"})
+	}), nil).ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
@@ -158,16 +158,16 @@ func TestRecoveredPanicDoesNotAffectNormalResponses(t *testing.T) {
 	}
 }
 
-// The wrapper recoveryMiddleware adds must not hide http.Flusher, or
+// The wrapper the recovery middleware adds must not hide http.Flusher, or
 // streamCompletion's type assertion fails and streaming silently 500s.
 func TestRecoveryWrapperPreservesFlusher(t *testing.T) {
 	var sawFlusher bool
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	recoveryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	recovery(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, sawFlusher = w.(http.Flusher)
-	})).ServeHTTP(rr, req)
+	}), nil).ServeHTTP(rr, req)
 
 	if !sawFlusher {
 		t.Error("handler did not see an http.Flusher; SSE streaming would be refused")
@@ -175,7 +175,7 @@ func TestRecoveryWrapperPreservesFlusher(t *testing.T) {
 }
 
 // The same wrapper must stay transparent about the writer's other capabilities.
-// statusRecorder embeds the http.ResponseWriter interface, so the concrete
+// Recorder embeds the http.ResponseWriter interface, so the concrete
 // server writer's Hijack and ReadFrom are not promoted through it: each has to
 // be forwarded by hand or it quietly disappears, and the failure surfaces far
 // from the cause — a refused upgrade, or static files copied through a buffer.
@@ -183,8 +183,8 @@ func TestRecoveryWrapperPreservesFlusher(t *testing.T) {
 // Compile-time guards: the assertions handlers make are interface assertions,
 // so a missing method compiles fine and fails at runtime, in production.
 var (
-	_ http.Hijacker = (*statusRecorder)(nil)
-	_ io.ReaderFrom = (*statusRecorder)(nil)
+	_ http.Hijacker = (*Recorder)(nil)
+	_ io.ReaderFrom = (*Recorder)(nil)
 )
 
 // hijackRecorder stands in for the server's real ResponseWriter, which can
@@ -223,7 +223,7 @@ func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
 func TestStatusRecorderHijackDelegates(t *testing.T) {
 	inner := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
 	t.Cleanup(inner.closePeers)
-	rec := newStatusRecorder(inner)
+	rec := NewRecorder(inner)
 
 	conn, rw, err := rec.Hijack()
 	if err != nil {
@@ -245,7 +245,7 @@ func TestStatusRecorderHijackDelegates(t *testing.T) {
 func TestStatusRecorderHijackErrorLeavesResponseAmendable(t *testing.T) {
 	// httptest's recorder cannot hijack, which is the case a handler would see
 	// as a clean error rather than a panic.
-	rec := newStatusRecorder(httptest.NewRecorder())
+	rec := NewRecorder(httptest.NewRecorder())
 	if _, _, err := rec.Hijack(); err == nil {
 		t.Error("want an error when the underlying writer cannot hijack")
 	}
@@ -258,7 +258,7 @@ func TestStatusRecorderHijackErrorLeavesResponseAmendable(t *testing.T) {
 func TestPanicAfterHijackWritesNoBody(t *testing.T) {
 	inner := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
 	t.Cleanup(inner.closePeers)
-	rec := newStatusRecorder(inner)
+	rec := NewRecorder(inner)
 
 	if _, _, err := rec.Hijack(); err != nil {
 		t.Fatalf("Hijack: %v", err)
@@ -273,7 +273,7 @@ func TestPanicAfterHijackWritesNoBody(t *testing.T) {
 
 func TestStatusRecorderReadFromUsesFastPath(t *testing.T) {
 	inner := &readerFromRecorder{ResponseRecorder: httptest.NewRecorder()}
-	rec := newStatusRecorder(inner)
+	rec := NewRecorder(inner)
 
 	n, err := rec.ReadFrom(strings.NewReader("payload"))
 	if err != nil {
@@ -298,7 +298,7 @@ func TestStatusRecorderReadFromFallsBack(t *testing.T) {
 	// httptest's recorder has no ReadFrom, so this exercises the fallback and
 	// the commit flag on that path.
 	inner := httptest.NewRecorder()
-	rec := newStatusRecorder(inner)
+	rec := NewRecorder(inner)
 
 	n, err := rec.ReadFrom(strings.NewReader("payload"))
 	if err != nil || n != int64(len("payload")) {
