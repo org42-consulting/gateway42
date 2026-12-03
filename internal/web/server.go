@@ -129,6 +129,19 @@ func (ws *Server) Assets(r *mux.Router) {
 	r.PathPrefix("/images/").Handler(
 		http.StripPrefix("/images/", http.FileServer(http.FS(imgSub))),
 	)
+	// Browsers ask for /favicon.ico on their own (for JSON responses, say,
+	// where no page links an icon). Serve the PNG there; browsers go by the
+	// Content-Type, not the extension.
+	r.Handle("/favicon.ico", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := fs.ReadFile(imgSub, "favicon.png")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(b)
+	})).Methods("GET", "HEAD")
 
 	staticSub, _ := fs.Sub(ws.assetFS(ws.staticFS), "static")
 	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
