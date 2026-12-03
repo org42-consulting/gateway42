@@ -1,7 +1,6 @@
-package main
+package store
 
 import (
-	"container/list"
 	"gateway42/internal/auth"
 	"testing"
 	"time"
@@ -9,24 +8,6 @@ import (
 
 // Tests for API key rotation: auth.KeyIsExpired / RotateAPIKey in auth.go and the
 // key lookup in getUserByAPIKey (db.go). A new key is effective at once.
-
-// Every withTestDB test starts its AUTOINCREMENT at 1, so an id:1 entry the
-// user cache holds from one test's database is a different row in the next
-// test's. Swap the package cache for a fresh one (restoring it on cleanup) so
-// a lookup never resolves against another test's rows.
-func resetUserCacheForTest(t *testing.T) {
-	t.Helper()
-	userCacheMu.Lock()
-	prevLRU, prevIdx := userCacheLRU, userCacheIdx
-	userCacheLRU = list.New()
-	userCacheIdx = map[interface{}]*list.Element{}
-	userCacheMu.Unlock()
-	t.Cleanup(func() {
-		userCacheMu.Lock()
-		userCacheLRU, userCacheIdx = prevLRU, prevIdx
-		userCacheMu.Unlock()
-	})
-}
 
 // testUserID reads a user's ID by name through the writer pool.
 func testUserID(t *testing.T, name string) int {
@@ -42,20 +23,19 @@ func testUserID(t *testing.T, name string) int {
 // commits — even after a cached lookup — and the returned key is live.
 func TestRotateAPIKeyIsEffectiveImmediately(t *testing.T) {
 	withTestDB(t)
-	resetUserCacheForTest(t)
 
 	const oldKey = "raw-old-key"
-	if err := createUser("rot-now", oldKey, 10); err != nil {
+	if err := st.CreateUser("rot-now", oldKey, 10); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	uid := testUserID(t, "rot-now")
 
 	// This lookup also caches the user under the old key's hash.
-	if u, err := getUserByAPIKey(oldKey); err != nil || u == nil || u.ID != uid {
+	if u, err := st.UserByAPIKey(oldKey); err != nil || u == nil || u.ID != uid {
 		t.Fatalf("pre-rotation lookup = (%+v, %v), want user %d", u, err, uid)
 	}
 
-	newKey, err := RotateAPIKey(uid)
+	newKey, err := st.RotateAPIKey(uid)
 	if err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
 	}
@@ -63,10 +43,10 @@ func TestRotateAPIKeyIsEffectiveImmediately(t *testing.T) {
 		t.Fatalf("RotateAPIKey returned %q, want a fresh non-empty key", newKey)
 	}
 
-	if u, err := getUserByAPIKey(oldKey); u != nil {
+	if u, err := st.UserByAPIKey(oldKey); u != nil {
 		t.Errorf("old key still resolves after rotation: %+v (err=%v)", u, err)
 	}
-	if u, err := getUserByAPIKey(newKey); err != nil || u == nil || u.ID != uid {
+	if u, err := st.UserByAPIKey(newKey); err != nil || u == nil || u.ID != uid {
 		t.Errorf("new key = (%+v, %v), want user %d", u, err, uid)
 	}
 }
@@ -75,14 +55,13 @@ func TestRotateAPIKeyIsEffectiveImmediately(t *testing.T) {
 // feature must not keep that old key alive: the table is no longer consulted.
 func TestLegacyRotationRowIsIgnored(t *testing.T) {
 	withTestDB(t)
-	resetUserCacheForTest(t)
 
 	const oldKey = "raw-legacy-key"
-	if err := createUser("rot-legacy", oldKey, 10); err != nil {
+	if err := st.CreateUser("rot-legacy", oldKey, 10); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	uid := testUserID(t, "rot-legacy")
-	if _, err := RotateAPIKey(uid); err != nil {
+	if _, err := st.RotateAPIKey(uid); err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
 	}
 	future := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
@@ -93,7 +72,7 @@ func TestLegacyRotationRowIsIgnored(t *testing.T) {
 		t.Fatalf("insert legacy rotation row: %v", err)
 	}
 
-	if u, err := getUserByAPIKey(oldKey); u != nil {
+	if u, err := st.UserByAPIKey(oldKey); u != nil {
 		t.Errorf("old key resolves through a legacy rotation row: %+v (err=%v)", u, err)
 	}
 }
@@ -103,10 +82,9 @@ func TestLegacyRotationRowIsIgnored(t *testing.T) {
 // timestamp and be rejected by auth.KeyIsExpired on its very first lookup.
 func TestRotationClearsStaleKeyExpiry(t *testing.T) {
 	withTestDB(t)
-	resetUserCacheForTest(t)
 
 	const oldKey = "raw-expired-key"
-	if err := createUser("rot-clear", oldKey, 10); err != nil {
+	if err := st.CreateUser("rot-clear", oldKey, 10); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	uid := testUserID(t, "rot-clear")
@@ -115,15 +93,15 @@ func TestRotationClearsStaleKeyExpiry(t *testing.T) {
 	if _, err := db.Exec("UPDATE users SET key_expires_at = ? WHERE id = ?", past, uid); err != nil {
 		t.Fatalf("set key_expires_at: %v", err)
 	}
-	if u, _ := getUserByAPIKey(oldKey); u != nil {
+	if u, _ := st.UserByAPIKey(oldKey); u != nil {
 		t.Fatalf("expired key still resolves: %+v", u)
 	}
 
-	newKey, err := RotateAPIKey(uid)
+	newKey, err := st.RotateAPIKey(uid)
 	if err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
 	}
-	if u, err := getUserByAPIKey(newKey); err != nil || u == nil || u.ID != uid {
+	if u, err := st.UserByAPIKey(newKey); err != nil || u == nil || u.ID != uid {
 		t.Fatalf("fresh key rejected on first use = (%+v, %v)", u, err)
 	}
 
@@ -139,7 +117,7 @@ func TestRotationClearsStaleKeyExpiry(t *testing.T) {
 // Rotating a user that does not exist is an error, not a key for nobody.
 func TestRotateAPIKeyUnknownUser(t *testing.T) {
 	withTestDB(t)
-	if key, err := RotateAPIKey(999999); err == nil {
-		t.Errorf("RotateAPIKey(unknown) = %q, nil; want an error", key)
+	if key, err := st.RotateAPIKey(999999); err == nil {
+		t.Errorf("st.RotateAPIKey(unknown) = %q, nil; want an error", key)
 	}
 }

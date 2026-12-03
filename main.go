@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,7 @@ import (
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
 	"gateway42/internal/reqlog"
+	"gateway42/internal/store"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -52,40 +52,6 @@ var cfg config.Config
 
 // ─────────────────────────────── Types ─────────────────────────────────────────
 
-// User represents a user in the system
-type User struct {
-	ID        int
-	Name      string
-	APIKey    string
-	Status    string
-	RateLimit int
-	CreatedAt string
-	// KeyExpiresAt is an optional expiry for the current key
-	// (RFC3339 UTC, "" = no expiry). auth.go/db.go check it on every lookup
-	// via auth.KeyIsExpired, so it has to reach the handlers in the struct, not
-	// just be scanned into a throwaway row.
-	KeyExpiresAt string
-}
-
-// LogRow represents a log entry for system logs
-type LogRow struct {
-	ID       int
-	Name     string
-	Model    string
-	Prompt   string
-	Response string
-	TS       string
-}
-
-// UserLogRow represents a log entry for user-specific logs
-type UserLogRow struct {
-	ID       int
-	Model    string
-	Prompt   string
-	Response string
-	TS       string
-}
-
 // ModelDetail holds information about a model
 type ModelDetail struct {
 	Name string
@@ -103,31 +69,6 @@ type ModelDetail struct {
 type FlashMsg struct {
 	Category string `json:"c"`
 	Message  string `json:"m"`
-}
-
-// RequestLogRow represents a row in the HTTP request log
-type RequestLogRow struct {
-	ID             int    `json:"ID"`
-	TS             string `json:"TS"`
-	Method         string `json:"Method"`
-	Path           string `json:"Path"`
-	ClientIP       string `json:"ClientIP"`
-	UserName       string `json:"Name"`
-	StatusCode     int    `json:"Status"`
-	RequestID      string `json:"RequestID"`
-	ModelRequested string `json:"ModelRequested"`
-	ModelServed    string `json:"ModelServed"`
-	EngineName     string `json:"EngineName"`
-	EngineType     string `json:"EngineType"`
-	Streamed       int    `json:"Streamed"`
-	TTFTMs         int    `json:"TTFTMs"`
-	DurationMs     int    `json:"DurationMs"`
-	InTokens       int    `json:"InTokens"`
-	OutTokens      int    `json:"OutTokens"`
-	StopReason     string `json:"StopReason"`
-	Outcome        string `json:"Outcome"`
-	UpstreamError  string `json:"UpstreamError"`
-	UserAgent      string `json:"UserAgent"`
 }
 
 // ─── Template data structs ────────────────────────────────────────────────────
@@ -150,7 +91,7 @@ type LoginData struct {
 // DashboardData holds data for the dashboard page
 type DashboardData struct {
 	BaseData
-	Users        []User
+	Users        []store.User
 	Engines      []EngineConfig
 	EngineURLs   map[string]string   // engineID → "host:port"
 	EngineStatus map[string]bool     // engineID → reachable
@@ -206,19 +147,9 @@ type APIKeyData struct {
 
 // ─────────────────────────────── Global vars ───────────────────────────────────
 
-// Global variables
-//
-// db     — writer pool, single connection. All Exec/INSERT/UPDATE/DELETE and
-//
-//	tx.Begin() that mutates state must go through this handle.
-//
-// dbRead — reader pool, multi-connection, opened with mode=ro. All Query/
-//
-//	QueryRow that does not need write semantics goes here. Attempting
-//	to write via dbRead returns SQLITE_READONLY.
+// Global variables. Transitional: each moves into the component that owns it.
 var (
-	db           *sql.DB
-	dbRead       *sql.DB
+	st           *store.Store
 	sessionStore *sessions.CookieStore
 	syslogBuf    *logging.Buffer
 	tmpls        map[string]*template.Template
@@ -390,7 +321,7 @@ func renderPage(w http.ResponseWriter, page string, data interface{}) {
 func startBackgroundTasks() {
 	// One-shot: drain the legacy DB-backed rate-limit table left over from
 	// prior versions. The new limiter is in-memory.
-	truncateLegacyRateLimitTable()
+	st.TruncateLegacyRateLimitTable()
 
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
@@ -420,11 +351,11 @@ func startBackgroundTasks() {
 	// cheap, since VACUUM is conditional and a file left bloated by churn
 	// should shrink without waiting a day — then on the 24h ticker.
 	go func() {
-		runSQLiteMaintenance()
+		st.RunMaintenance()
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
-			runSQLiteMaintenance()
+			st.RunMaintenance()
 		}
 	}()
 }
@@ -433,7 +364,7 @@ func startBackgroundTasks() {
 // not fatal: the next tick retries, and serving traffic matters more than
 // reclaiming disk.
 func runLogPrune() {
-	logs, requests, err := pruneLogs()
+	logs, requests, err := st.PruneLogs()
 	if err != nil {
 		slog.Error("log prune", "err", err)
 		return
@@ -455,12 +386,12 @@ var corsHeaders = map[string]string{
 
 // ─────────────────────────────── Request logging ──────────────────────────────
 
-// userCtxKey is the context key under which the authenticated User is stored
+// userCtxKey is the context key under which the authenticated store.User is stored
 // by apiAuthMiddleware. Handlers retrieve via userFromContext.
 type userCtxKey struct{}
 
-func userFromContext(r *http.Request) *User {
-	u, _ := r.Context().Value(userCtxKey{}).(*User)
+func userFromContext(r *http.Request) *store.User {
+	u, _ := r.Context().Value(userCtxKey{}).(*store.User)
 	return u
 }
 
@@ -485,7 +416,7 @@ func apiAuthMiddleware(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "Missing API key", "authentication_error")
 			return
 		}
-		u, err := getUserByAPIKey(key)
+		u, err := st.UserByAPIKey(key)
 		if err != nil || u == nil || u.Status != "active" {
 			writeErr(w, http.StatusUnauthorized, "Invalid API key", "authentication_error")
 			return
@@ -597,7 +528,7 @@ func requestLoggingMiddleware(next http.Handler) http.Handler {
 
 			// Non-blocking: enqueueRequestLog drops on overflow rather than
 			// spawning unbounded goroutines.
-			insertRequestLog(r.Method, r.URL.Path, clientIP(r), userName, status, detail)
+			auditLog.InsertRequestLog(r.Method, r.URL.Path, clientIP(r), userName, status, detail)
 		}()
 
 		next.ServeHTTP(rec, r)
@@ -800,10 +731,20 @@ func main() {
 	}
 
 	// DB
-	if err := initDB(); err != nil {
+	var err error
+	st, err = store.Open(store.Options{
+		DBPath:           cfg.DBPath,
+		AdminPassword:    cfg.AdminPassword,
+		MaxMsgLen:        cfg.MaxMsgLen,
+		LogRetentionDays: cfg.LogRetentionDays,
+	})
+	if err != nil {
 		slog.Error("Database initialization failed", "err", err)
 		os.Exit(1)
 	}
+	st.OnUserLimitsChanged = dropUserLimiter
+	st.OnReset = resetAllLimiters
+	auditLog = st
 
 	// Engine cache (engines + their HTTP adapters). No engines configured yet
 	// is not an error; one here means the list could not be read, so the
@@ -829,14 +770,9 @@ func main() {
 
 	// Log writers (batched, async). Cancelling the context drains the
 	// in-flight buffers and exits cleanly.
-	metrics.SetQueueDepthSource(func(kind string) int {
-		if kind == "interaction" {
-			return len(chInteraction)
-		}
-		return len(chRequest)
-	})
+	metrics.SetQueueDepthSource(st.QueueDepth)
 	writersCtx, writersCancel := context.WithCancel(context.Background())
-	waitWriters := startLogWriters(writersCtx)
+	waitWriters := st.StartLogWriters(writersCtx)
 
 	// Router
 	router := setupRouter()
@@ -881,19 +817,12 @@ func main() {
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()
 		waitWriters()
-		// Not deferred: these run only on the clean-shutdown path, after the
-		// writers have drained, and the errors are the last chance to learn
+		// Not deferred: this runs only on the clean-shutdown path, after the
+		// writers have drained, and the error is the last chance to learn
 		// that the WAL did not checkpoint cleanly — which is exactly the
-		// state the zero-byte-WAL recovery in initDB exists to clean up after.
-		if dbRead != nil {
-			if err := dbRead.Close(); err != nil {
-				slog.Error("closing reader pool", "err", err)
-			}
-		}
-		if db != nil {
-			if err := db.Close(); err != nil {
-				slog.Error("closing writer pool", "err", err)
-			}
+		// state the zero-byte-WAL recovery in store.Open exists to clean up after.
+		if err := st.Close(); err != nil {
+			slog.Error("closing database", "err", err)
 		}
 		slog.Info("Shutdown complete")
 	}

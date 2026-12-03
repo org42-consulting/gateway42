@@ -38,21 +38,6 @@ func panicsCounted(path string) float64 {
 	return testutil.ToFloat64(metrics.Panics.WithLabelValues(path))
 }
 
-// drainRequestLog empties the audit queue and returns what was in it. The
-// flusher goroutine that would normally consume the channel is not running
-// under test, so entries accumulate in its buffer and can be read back.
-func drainRequestLog() []requestLogEntry {
-	var out []requestLogEntry
-	for {
-		select {
-		case e := <-chRequest:
-			out = append(out, e)
-		default:
-			return out
-		}
-	}
-}
-
 func TestPanicBeforeCommitIsCountedAs500(t *testing.T) {
 	const bucket = "/v1/chat/completions"
 	before500 := counted(bucket, "POST", "500")
@@ -237,4 +222,3 @@ func TestMidStreamPanicAuditRowKeepsTheCommittedStatus(t *testing.T) {
 			"the panic, so that is what the client saw", rows[0].status)
 	}
 }
-

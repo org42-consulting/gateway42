@@ -66,5 +66,5 @@ func migrateLegacyEngines() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return changed, setSetting("engines", string(b))
+	return changed, st.SetSetting("engines", string(b))
 }

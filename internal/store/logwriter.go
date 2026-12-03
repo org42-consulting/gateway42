@@ -1,15 +1,16 @@
-package main
+package store
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"gateway42/internal/metrics"
 	"gateway42/internal/reqlog"
 	"log/slog"
-	"sync/atomic"
 	"time"
 )
 
-// Async batched log writers. Replaces fire-and-forget `go db.Exec(...)` calls
+// Async batched log writers. Replaces fire-and-forget `go s.w.Exec(...)` calls
 // that, with the single-writer pool, used to back up and exhaust goroutines
 // under load.
 //
@@ -42,12 +43,7 @@ type interactionLogEntry struct {
 	ts       string
 }
 
-var (
-	chInteraction      = make(chan interactionLogEntry, logQueueSize)
-	droppedInteraction atomic.Uint64
-)
-
-func enqueueInteractionLog(userID int, prompt, response interface{}, model string) {
+func (s *Store) enqueueInteractionLog(userID int, prompt, response interface{}, model string) {
 	e := interactionLogEntry{
 		userID:   userID,
 		model:    model,
@@ -56,9 +52,9 @@ func enqueueInteractionLog(userID int, prompt, response interface{}, model strin
 		ts:       time.Now().UTC().Format(time.RFC3339),
 	}
 	select {
-	case chInteraction <- e:
+	case s.chInteraction <- e:
 	default:
-		droppedInteraction.Add(1)
+		s.droppedInteraction.Add(1)
 		metrics.LogsDropped.WithLabelValues("interaction").Inc()
 	}
 }
@@ -66,18 +62,18 @@ func enqueueInteractionLog(userID int, prompt, response interface{}, model strin
 // auditField renders one audit value for storage, truncating to MaxMsgLen.
 // A string is already rendered and must not be re-marshalled — that would
 // wrap it in quotes and escape its content a second time.
-func auditField(v interface{}) string {
-	if s, ok := v.(string); ok {
-		return truncateInput(s)
+func (s *Store) auditField(v interface{}) string {
+	if str, ok := v.(string); ok {
+		return s.truncate(str)
 	}
-	return truncateInput(marshalAudit(v))
+	return s.truncate(marshalAudit(v))
 }
 
-func flushInteractionBatch(batch []interactionLogEntry) {
+func (s *Store) flushInteractionBatch(batch []interactionLogEntry) {
 	if len(batch) == 0 {
 		return
 	}
-	tx, err := db.Begin()
+	tx, err := s.w.Begin()
 	if err != nil {
 		slog.Error("interaction log tx", "err", err)
 		return
@@ -89,7 +85,7 @@ func flushInteractionBatch(batch []interactionLogEntry) {
 		return
 	}
 	for _, e := range batch {
-		if _, err := stmt.Exec(e.userID, e.model, auditField(e.prompt), auditField(e.response), e.ts); err != nil {
+		if _, err := stmt.Exec(e.userID, e.model, s.auditField(e.prompt), s.auditField(e.response), e.ts); err != nil {
 			slog.Error("interaction log exec", "err", err)
 		}
 	}
@@ -117,12 +113,7 @@ type requestLogEntry struct {
 	detail   *reqlog.Detail
 }
 
-var (
-	chRequest      = make(chan requestLogEntry, logQueueSize)
-	droppedRequest atomic.Uint64
-)
-
-func enqueueRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
+func (s *Store) enqueueRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
 	e := requestLogEntry{
 		ts:       time.Now().UTC().Format(time.RFC3339),
 		method:   method,
@@ -133,18 +124,18 @@ func enqueueRequestLog(method, path, clientIP, userName string, status int, deta
 		detail:   detail,
 	}
 	select {
-	case chRequest <- e:
+	case s.chRequest <- e:
 	default:
-		droppedRequest.Add(1)
+		s.droppedRequest.Add(1)
 		metrics.LogsDropped.WithLabelValues("request").Inc()
 	}
 }
 
-func flushRequestBatch(batch []requestLogEntry) {
+func (s *Store) flushRequestBatch(batch []requestLogEntry) {
 	if len(batch) == 0 {
 		return
 	}
-	tx, err := db.Begin()
+	tx, err := s.w.Begin()
 	if err != nil {
 		slog.Error("request log tx", "err", err)
 		return
@@ -202,7 +193,7 @@ func flushRequestBatch(batch []requestLogEntry) {
 
 // --- generic worker loop ---
 
-func runInteractionWriter(ctx context.Context) {
+func (s *Store) runInteractionWriter(ctx context.Context) {
 	batch := make([]interactionLogEntry, 0, flushThreshold)
 	timer := time.NewTimer(time.Hour) // initially long; reset when first item arrives
 	timer.Stop()
@@ -210,7 +201,7 @@ func runInteractionWriter(ctx context.Context) {
 
 	flush := func() {
 		if len(batch) > 0 {
-			flushInteractionBatch(batch)
+			s.flushInteractionBatch(batch)
 			batch = batch[:0]
 		}
 		if timerActive {
@@ -230,14 +221,14 @@ func runInteractionWriter(ctx context.Context) {
 			// Drain remaining buffered entries best-effort.
 			for {
 				select {
-				case e := <-chInteraction:
+				case e := <-s.chInteraction:
 					batch = append(batch, e)
 				default:
 					flush()
 					return
 				}
 			}
-		case e := <-chInteraction:
+		case e := <-s.chInteraction:
 			batch = append(batch, e)
 			if !timerActive {
 				timer.Reset(flushInterval)
@@ -253,7 +244,7 @@ func runInteractionWriter(ctx context.Context) {
 	}
 }
 
-func runRequestWriter(ctx context.Context) {
+func (s *Store) runRequestWriter(ctx context.Context) {
 	batch := make([]requestLogEntry, 0, flushThreshold)
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
@@ -261,7 +252,7 @@ func runRequestWriter(ctx context.Context) {
 
 	flush := func() {
 		if len(batch) > 0 {
-			flushRequestBatch(batch)
+			s.flushRequestBatch(batch)
 			batch = batch[:0]
 		}
 		if timerActive {
@@ -280,14 +271,14 @@ func runRequestWriter(ctx context.Context) {
 		case <-ctx.Done():
 			for {
 				select {
-				case e := <-chRequest:
+				case e := <-s.chRequest:
 					batch = append(batch, e)
 				default:
 					flush()
 					return
 				}
 			}
-		case e := <-chRequest:
+		case e := <-s.chRequest:
 			batch = append(batch, e)
 			if !timerActive {
 				timer.Reset(flushInterval)
@@ -303,12 +294,12 @@ func runRequestWriter(ctx context.Context) {
 	}
 }
 
-// startLogWriters launches the two writer goroutines. They terminate when
+// StartLogWriters launches the two writer goroutines. They terminate when
 // ctx is cancelled. The returned function blocks until both have drained.
-func startLogWriters(ctx context.Context) (waitDone func()) {
+func (s *Store) StartLogWriters(ctx context.Context) (waitDone func()) {
 	done := make(chan struct{}, 2)
-	go func() { runInteractionWriter(ctx); done <- struct{}{} }()
-	go func() { runRequestWriter(ctx); done <- struct{}{} }()
+	go func() { s.runInteractionWriter(ctx); done <- struct{}{} }()
+	go func() { s.runRequestWriter(ctx); done <- struct{}{} }()
 
 	// Periodic log of drops (every minute) so operators see backpressure.
 	go func() {
@@ -319,10 +310,10 @@ func startLogWriters(ctx context.Context) (waitDone func()) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if di := droppedInteraction.Swap(0); di > 0 {
+				if di := s.droppedInteraction.Swap(0); di > 0 {
 					slog.Warn("dropped interaction logs in last minute", "count", di)
 				}
-				if dr := droppedRequest.Swap(0); dr > 0 {
+				if dr := s.droppedRequest.Swap(0); dr > 0 {
 					slog.Warn("dropped request logs in last minute", "count", dr)
 				}
 			}
@@ -333,4 +324,14 @@ func startLogWriters(ctx context.Context) (waitDone func()) {
 		<-done
 		<-done
 	}
+}
+
+// marshalAudit renders v as JSON for audit logging. Falls back to a Go-format
+// string on marshal failure so we never lose the log entry.
+func marshalAudit(v interface{}) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprintf("%v", v)
+	}
+	return string(b)
 }

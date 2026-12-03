@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"gateway42/internal/store"
 	"strconv"
 )
 
@@ -150,7 +151,7 @@ func humanNum(n int) string {
 //
 // The query orders by descending token total, and appending clients on first
 // sighting preserves that order, so no sort is needed here.
-func buildUsagePanel(rows []usageRow, window string, knownClients int) *UsagePanel {
+func buildUsagePanel(rows []store.UsageRow, window string, knownClients int) *UsagePanel {
 	panel := &UsagePanel{
 		Window:       window,
 		WindowLabel:  usageWindows[window].label,

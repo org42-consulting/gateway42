@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"gateway42/internal/store"
 	"gateway42/internal/wire"
 	"net/http"
 	"net/http/httptest"
@@ -214,14 +215,14 @@ func TestAuthErrorShapeFollowsPath(t *testing.T) {
 // A client sending both must authenticate as the Bearer identity.
 func TestAPIKeyHeaderFollowsPath(t *testing.T) {
 	withTestDB(t)
-	if err := createUser("hdr-test", "sk-gw-good", 60); err != nil {
+	if err := st.CreateUser("hdr-test", "sk-gw-good", 60); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE users SET status='active' WHERE name='hdr-test'`); err != nil {
 		t.Fatalf("activate: %v", err)
 	}
 
-	var gotUser *User
+	var gotUser *store.User
 	h := apiAuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser = userFromContext(r)
 		w.WriteHeader(http.StatusOK)

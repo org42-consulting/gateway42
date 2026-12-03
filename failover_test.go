@@ -38,7 +38,7 @@ func (e *foEngine) Chat(_ context.Context, _ map[string]interface{}) (map[string
 // foSeedUser creates an active user for driving requests through the router.
 func foSeedUser(t *testing.T, name, key string, rateLimit int) {
 	t.Helper()
-	if err := createUser(name, key, rateLimit); err != nil {
+	if err := st.CreateUser(name, key, rateLimit); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	if _, err := db.Exec("UPDATE users SET status='active' WHERE name=?", name); err != nil {

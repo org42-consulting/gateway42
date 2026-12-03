@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -228,16 +227,6 @@ func newStreamScanner(r io.Reader) *bufio.Scanner {
 	s := bufio.NewScanner(r)
 	s.Buffer(make([]byte, 0, 64<<10), maxStreamLineSize)
 	return s
-}
-
-// marshalAudit renders v as JSON for audit logging. Falls back to a Go-format
-// string on marshal failure so we never lose the log entry.
-func marshalAudit(v interface{}) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprintf("%v", v)
-	}
-	return string(b)
 }
 
 // ── Engine cache ──────────────────────────────────────────────────────────────
@@ -502,15 +491,11 @@ func (c *concurrencyLimiter) Release() {
 // read-modify-write of this one value, so treating a failed read as "no
 // engines" and saving the result replaces the whole list.
 func getEngines() ([]EngineConfig, error) {
-	var val string
-	err := dbRead.QueryRow("SELECT value FROM settings WHERE key=?", "engines").Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	val, ok, err := st.Setting("engines")
 	if err != nil {
 		return nil, err
 	}
-	if val == "" {
+	if !ok || val == "" {
 		return nil, nil
 	}
 	var engines []EngineConfig
@@ -527,7 +512,7 @@ func saveEngines(engines []EngineConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := setSetting("engines", string(b)); err != nil {
+	if err := st.SetSetting("engines", string(b)); err != nil {
 		return err
 	}
 	if err := reloadEngineCache(); err != nil {

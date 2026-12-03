@@ -193,7 +193,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// traffic), so it is safe on the request path. It sits with the other
 	// admission checks, before the body is read: an over-quota client costs
 	// no parsing.
-	if q := checkQuota(user.Name); q.quotaExceeded() {
+	if q := st.CheckQuota(user.Name); q.Exceeded() {
 		httpx.JSON(w, 429, openaiError("Daily token quota exceeded", "rate_limit_error"))
 		return
 	}
@@ -307,7 +307,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// Raw values, not marshalled strings: the JSON encoding happens on the
 	// writer goroutine, off this request's latency.
-	logInteraction(user.ID, messages, payload, model)
+	auditLog.LogInteraction(user.ID, messages, payload, model)
 	httpx.JSON(w, 200, payload)
 }
 
@@ -330,7 +330,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	// handleChatCompletions: checkQuota sums consumption from both the OpenAI
 	// and Anthropic completion paths, so a client that only calls /v1/messages
 	// would otherwise burn quota with no gate. Same fail-open semantics.
-	if q := checkQuota(user.Name); q.quotaExceeded() {
+	if q := st.CheckQuota(user.Name); q.Exceeded() {
 		writeAnthropicError(w, 429, "Daily token quota exceeded", "rate_limit_error")
 		return
 	}
@@ -402,7 +402,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		msg.Content = append(mcpRoundBlocks(rounds, session, showMCP), msg.Content...)
 	}
 	recordAnthropicDetail(r, msg)
-	logInteraction(user.ID, messages, msg, model)
+	auditLog.LogInteraction(user.ID, messages, msg, model)
 	httpx.JSON(w, 200, msg)
 }
 
@@ -450,7 +450,7 @@ func streamMessages(w http.ResponseWriter, r *http.Request, adapter Engine,
 		if outcome != "" {
 			resp += "\n[" + outcome + "]"
 		}
-		logInteraction(userID, messages, resp, model)
+		auditLog.LogInteraction(userID, messages, resp, model)
 	}()
 
 	send := func(events ...sseEvent) bool {
@@ -1024,7 +1024,7 @@ func streamCompletion(w http.ResponseWriter, r *http.Request, adapter Engine,
 			resp += "\n[" + outcome + "]"
 			detail.SetOutcome(outcome)
 		}
-		logInteraction(userID, messages, resp, model)
+		auditLog.LogInteraction(userID, messages, resp, model)
 	}()
 
 	// With backend MCP tools in play, chunks are rewritten (see

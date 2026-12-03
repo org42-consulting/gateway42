@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"gateway42/internal/store"
 	"strconv"
 	"strings"
 )
@@ -33,7 +34,7 @@ type DashboardSummary struct {
 // buildDashboardSummary derives the header figures from the engine list, the
 // probe results (engineID → reachable, as the handler keys them), the client
 // roster and the usage panel (nil when the aggregate failed).
-func buildDashboardSummary(engines []EngineConfig, status map[string]bool, users []User, usage *UsagePanel) DashboardSummary {
+func buildDashboardSummary(engines []EngineConfig, status map[string]bool, users []store.User, usage *UsagePanel) DashboardSummary {
 	s := DashboardSummary{EnginesTotal: len(engines), TotalClients: len(users)}
 	for _, e := range engines {
 		if status[strconv.Itoa(e.ID)] {

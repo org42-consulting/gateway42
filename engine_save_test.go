@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,24 +14,6 @@ import (
 // read-modify-write. A read that fails must stop the edit: carrying on with an
 // empty list and saving it replaces every configured engine with the one being
 // added.
-
-// withTestDB opens a fresh database in a temp directory for the duration of a
-// test. main() normally does this; tests never run main.
-func withTestDB(t *testing.T) {
-	t.Helper()
-	prevPath, prevDB, prevRead := cfg.DBPath, db, dbRead
-	cfg.DBPath = filepath.Join(t.TempDir(), "gateway.db")
-	if err := initDB(); err != nil {
-		t.Fatalf("initDB: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = dbRead.Close()
-		_ = db.Close()
-		cfg.DBPath, db, dbRead = prevPath, prevDB, prevRead
-	})
-	prevCache := engineCachePtr.Load()
-	t.Cleanup(func() { engineCachePtr.Store(prevCache) })
-}
 
 // storedEngines reads the engine list through the writer pool, which stays
 // usable after a test has broken the reader.

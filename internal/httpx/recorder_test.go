@@ -26,4 +26,3 @@ func TestPanicStatusReflectsCommitment(t *testing.T) {
 		t.Errorf("implicit commit: panicStatus = %d, want 200", got)
 	}
 }
-

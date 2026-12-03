@@ -1085,6 +1085,7 @@ func estimateTokens(v ...interface{}) int {
 	}
 	return (n + 3) / 4
 }
+
 // recordAnthropicDetail fills the collector from a translated Anthropic
 // message, whose usage and stop reason are already typed.
 func recordAnthropicDetail(r *http.Request, msg *AnthropicMessage) {
@@ -1102,5 +1103,3 @@ func recordAnthropicDetail(r *http.Request, msg *AnthropicMessage) {
 		d.StopReason = *msg.StopReason
 	}
 }
-
-

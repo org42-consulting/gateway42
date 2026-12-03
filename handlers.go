@@ -71,7 +71,7 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	admin, err := getAdmin()
+	admin, err := st.Admin()
 	if err != nil {
 		// The gateway's own fault, not a wrong password. Counting it would let a
 		// database hiccup spend the attempt budget and answer a server-side
@@ -110,7 +110,7 @@ func handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	// pre-set a different password is never nagged, and one who left the
 	// default is nagged from their very first login.
 	if auth.IsDefaultPassword(password) {
-		SetMustChangePassword(true)
+		st.SetMustChangePassword(true)
 		addFlash(w, r, "error",
 			"You logged in with the default admin password. Change it in Change Admin Password on the Settings page — until you do, the rest of the dashboard stays locked.")
 		http.Redirect(w, r, changePasswordPage, http.StatusFound)
@@ -130,7 +130,7 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	if !requirePasswordChanged(w, r) {
 		return
 	}
-	users, err := getAllUsers()
+	users, err := st.AllUsers()
 	if err != nil {
 		slog.Error("getAllUsers", "err", err)
 		http.Error(w, "Internal server error", 500)
@@ -168,7 +168,7 @@ func handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	// usageWindows rather than parsed — the value reaches a SQL comparison.
 	window := usageWindowFor(r.URL.Query().Get("usage"))
 	since := time.Now().UTC().Add(-24 * time.Hour * time.Duration(usageWindows[window].days)).Format(time.RFC3339)
-	usage, err := getUsageByClient(since)
+	usage, err := st.UsageByClient(since)
 
 	var panel *UsagePanel
 	if err != nil {
@@ -603,7 +603,7 @@ func handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 const changePasswordPage = "/admin/settings-page"
 
 // requirePasswordChanged reports whether this request may serve content while
-// the admin account still has the default password. While mustChangePassword()
+// the admin account still has the default password. While st.MustChangePassword()
 // holds, the only thing the admin is allowed to do is change the password, so
 // the caller redirects to changePasswordPage and stops.
 //
@@ -619,7 +619,7 @@ const changePasswordPage = "/admin/settings-page"
 // runs first — it exists so a future caller cannot drop that check and start
 // bouncing anonymous visitors at the settings page.
 func requirePasswordChanged(w http.ResponseWriter, r *http.Request) bool {
-	if !isAdminSession(r) || !mustChangePassword() {
+	if !isAdminSession(r) || !st.MustChangePassword() {
 		return true
 	}
 	http.Redirect(w, r, changePasswordPage, http.StatusFound)
@@ -638,7 +638,7 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	newPw := r.FormValue("new")
 	confirm := r.FormValue("confirm")
 
-	admin, err := getAdmin()
+	admin, err := st.Admin()
 	if err != nil || admin == nil || !auth.VerifyPassword(admin.PasswordHash, current) {
 		addFlash(w, r, "error", "Invalid current password")
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
@@ -655,7 +655,7 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/settings-page", http.StatusFound)
 		return
 	}
-	if err := updateAdminPassword(admin.ID, auth.HashPassword(newPw)); err != nil {
+	if err := st.UpdateAdminPassword(admin.ID, auth.HashPassword(newPw)); err != nil {
 		slog.Error("change password", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -665,7 +665,7 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	// ("admin123" has no uppercase or digit), so no future login can verify
 	// against the default and re-set it. Without this, the requirePasswordChanged
 	// guard would keep bouncing the admin to this page after they already won.
-	SetMustChangePassword(false)
+	st.SetMustChangePassword(false)
 	slog.Info("Admin password changed")
 	// Invalidate session so the admin must re-authenticate with the new password.
 	sess := getSession(r)
@@ -684,7 +684,7 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// ─────────────────────────────── User management ──────────────────────────────
+// ─────────────────────────────── store.User management ──────────────────────────────
 
 func handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !isAdminSession(r) {
@@ -694,7 +694,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	name := truncateInput(r.FormValue("name"))
+	name := auth.TruncateAt(r.FormValue("name"), cfg.MaxMsgLen)
 
 	if !auth.ValidateName(name) {
 		addFlash(w, r, "error", "Client name must be between 1 and 100 characters")
@@ -703,7 +703,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	apiKey := auth.GenerateAPIKey()
-	if err := createUser(name, apiKey, cfg.DefaultRL); err != nil {
+	if err := st.CreateUser(name, apiKey, cfg.DefaultRL); err != nil {
 		addFlash(w, r, "error", err.Error())
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
@@ -739,7 +739,7 @@ func handleToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := uidFromVars(r)
-	user, err := getUserByID(uid)
+	user, err := st.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
@@ -748,7 +748,7 @@ func handleToggle(w http.ResponseWriter, r *http.Request) {
 	if user.Status == "active" {
 		newStatus = "disabled"
 	}
-	if err := updateUserStatus(uid, newStatus); err != nil {
+	if err := st.UpdateUserStatus(uid, newStatus); err != nil {
 		slog.Error("toggle user", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -765,7 +765,7 @@ func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := uidFromVars(r)
-	user, err := getUserByID(uid)
+	user, err := st.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
@@ -773,7 +773,7 @@ func handleAdminResetKey(w http.ResponseWriter, r *http.Request) {
 	if !parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	newKey, err := RotateAPIKey(uid)
+	newKey, err := st.RotateAPIKey(uid)
 	if err != nil {
 		slog.Error("rotate api key", "uid", uid, "err", err)
 		http.Error(w, "Internal server error", 500)
@@ -799,7 +799,7 @@ func handleUpdateRateLimit(w http.ResponseWriter, r *http.Request) {
 	if rl > 1000 {
 		rl = 1000
 	}
-	if err := updateUserRateLimit(uid, rl); err != nil {
+	if err := st.UpdateUserRateLimit(uid, rl); err != nil {
 		slog.Error("update rate limit", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -829,13 +829,13 @@ func handleSetQuota(w http.ResponseWriter, r *http.Request) {
 	if !parseAdminForm(w, r, "/admin/panel") {
 		return
 	}
-	user, err := getUserByID(uid)
+	user, err := st.UserByID(uid)
 	if err != nil || user == nil {
 		http.Error(w, "User not found", 404)
 		return
 	}
 	// The input on the page is deliberately blank rather than prefilled with
-	// the current quota: DashboardData carries no per-user quota (the User
+	// the current quota: DashboardData carries no per-user quota (the store.User
 	// struct does not have one, and main.go owns the struct), and blank is
 	// the honest "unlimited" state. An explicit 0 means the same thing.
 	raw := strings.TrimSpace(r.FormValue("quota_tokens"))
@@ -851,7 +851,7 @@ func handleSetQuota(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
 		return
 	}
-	if err := SetQuota(user.Name, quota); err != nil {
+	if err := st.SetQuota(user.Name, quota); err != nil {
 		slog.Error("set quota", "uid", uid, "user", user.Name, "err", err)
 		addFlash(w, r, "error", "Could not save the token quota — nothing was changed")
 		http.Redirect(w, r, "/admin/panel", http.StatusFound)
@@ -905,7 +905,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 	page := maxInt(1, queryInt(r, "page", 1))
 
-	total, err := getRequestLogsCount(search)
+	total, err := st.RequestLogsCount(search)
 	if err != nil {
 		slog.Error("getRequestLogsCount", "err", err)
 		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
@@ -916,7 +916,7 @@ func handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
 	page = minInt(page, pages)
 	offset := (page - 1) * pageSize
 
-	slice, err := getRequestLogsPage(search, pageSize, offset)
+	slice, err := st.RequestLogsPage(search, pageSize, offset)
 	if err != nil {
 		slog.Error("getRequestLogsPage", "err", err)
 		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
@@ -1027,7 +1027,7 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := uidFromVars(r)
-	rows, err := getUserLogs(uid)
+	rows, err := st.UserLogs(uid)
 	if err != nil {
 		slog.Error("getUserLogs", "err", err)
 		http.Error(w, "Internal server error", 500)
@@ -1060,14 +1060,13 @@ func handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sqlRows, err := dbRead.QueryContext(r.Context(),
-		`SELECT `+requestLogColumns+` FROM request_logs ORDER BY ts DESC`)
+	it, err := st.RequestLogRows(r.Context())
 	if err != nil {
 		slog.Error("request_logs export", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
 	}
-	defer sqlRows.Close()
+	defer it.Close()
 
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", "attachment; filename=request_logs.csv")
@@ -1078,19 +1077,12 @@ func handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
 		"request_id", "model_requested", "model_served", "engine_name", "engine_type",
 		"streamed", "ttft_ms", "duration_ms", "in_tokens", "out_tokens",
 		"stop_reason", "outcome", "upstream_error", "user_agent"})
-	for sqlRows.Next() {
-		var row RequestLogRow
-		if err := sqlRows.Scan(&row.ID, &row.TS, &row.Method, &row.Path, &row.ClientIP, &row.UserName, &row.StatusCode,
-			&row.RequestID, &row.ModelRequested, &row.ModelServed, &row.EngineName, &row.EngineType,
-			&row.Streamed, &row.TTFTMs, &row.DurationMs, &row.InTokens, &row.OutTokens,
-			&row.StopReason, &row.Outcome, &row.UpstreamError, &row.UserAgent); err != nil {
-			// The 200 and the header row are already on the wire, so there is no
-			// error status left to send. Stop at the first bad row: a truncated
-			// prefix is recoverable by the operator, a silently skipped row in
-			// the middle of an audit export is not.
-			slog.Error("request_logs export scan", "err", err)
-			break
-		}
+	// The 200 and the header row are already on the wire, so there is no
+	// error status left to send. The walk stops at the first bad row: a
+	// truncated prefix is recoverable by the operator, a silently skipped row
+	// in the middle of an audit export is not.
+	for it.Next() {
+		row := it.Row()
 		cw.Write([]string{
 			strconv.Itoa(row.ID), row.TS, row.Method, row.Path,
 			row.ClientIP, row.UserName, strconv.Itoa(row.StatusCode),
@@ -1101,7 +1093,7 @@ func handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	cw.Flush()
-	if err := sqlRows.Err(); err != nil {
+	if err := it.Err(); err != nil {
 		slog.Error("request_logs export iteration", "err", err)
 	}
 	slog.Info("CSV export request logs")
@@ -1135,7 +1127,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := deleteUser(uid); err != nil {
+	if err := st.DeleteUser(uid); err != nil {
 		slog.Error("deleteUser", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return
@@ -1154,7 +1146,7 @@ func handleResetSystem(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if err := resetSystem(); err != nil {
+	if err := st.ResetSystem(); err != nil {
 		slog.Error("resetSystem", "err", err)
 		http.Error(w, "Internal server error", 500)
 		return

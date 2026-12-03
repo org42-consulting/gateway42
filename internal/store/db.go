@@ -1,7 +1,7 @@
-package main
+package store
 
 import (
-	"container/list"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -57,10 +56,6 @@ func txCount(tx *sql.Tx, query string) (int, error) {
 	return n, nil
 }
 
-// fts5Enabled is set during initDB. When false, log search falls back to LIKE
-// (slow on large tables, but correct).
-var fts5Enabled bool
-
 // ftsPhrase wraps a user-entered search term as an FTS5 phrase, escaping any
 // embedded double-quotes by doubling them. With the trigram tokenizer this
 // gives substring-equivalent matching.
@@ -70,22 +65,22 @@ func ftsPhrase(s string) string {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
-func initDB() error {
-	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0755); err != nil {
+func (s *Store) open() error {
+	if err := os.MkdirAll(filepath.Dir(s.opts.DBPath), 0755); err != nil {
 		return err
 	}
 	// Remove zero-byte WAL/SHM files left by a previous crash before any data
 	// was written; a 0-byte WAL causes SQLITE_IOERR_SHORT_READ (522).
-	if fi, err := os.Stat(cfg.DBPath + "-wal"); err == nil && fi.Size() == 0 {
+	if fi, err := os.Stat(s.opts.DBPath + "-wal"); err == nil && fi.Size() == 0 {
 		// Failing here is worth aborting for: leaving the truncated WAL in
 		// place means SQLite opens it and fails with SQLITE_IOERR_SHORT_READ,
 		// whose message mentions neither the file nor the reason it is bad.
-		if err := os.Remove(cfg.DBPath + "-wal"); err != nil {
+		if err := os.Remove(s.opts.DBPath + "-wal"); err != nil {
 			return fmt.Errorf("removing zero-byte WAL: %w", err)
 		}
 		// The -shm only exists while something has the database mapped, so its
 		// absence here is the normal case rather than a problem.
-		if err := os.Remove(cfg.DBPath + "-shm"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(s.opts.DBPath + "-shm"); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("removing stale SHM: %w", err)
 		}
 	}
@@ -93,17 +88,17 @@ func initDB() error {
 	// Writer pool: single connection. SQLite supports one writer at a time;
 	// pinning to one connection avoids contention and keeps prepared-statement
 	// state consistent for migrations.
-	dsnWrite := cfg.DBPath + "?_pragma=journal_mode%3DWAL&_pragma=busy_timeout%3D5000&_pragma=synchronous%3DNORMAL"
+	dsnWrite := s.opts.DBPath + "?_pragma=journal_mode%3DWAL&_pragma=busy_timeout%3D5000&_pragma=synchronous%3DNORMAL"
 	var err error
-	db, err = sql.Open("sqlite", dsnWrite)
+	s.w, err = sql.Open("sqlite", dsnWrite)
 	if err != nil {
 		return err
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(0)
+	s.w.SetMaxOpenConns(1)
+	s.w.SetMaxIdleConns(1)
+	s.w.SetConnMaxLifetime(0)
 
-	if err := createSchema(); err != nil {
+	if err := s.createSchema(); err != nil {
 		return err
 	}
 
@@ -111,29 +106,29 @@ func initDB() error {
 	// mode=ro can attach safely. With WAL, many readers run concurrently with
 	// the single writer. Read-only enforcement makes accidental writes via
 	// this pool fail loudly instead of silently contending.
-	dsnRead := "file:" + cfg.DBPath + "?mode=ro&_pragma=busy_timeout%3D5000"
-	dbRead, err = sql.Open("sqlite", dsnRead)
+	dsnRead := "file:" + s.opts.DBPath + "?mode=ro&_pragma=busy_timeout%3D5000"
+	s.r, err = sql.Open("sqlite", dsnRead)
 	if err != nil {
 		return err
 	}
-	dbRead.SetMaxOpenConns(8)
-	dbRead.SetMaxIdleConns(4)
-	dbRead.SetConnMaxLifetime(0)
+	s.r.SetMaxOpenConns(8)
+	s.r.SetMaxIdleConns(4)
+	s.r.SetConnMaxLifetime(0)
 
 	// Verify reader actually opens — sql.Open is lazy.
-	if err := dbRead.Ping(); err != nil {
+	if err := s.r.Ping(); err != nil {
 		return fmt.Errorf("reader pool ping: %w", err)
 	}
 
 	// FTS tables can drift if a trigger ever failed mid-transaction; verify
 	// their row counts against the source tables now that the reader is up,
 	// rebuilding any drifted index in place.
-	checkFTSConsistency()
+	s.checkFTSConsistency()
 	return nil
 }
 
-func createSchema() error {
-	tx, err := db.Begin()
+func (s *Store) createSchema() error {
+	tx, err := s.w.Begin()
 	if err != nil {
 		return err
 	}
@@ -467,7 +462,7 @@ func createSchema() error {
 			}
 		}
 	}
-	fts5Enabled = ftsOK
+	s.fts5 = ftsOK
 
 	// Seed admin user if none exists. Unlike the FTS counts this one aborts the
 	// migration: a failed count reads as zero, and zero means "seed an admin",
@@ -478,7 +473,7 @@ func createSchema() error {
 		return err
 	}
 	if exists == 0 {
-		pw := cfg.AdminPassword
+		pw := s.opts.AdminPassword
 		if pw == "" {
 			pw = "admin123"
 		}
@@ -510,86 +505,80 @@ type userCacheEntry struct {
 	exp  time.Time
 }
 
-var (
-	userCacheMu  sync.Mutex
-	userCacheLRU = list.New() // front = most recently used
-	userCacheIdx = map[interface{}]*list.Element{}
-)
-
-func userCacheGet(key interface{}) *User {
-	userCacheMu.Lock()
-	defer userCacheMu.Unlock()
-	el, ok := userCacheIdx[key]
+func (s *Store) cacheGet(key interface{}) *User {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	el, ok := s.cacheIdx[key]
 	if !ok {
 		return nil
 	}
 	e := el.Value.(*userCacheEntry)
 	if time.Now().After(e.exp) {
-		userCacheLRU.Remove(el)
-		delete(userCacheIdx, key)
+		s.cacheLRU.Remove(el)
+		delete(s.cacheIdx, key)
 		return nil
 	}
-	userCacheLRU.MoveToFront(el)
+	s.cacheLRU.MoveToFront(el)
 	return e.user
 }
 
-func userCacheSet(key interface{}, u *User) {
-	userCacheMu.Lock()
-	defer userCacheMu.Unlock()
-	if el, ok := userCacheIdx[key]; ok {
+func (s *Store) cacheSet(key interface{}, u *User) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if el, ok := s.cacheIdx[key]; ok {
 		e := el.Value.(*userCacheEntry)
 		e.user = u
 		e.exp = time.Now().Add(userCacheTTL)
-		userCacheLRU.MoveToFront(el)
+		s.cacheLRU.MoveToFront(el)
 		return
 	}
 	e := &userCacheEntry{key: key, user: u, exp: time.Now().Add(userCacheTTL)}
-	el := userCacheLRU.PushFront(e)
-	userCacheIdx[key] = el
-	for userCacheLRU.Len() > userCacheCap {
-		tail := userCacheLRU.Back()
+	el := s.cacheLRU.PushFront(e)
+	s.cacheIdx[key] = el
+	for s.cacheLRU.Len() > userCacheCap {
+		tail := s.cacheLRU.Back()
 		if tail == nil {
 			break
 		}
-		userCacheLRU.Remove(tail)
-		delete(userCacheIdx, tail.Value.(*userCacheEntry).key)
+		s.cacheLRU.Remove(tail)
+		delete(s.cacheIdx, tail.Value.(*userCacheEntry).key)
 	}
 }
 
-func invalidateUserCache(userID int) {
-	userCacheMu.Lock()
-	defer userCacheMu.Unlock()
+func (s *Store) invalidateUser(userID int) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
 	idKey := fmt.Sprintf("id:%d", userID)
-	if el, ok := userCacheIdx[idKey]; ok {
-		userCacheLRU.Remove(el)
-		delete(userCacheIdx, idKey)
+	if el, ok := s.cacheIdx[idKey]; ok {
+		s.cacheLRU.Remove(el)
+		delete(s.cacheIdx, idKey)
 	}
-	for k, el := range userCacheIdx {
-		s, isStr := k.(string)
-		if !isStr || !strings.HasPrefix(s, "api:") {
+	for k, el := range s.cacheIdx {
+		key, isStr := k.(string)
+		if !isStr || !strings.HasPrefix(key, "api:") {
 			continue
 		}
 		if el.Value.(*userCacheEntry).user.ID == userID {
-			userCacheLRU.Remove(el)
-			delete(userCacheIdx, k)
+			s.cacheLRU.Remove(el)
+			delete(s.cacheIdx, k)
 		}
 	}
 }
 
 // ── User queries ──────────────────────────────────────────────────────────────
 
-// getUserByAPIKey looks up a user by raw API key, hashing it before querying.
+// UserByAPIKey looks up a user by raw API key, hashing it before querying.
 // Only the user's current key matches: a rotated-out key stops working at
 // once (legacy api_key_rotations rows are ignored).
-func getUserByAPIKey(rawKey string) (*User, error) {
+func (s *Store) UserByAPIKey(rawKey string) (*User, error) {
 	hash := auth.HashAPIKey(rawKey)
 	cacheKey := "api:" + hash
-	if u := userCacheGet(cacheKey); u != nil {
+	if u := s.cacheGet(cacheKey); u != nil {
 		return u, nil
 	}
 
 	// Fast path: the user's current key.
-	row := dbRead.QueryRow(
+	row := s.r.QueryRow(
 		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users WHERE api_key=?", hash,
 	)
 	u, err := scanUser(row)
@@ -598,7 +587,7 @@ func getUserByAPIKey(rawKey string) (*User, error) {
 		if auth.KeyIsExpired(u.KeyExpiresAt) {
 			return nil, errors.New("api key expired")
 		}
-		userCacheSet(cacheKey, u)
+		s.cacheSet(cacheKey, u)
 		return u, nil
 	}
 	if err == sql.ErrNoRows {
@@ -607,12 +596,12 @@ func getUserByAPIKey(rawKey string) (*User, error) {
 	return nil, err
 }
 
-func getUserByID(id int) (*User, error) {
+func (s *Store) UserByID(id int) (*User, error) {
 	key := fmt.Sprintf("id:%d", id)
-	if u := userCacheGet(key); u != nil {
+	if u := s.cacheGet(key); u != nil {
 		return u, nil
 	}
-	row := dbRead.QueryRow(
+	row := s.r.QueryRow(
 		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users WHERE id=?", id,
 	)
 	u, err := scanUser(row)
@@ -622,7 +611,7 @@ func getUserByID(id int) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	userCacheSet(key, u)
+	s.cacheSet(key, u)
 	return u, nil
 }
 
@@ -635,8 +624,8 @@ func scanUser(row *sql.Row) (*User, error) {
 	return &u, nil
 }
 
-func getAllUsers() ([]User, error) {
-	rows, err := dbRead.Query(
+func (s *Store) AllUsers() ([]User, error) {
+	rows, err := s.r.Query(
 		"SELECT id, name, api_key, status, rate_limit, created_at, key_expires_at FROM users ORDER BY created_at DESC",
 	)
 	if err != nil {
@@ -654,9 +643,9 @@ func getAllUsers() ([]User, error) {
 	return users, rows.Err()
 }
 
-// createUser stores a new user, hashing the raw API key before writing.
-func createUser(name, rawKey string, rateLimit int) error {
-	_, err := db.Exec(
+// CreateUser stores a new user, hashing the raw API key before writing.
+func (s *Store) CreateUser(name, rawKey string, rateLimit int) error {
+	_, err := s.w.Exec(
 		"INSERT INTO users(name, api_key, status, rate_limit, created_at) VALUES(?,?,?,?,?)",
 		name, auth.HashAPIKey(rawKey), "disabled", rateLimit, time.Now().UTC().Format(time.RFC3339),
 	)
@@ -670,25 +659,25 @@ func createUser(name, rawKey string, rateLimit int) error {
 	return nil
 }
 
-func updateUserStatus(userID int, status string) error {
-	_, err := db.Exec("UPDATE users SET status=? WHERE id=?", status, userID)
+func (s *Store) UpdateUserStatus(userID int, status string) error {
+	_, err := s.w.Exec("UPDATE users SET status=? WHERE id=?", status, userID)
 	if err == nil {
-		invalidateUserCache(userID)
+		s.invalidateUser(userID)
 	}
 	return err
 }
 
-func updateUserRateLimit(userID, rateLimit int) error {
-	_, err := db.Exec("UPDATE users SET rate_limit=? WHERE id=?", rateLimit, userID)
+func (s *Store) UpdateUserRateLimit(userID, rateLimit int) error {
+	_, err := s.w.Exec("UPDATE users SET rate_limit=? WHERE id=?", rateLimit, userID)
 	if err == nil {
-		invalidateUserCache(userID)
-		dropUserLimiter(userID)
+		s.invalidateUser(userID)
+		s.userLimitsChanged(userID)
 	}
 	return err
 }
 
-func deleteUser(userID int) error {
-	tx, err := db.Begin()
+func (s *Store) DeleteUser(userID int) error {
+	tx, err := s.w.Begin()
 	if err != nil {
 		return err
 	}
@@ -702,22 +691,22 @@ func deleteUser(userID int) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	invalidateUserCache(userID)
-	dropUserLimiter(userID)
+	s.invalidateUser(userID)
+	s.userLimitsChanged(userID)
 	return nil
 }
 
 // ── Log queries ───────────────────────────────────────────────────────────────
 
-// logInteraction enqueues an audit row. The actual INSERT — and the JSON
+// LogInteraction enqueues an audit row. The actual INSERT — and the JSON
 // encoding of anything that is not already a string — is performed by the
 // batched writer in logwriter.go, off the request path.
-func logInteraction(userID int, prompt, response interface{}, model string) {
-	enqueueInteractionLog(userID, prompt, response, model)
+func (s *Store) LogInteraction(userID int, prompt, response interface{}, model string) {
+	s.enqueueInteractionLog(userID, prompt, response, model)
 }
 
-func getUserLogs(userID int) ([]UserLogRow, error) {
-	rows, err := dbRead.Query(
+func (s *Store) UserLogs(userID int) ([]UserLogRow, error) {
+	rows, err := s.r.Query(
 		"SELECT id, model, prompt, response, ts FROM logs WHERE user_id=? ORDER BY ts ASC", userID,
 	)
 	if err != nil {
@@ -739,32 +728,32 @@ func getUserLogs(userID int) ([]UserLogRow, error) {
 
 // ── Request log queries ───────────────────────────────────────────────────────
 
-// insertRequestLog enqueues a request-log row. The actual INSERT is
+// InsertRequestLog enqueues a request-log row. The actual INSERT is
 // performed by the batched writer in logwriter.go. detail carries the
 // per-request facts handlers collected; it may be nil for callers that
 // predate the detail collector.
-func insertRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
-	enqueueRequestLog(method, path, clientIP, userName, status, detail)
+func (s *Store) InsertRequestLog(method, path, clientIP, userName string, status int, detail *reqlog.Detail) {
+	s.enqueueRequestLog(method, path, clientIP, userName, status, detail)
 }
 
-func getRequestLogsCount(search string) (int, error) {
+func (s *Store) RequestLogsCount(search string) (int, error) {
 	var count int
 	var err error
 	switch {
-	case search != "" && fts5Enabled:
-		err = dbRead.QueryRow(
+	case search != "" && s.fts5:
+		err = s.r.QueryRow(
 			`SELECT COUNT(*) FROM request_logs_fts WHERE request_logs_fts MATCH ?`,
 			ftsPhrase(search),
 		).Scan(&count)
 	case search != "":
 		p := "%" + search + "%"
-		err = dbRead.QueryRow(
+		err = s.r.QueryRow(
 			`SELECT COUNT(*) FROM request_logs WHERE user_name LIKE ? OR path LIKE ? OR client_ip LIKE ?
 			OR model_served LIKE ? OR engine_name LIKE ?`,
 			p, p, p, p, p,
 		).Scan(&count)
 	default:
-		err = dbRead.QueryRow(`SELECT COUNT(*) FROM request_logs`).Scan(&count)
+		err = s.r.QueryRow(`SELECT COUNT(*) FROM request_logs`).Scan(&count)
 	}
 	return count, err
 }
@@ -785,14 +774,14 @@ var (
 	requestLogColumnsR = "r." + strings.Join(requestLogCols, ", r.")
 )
 
-func getRequestLogsPage(search string, limit, offset int) ([]RequestLogRow, error) {
+func (s *Store) RequestLogsPage(search string, limit, offset int) ([]RequestLogRow, error) {
 	var (
 		sqlRows *sql.Rows
 		err     error
 	)
 	switch {
-	case search != "" && fts5Enabled:
-		sqlRows, err = dbRead.Query(
+	case search != "" && s.fts5:
+		sqlRows, err = s.r.Query(
 			`SELECT `+requestLogColumnsR+`
 			FROM request_logs_fts f
 			JOIN request_logs r ON r.id = f.rowid
@@ -802,7 +791,7 @@ func getRequestLogsPage(search string, limit, offset int) ([]RequestLogRow, erro
 		)
 	case search != "":
 		p := "%" + search + "%"
-		sqlRows, err = dbRead.Query(
+		sqlRows, err = s.r.Query(
 			`SELECT `+requestLogColumns+` FROM request_logs
 			WHERE user_name LIKE ? OR path LIKE ? OR client_ip LIKE ?
 			OR model_served LIKE ? OR engine_name LIKE ?
@@ -810,7 +799,7 @@ func getRequestLogsPage(search string, limit, offset int) ([]RequestLogRow, erro
 			p, p, p, p, p, limit, offset,
 		)
 	default:
-		sqlRows, err = dbRead.Query(
+		sqlRows, err = s.r.Query(
 			`SELECT `+requestLogColumns+` FROM request_logs
 			ORDER BY ts DESC LIMIT ? OFFSET ?`,
 			limit, offset,
@@ -836,10 +825,10 @@ func getRequestLogsPage(search string, limit, offset int) ([]RequestLogRow, erro
 
 // ── Usage queries ─────────────────────────────────────────────────────────────
 
-// usageRow is one (client, model) aggregate over a window. It stays flat and
+// UsageRow is one (client, model) aggregate over a window. It stays flat and
 // unexported because the dashboard wants clients with their models nested,
 // which reads better as a Go grouping pass than as a second result set.
-type usageRow struct {
+type UsageRow struct {
 	UserName   string
 	Model      string
 	Requests   int
@@ -851,7 +840,7 @@ type usageRow struct {
 	Status     sql.NullString
 }
 
-// getUsageByClient aggregates token usage per client and model for rows at or
+// UsageByClient aggregates token usage per client and model for rows at or
 // after an RFC3339 UTC cut-off.
 //
 // since is a string rather than a time.Time on purpose: ts is written as
@@ -871,8 +860,8 @@ type usageRow struct {
 // The join to users is a LEFT JOIN: user_name is denormalised into request_logs
 // at insert, so a client deleted last week still owns rows, and dropping them
 // would make the window's history depend on who is still registered.
-func getUsageByClient(since string) ([]usageRow, error) {
-	rows, err := dbRead.Query(
+func (s *Store) UsageByClient(since string) ([]UsageRow, error) {
+	rows, err := s.r.Query(
 		`SELECT a.user_name, a.model, a.requests, a.in_tokens, a.out_tokens,
 			a.streamed, a.unreported, u.id, u.status
 		FROM (
@@ -896,9 +885,9 @@ func getUsageByClient(since string) ([]usageRow, error) {
 	}
 	defer rows.Close()
 
-	var out []usageRow
+	var out []UsageRow
 	for rows.Next() {
-		var r usageRow
+		var r UsageRow
 		if err := rows.Scan(&r.UserName, &r.Model, &r.Requests, &r.InTokens, &r.OutTokens,
 			&r.Streamed, &r.Unreported, &r.UserID, &r.Status); err != nil {
 			return nil, err
@@ -916,9 +905,9 @@ type AdminUser struct {
 	PasswordHash string
 }
 
-func getAdmin() (*AdminUser, error) {
+func (s *Store) Admin() (*AdminUser, error) {
 	var a AdminUser
-	err := dbRead.QueryRow("SELECT id, email, password_hash FROM admin_user LIMIT 1").
+	err := s.r.QueryRow("SELECT id, email, password_hash FROM admin_user LIMIT 1").
 		Scan(&a.ID, &a.Email, &a.PasswordHash)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -926,15 +915,15 @@ func getAdmin() (*AdminUser, error) {
 	return &a, err
 }
 
-func updateAdminPassword(adminID int, hash string) error {
-	_, err := db.Exec("UPDATE admin_user SET password_hash=? WHERE id=?", hash, adminID)
+func (s *Store) UpdateAdminPassword(adminID int, hash string) error {
+	_, err := s.w.Exec("UPDATE admin_user SET password_hash=? WHERE id=?", hash, adminID)
 	return err
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
-func setSetting(key, value string) error {
-	_, err := db.Exec(
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.w.Exec(
 		"INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
 		key, value,
 	)
@@ -943,8 +932,8 @@ func setSetting(key, value string) error {
 
 // ── System reset ──────────────────────────────────────────────────────────────
 
-func resetSystem() error {
-	tx, err := db.Begin()
+func (s *Store) ResetSystem() error {
+	tx, err := s.w.Begin()
 	if err != nil {
 		return err
 	}
@@ -961,11 +950,11 @@ func resetSystem() error {
 
 	// Rate-limit state lives in memory (ratelimit.go), not in a table, so
 	// clearing it is a separate step from the DELETEs above.
-	resetAllLimiters()
+	s.limitsReset()
 
 	// VACUUM reclaims the file space freed by the DELETEs. It cannot run
 	// inside a transaction. Best-effort — failure here is not fatal.
-	if _, err := db.Exec("VACUUM"); err != nil {
+	if _, err := s.w.Exec("VACUUM"); err != nil {
 		slog.Warn("VACUUM after reset failed", "err", err)
 	}
 	return nil
@@ -973,11 +962,11 @@ func resetSystem() error {
 
 // ── Log retention ─────────────────────────────────────────────────────────────
 
-// pruneLogs deletes log rows older than cfg.LogRetentionDays and reports how
+// PruneLogs deletes log rows older than s.opts.LogRetentionDays and reports how
 // many went from each table. A retention of 0 disables pruning entirely.
 //
 // Deleting in bounded batches rather than one statement matters because the
-// writer pool is a single connection (db.SetMaxOpenConns(1)): a DELETE over
+// writer pool is a single connection (s.w.SetMaxOpenConns(1)): a DELETE over
 // months of rows would hold that connection — and so block every log insert
 // and every admin write — for the whole duration. Each batch is its own
 // transaction, so a slow prune interleaves with live traffic.
@@ -985,15 +974,15 @@ func resetSystem() error {
 // The AFTER DELETE triggers keep the contentless FTS tables in step, so no
 // separate index cleanup is needed; that also makes each batch more expensive
 // than a bare DELETE, which is another reason to keep them small.
-func pruneLogs() (logsDeleted, requestsDeleted int64, err error) {
-	if cfg.LogRetentionDays <= 0 {
+func (s *Store) PruneLogs() (logsDeleted, requestsDeleted int64, err error) {
+	if s.opts.LogRetentionDays <= 0 {
 		return 0, 0, nil
 	}
 
 	// RFC3339 in UTC is fixed-width, so a string comparison against the ts
 	// column is chronological — no date parsing in SQLite, and the existing
 	// idx_logs_ts / idx_request_logs_ts indexes are usable.
-	cutoff := time.Now().UTC().AddDate(0, 0, -cfg.LogRetentionDays).Format(time.RFC3339)
+	cutoff := time.Now().UTC().AddDate(0, 0, -s.opts.LogRetentionDays).Format(time.RFC3339)
 
 	const batchSize = 500
 	// maxBatches caps one sweep so a first run against a huge table cannot
@@ -1011,7 +1000,7 @@ func pruneLogs() (logsDeleted, requestsDeleted int64, err error) {
 			"DELETE FROM %s WHERE id IN (SELECT id FROM %s WHERE ts < ? ORDER BY ts LIMIT %d)",
 			t.name, t.name, batchSize)
 		for i := 0; i < maxBatches; i++ {
-			res, execErr := db.Exec(stmt, cutoff)
+			res, execErr := s.w.Exec(stmt, cutoff)
 			if execErr != nil {
 				return logsDeleted, requestsDeleted, fmt.Errorf("prune %s: %w", t.name, execErr)
 			}
@@ -1029,31 +1018,31 @@ func pruneLogs() (logsDeleted, requestsDeleted int64, err error) {
 // The legacy rate_limit_entries table is kept in the schema for backwards
 // compatibility; it is truncated once on startup and never written to again.
 
-func truncateLegacyRateLimitTable() {
-	if _, err := db.Exec("DELETE FROM rate_limit_entries"); err != nil {
+func (s *Store) TruncateLegacyRateLimitTable() {
+	if _, err := s.w.Exec("DELETE FROM rate_limit_entries"); err != nil {
 		slog.Warn("truncate legacy rate_limit_entries", "err", err)
 	}
 }
 
 // ── SQLite maintenance ────────────────────────────────────────────────────────
 
-// runSQLiteMaintenance keeps the database file healthy under sustained
+// RunMaintenance keeps the database file healthy under sustained
 // insert/delete churn. PRAGMA optimize rebuilds internal statistics so the
 // query planner picks good indexes; VACUUM rewrites the file and returns
 // freed pages to the OS, but is expensive (full rewrite), so it runs only
 // when the freelist has grown past a threshold.
 //
 // Called on a 24h ticker from startBackgroundTasks.
-func runSQLiteMaintenance() {
+func (s *Store) RunMaintenance() {
 	// PRAGMA optimize is cheap and always beneficial after bulk deletes.
-	if _, err := db.Exec("PRAGMA optimize"); err != nil {
+	if _, err := s.w.Exec("PRAGMA optimize"); err != nil {
 		slog.Warn("sqlite maintenance: optimize", "err", err)
 		return
 	}
 
 	// Check freelist: pages freed by DELETE but not yet returned to the OS.
 	var freePages int64
-	if err := db.QueryRow("PRAGMA freelist_count").Scan(&freePages); err != nil {
+	if err := s.w.QueryRow("PRAGMA freelist_count").Scan(&freePages); err != nil {
 		slog.Warn("sqlite maintenance: freelist_count", "err", err)
 		return
 	}
@@ -1063,7 +1052,7 @@ func runSQLiteMaintenance() {
 	const vacuumThreshold = 1000
 	if freePages > vacuumThreshold {
 		slog.Info("sqlite maintenance: running VACUUM", "free_pages", freePages)
-		if _, err := db.Exec("VACUUM"); err != nil {
+		if _, err := s.w.Exec("VACUUM"); err != nil {
 			slog.Error("sqlite maintenance: vacuum", "err", err)
 			return
 		}
@@ -1087,7 +1076,7 @@ func runSQLiteMaintenance() {
 // index, which the next startup's count check sees and repairs again.
 //
 // Called from initDB after migrations complete.
-func checkFTSConsistency() {
+func (s *Store) checkFTSConsistency() {
 	pairs := []struct {
 		source   string
 		fts      string
@@ -1111,10 +1100,10 @@ func checkFTSConsistency() {
 	}
 	for _, p := range pairs {
 		var mainCount, ftsCount int64
-		if err := dbRead.QueryRow("SELECT COUNT(*) FROM " + p.source).Scan(&mainCount); err != nil {
+		if err := s.r.QueryRow("SELECT COUNT(*) FROM " + p.source).Scan(&mainCount); err != nil {
 			continue // table might not exist yet on a fresh DB
 		}
-		if err := dbRead.QueryRow("SELECT COUNT(*) FROM " + p.fts).Scan(&ftsCount); err != nil {
+		if err := s.r.QueryRow("SELECT COUNT(*) FROM " + p.fts).Scan(&ftsCount); err != nil {
 			continue
 		}
 		if mainCount == ftsCount {
@@ -1122,7 +1111,7 @@ func checkFTSConsistency() {
 		}
 		slog.Warn("FTS index out of sync, repairing",
 			"table", p.source, "main_rows", mainCount, "fts_rows", ftsCount)
-		tx, err := db.Begin()
+		tx, err := s.w.Begin()
 		if err != nil {
 			slog.Error("FTS repair: begin transaction", "table", p.source, "err", err)
 			continue
@@ -1144,3 +1133,52 @@ func checkFTSConsistency() {
 		slog.Info("FTS index repaired", "table", p.source, "main_rows", mainCount)
 	}
 }
+
+// RequestLogIter walks every request-log row, newest first, for the CSV
+// export. Call Next until it returns false, then check Err, and always Close.
+type RequestLogIter struct {
+	rows *sql.Rows
+	row  RequestLogRow
+	err  error
+}
+
+// RequestLogRows starts a walk over the whole request log. The query runs
+// here, so a failure is reported before the caller has written anything.
+func (s *Store) RequestLogRows(ctx context.Context) (*RequestLogIter, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT `+requestLogColumns+` FROM request_logs ORDER BY ts DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return &RequestLogIter{rows: rows}, nil
+}
+
+// Next advances to the next row. It returns false at the end and at the first
+// row that cannot be scanned; Err tells the two apart.
+func (it *RequestLogIter) Next() bool {
+	if it.err != nil || !it.rows.Next() {
+		return false
+	}
+	r := &it.row
+	if err := it.rows.Scan(&r.ID, &r.TS, &r.Method, &r.Path, &r.ClientIP, &r.UserName, &r.StatusCode,
+		&r.RequestID, &r.ModelRequested, &r.ModelServed, &r.EngineName, &r.EngineType,
+		&r.Streamed, &r.TTFTMs, &r.DurationMs, &r.InTokens, &r.OutTokens,
+		&r.StopReason, &r.Outcome, &r.UpstreamError, &r.UserAgent); err != nil {
+		it.err = fmt.Errorf("scan: %w", err)
+		return false
+	}
+	return true
+}
+
+// Row is the current row.
+func (it *RequestLogIter) Row() RequestLogRow { return it.row }
+
+// Err is the scan or iteration error that ended the walk, if any.
+func (it *RequestLogIter) Err() error {
+	if it.err != nil {
+		return it.err
+	}
+	return it.rows.Err()
+}
+
+// Close releases the rows.
+func (it *RequestLogIter) Close() error { return it.rows.Close() }

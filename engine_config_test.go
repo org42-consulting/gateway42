@@ -30,7 +30,7 @@ func TestLegacyOllamaEndpoint(t *testing.T) {
 // on Ollama's /v1 endpoint; others are left alone.
 func TestMigrateLegacyEngines(t *testing.T) {
 	withTestDB(t)
-	if err := setSetting("engines", `[
+	if err := st.SetSetting("engines", `[
 		{"id":1,"name":"old","type":"ollama","base_url":"http://10.0.0.5","port":11500},
 		{"id":2,"name":"omlx","type":"omlx","base_url":"http://127.0.0.1:8000","api_key":"k"}]`); err != nil {
 		t.Fatal(err)

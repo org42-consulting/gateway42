@@ -16,4 +16,3 @@ func openaiError(message, errorType string) *wire.ErrorResponse {
 }
 
 // ─────────────────────────────── Helpers ──────────────────────────────────────
-

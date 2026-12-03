@@ -36,7 +36,7 @@ func qtRequireQuotaColumn(t *testing.T) {
 // qtSeedUser creates an active user with a daily token quota (0 = unlimited).
 func qtSeedUser(t *testing.T, name, key string, rateLimit, quota int) {
 	t.Helper()
-	if err := createUser(name, key, rateLimit); err != nil {
+	if err := st.CreateUser(name, key, rateLimit); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	if _, err := db.Exec("UPDATE users SET status='active', quota_daily_tokens=? WHERE name=?", quota, name); err != nil {

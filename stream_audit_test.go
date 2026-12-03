@@ -25,18 +25,6 @@ func auditedResponse(t *testing.T, e interactionLogEntry) string {
 	return s
 }
 
-func drainInteractionLog() []interactionLogEntry {
-	var out []interactionLogEntry
-	for {
-		select {
-		case e := <-chInteraction:
-			out = append(out, e)
-		default:
-			return out
-		}
-	}
-}
-
 func runStream(t *testing.T, w http.ResponseWriter, ctx context.Context, body string) []interactionLogEntry {
 	t.Helper()
 	withMaxMsgLen(t, 1000)

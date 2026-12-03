@@ -11,26 +11,6 @@ import (
 // mustChangePassword / SetMustChangePassword (auth.go) and the
 // requirePasswordChanged redirect applied by the admin panel (handlers.go).
 
-func TestMustChangePasswordFlag(t *testing.T) {
-	withTestDB(t)
-
-	// The bootstrapped admin row defaults the flag to 0: a fresh database
-	// must not lock the admin out of the dashboard.
-	if mustChangePassword() {
-		t.Fatal("fresh database reports mustChangePassword() = true, want false")
-	}
-
-	SetMustChangePassword(true)
-	if !mustChangePassword() {
-		t.Fatal("mustChangePassword() = false after SetMustChangePassword(true)")
-	}
-
-	SetMustChangePassword(false)
-	if mustChangePassword() {
-		t.Fatal("mustChangePassword() = true after SetMustChangePassword(false)")
-	}
-}
-
 // With the flag set, the admin panel must hand the admin to the settings page
 // — where the change-password form lives — instead of serving the dashboard.
 // The settings page itself is deliberately not guarded: it hosts the only form
@@ -41,7 +21,7 @@ func TestPasswordChangeRedirectGuard(t *testing.T) {
 	withTestDB(t)
 	initTemplates()
 
-	SetMustChangePassword(true)
+	st.SetMustChangePassword(true)
 
 	rec := httptest.NewRecorder()
 	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/panel",
@@ -64,7 +44,7 @@ func TestPasswordChangeRedirectGuard(t *testing.T) {
 		t.Error("the change-password form is missing from the settings page")
 	}
 
-	SetMustChangePassword(false)
+	st.SetMustChangePassword(false)
 
 	rec = httptest.NewRecorder()
 	setupRouter().ServeHTTP(rec, requestWithSession(t, http.MethodGet, "/admin/panel",

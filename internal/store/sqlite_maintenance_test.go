@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"os"
@@ -27,9 +27,9 @@ func freelistPages(t *testing.T) int64 {
 // sidecars).
 func mainDBSize(t *testing.T) int64 {
 	t.Helper()
-	fi, err := os.Stat(cfg.DBPath)
+	fi, err := os.Stat(st.opts.DBPath)
 	if err != nil {
-		t.Fatalf("stat %s: %v", cfg.DBPath, err)
+		t.Fatalf("stat %s: %v", st.opts.DBPath, err)
 	}
 	return fi.Size()
 }
@@ -40,7 +40,7 @@ func mainDBSize(t *testing.T) int64 {
 func TestSQLiteMaintenanceOnHealthyDatabase(t *testing.T) {
 	withTestDB(t)
 
-	runSQLiteMaintenance()
+	st.RunMaintenance()
 
 	var n int
 	if err := dbRead.QueryRow("SELECT COUNT(*) FROM users").Scan(&n); err != nil {
@@ -107,7 +107,7 @@ func TestSQLiteMaintenanceVacuumsAfterBulkDelete(t *testing.T) {
 	}
 	sizeBefore := mainDBSize(t)
 
-	runSQLiteMaintenance()
+	st.RunMaintenance()
 
 	// VACUUM rewrites the file and returns the freed pages to the OS.
 	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {

@@ -53,7 +53,7 @@ func handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, 401, "Invalid API key", "authentication_error")
 		return
 	}
-	if q := checkQuota(user.Name); q.quotaExceeded() {
+	if q := st.CheckQuota(user.Name); q.Exceeded() {
 		writeOpenAIError(w, 429, "Daily token quota exceeded", "rate_limit_error")
 		return
 	}

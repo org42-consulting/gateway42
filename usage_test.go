@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"gateway42/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,7 +76,7 @@ func TestUsageWindowForRejectsUnknownKeys(t *testing.T) {
 }
 
 func TestBuildUsagePanelGroupsModelsUnderTheirClient(t *testing.T) {
-	rows := []usageRow{
+	rows := []store.UsageRow{
 		{UserName: "big", Model: "qwen3:8b", Requests: 10, InTokens: 1000, OutTokens: 500,
 			UserID: sql.NullInt64{Int64: 1, Valid: true}, Status: sql.NullString{String: "active", Valid: true}},
 		{UserName: "big", Model: "llama3.2", Requests: 4, InTokens: 200, OutTokens: 100, Streamed: 2, Unreported: 1,
@@ -159,134 +160,6 @@ func seedRequestLog(t *testing.T, ts, path, userName, modelServed, modelRequeste
 	}
 }
 
-func TestGetUsageByClient(t *testing.T) {
-	withTestDB(t)
-
-	if err := createUser("claude-code", "k1", 30); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-	if err := createUser("cursor", "k2", 10); err != nil {
-		t.Fatalf("createUser: %v", err)
-	}
-
-	now := time.Now().UTC()
-	recent := now.Add(-time.Hour).Format(time.RFC3339)
-	old := now.Add(-48 * time.Hour).Format(time.RFC3339)
-	cutoff := now.Add(-24 * time.Hour).Format(time.RFC3339)
-
-	// In window.
-	seedRequestLog(t, recent, "/v1/chat/completions", "claude-code", "qwen3:8b", "qwen3:8b", 1000, 200, 1)
-	seedRequestLog(t, recent, "/v1/messages", "claude-code", "qwen3:8b", "qwen3:8b", 500, 100, 0)
-	// Same client, different model — must land in its own bucket.
-	seedRequestLog(t, recent, "/v1/chat/completions", "claude-code", "llama3.2", "llama3.2", 70, 30, 0)
-	// Requested but never resolved to a served model.
-	seedRequestLog(t, recent, "/v1/chat/completions", "cursor", "", "mystery", 10, 5, 0)
-	// Both counts zero: usage the engine never reported.
-	seedRequestLog(t, recent, "/v1/chat/completions", "cursor", "mystery", "mystery", 0, 0, 1)
-
-	// Excluded: outside the window.
-	seedRequestLog(t, old, "/v1/chat/completions", "claude-code", "qwen3:8b", "qwen3:8b", 99_999, 99_999, 0)
-	// Excluded: not a completion, and always zero tokens. Without the path
-	// filter these inflate request counts and look like free usage.
-	seedRequestLog(t, recent, "/v1/models", "claude-code", "", "", 0, 0, 0)
-	seedRequestLog(t, recent, "/v1/messages/count_tokens", "claude-code", "", "", 0, 0, 0)
-	// Excluded: a client deleted after the row was written still appears, but
-	// unregistered.
-	seedRequestLog(t, recent, "/v1/chat/completions", "legacy-bot", "qwen3:8b", "qwen3:8b", 0, 0, 0)
-
-	rows, err := getUsageByClient(cutoff)
-	if err != nil {
-		t.Fatalf("getUsageByClient: %v", err)
-	}
-
-	type key struct{ user, model string }
-	got := map[key]usageRow{}
-	for _, r := range rows {
-		got[key{r.UserName, r.Model}] = r
-	}
-
-	if _, ok := got[key{"claude-code", "qwen3:8b"}]; !ok {
-		t.Fatal("missing the claude-code/qwen3:8b aggregate")
-	}
-	if cc := got[key{"claude-code", "qwen3:8b"}]; cc.Requests != 2 || cc.InTokens != 1500 ||
-		cc.OutTokens != 300 || cc.Streamed != 1 || cc.Unreported != 0 {
-		t.Errorf("claude-code/qwen3:8b = %+v, want 2 req / 1500 in / 300 out / 1 streamed / 0 unreported", cc)
-	}
-	// The 48h-old row's 99,999 tokens must not be in any bucket.
-	for k, r := range got {
-		if r.InTokens >= 99_999 {
-			t.Errorf("bucket %v includes a row outside the window: %+v", k, r)
-		}
-	}
-
-	if lm := got[key{"claude-code", "llama3.2"}]; lm.Requests != 1 || lm.InTokens != 70 {
-		t.Errorf("claude-code/llama3.2 = %+v, want its own bucket of 1 req / 70 in", lm)
-	}
-
-	// Empty model_served falls back to model_requested.
-	if m := got[key{"cursor", "mystery"}]; m.Requests != 2 || m.InTokens != 10 || m.OutTokens != 5 ||
-		m.Unreported != 1 {
-		t.Errorf("cursor/mystery = %+v, want 2 req / 10 in / 5 out / 1 unreported", m)
-	}
-
-	for _, r := range rows {
-		if r.Model == "" {
-			t.Error("a bucket kept an empty model name instead of the fallback")
-		}
-		if r.UserName == "ghost" {
-			t.Error("ghost has no seeded rows")
-		}
-	}
-
-	// The path filter: three /v1/models-or-count_tokens rows and one zero-token
-	// completion. Request counts must exclude the former entirely.
-	var modelsPathRepr bool
-	for _, r := range rows {
-		if r.UserName == "claude-code" && r.Model == "(unknown)" {
-			modelsPathRepr = true
-		}
-	}
-	if modelsPathRepr {
-		t.Error("/v1/models rows were aggregated; the path filter is not holding")
-	}
-
-	// A deleted client's name survives the LEFT JOIN, unregistered.
-	var legacy *usageRow
-	for i := range rows {
-		if rows[i].UserName == "legacy-bot" {
-			legacy = &rows[i]
-		}
-	}
-	if legacy == nil {
-		t.Fatal("a deleted client's history vanished from the aggregate")
-	}
-	if legacy.UserID.Valid {
-		t.Error("a deleted client joined a users row anyway")
-	}
-	if legacy.Unreported != 1 {
-		t.Errorf("legacy-bot unreported = %d, want 1 for a zero-token row", legacy.Unreported)
-	}
-
-	// Registered clients do join, and carry their status for the panel.
-	if cc := got[key{"claude-code", "qwen3:8b"}]; !cc.UserID.Valid || cc.Status.String != "disabled" {
-		t.Errorf("claude-code join = %v/%q, want a valid id and the stored 'disabled' status",
-			cc.UserID, cc.Status.String)
-	}
-
-	// Ranked by total tokens, largest first.
-	if len(rows) < 2 {
-		t.Fatalf("got %d buckets, want several to rank", len(rows))
-	}
-	prev := 1 << 62
-	for _, r := range rows {
-		if total := r.InTokens + r.OutTokens; total > prev {
-			t.Errorf("buckets not ordered by descending tokens: %d after %d", total, prev)
-		} else {
-			prev = total
-		}
-	}
-}
-
 func TestUsagePanelRendersIntoTheDashboard(t *testing.T) {
 	initTemplates()
 	tmpl := tmpls["dashboard"]
@@ -294,7 +167,7 @@ func TestUsagePanelRendersIntoTheDashboard(t *testing.T) {
 		t.Fatal("dashboard template not registered")
 	}
 
-	panel := buildUsagePanel([]usageRow{
+	panel := buildUsagePanel([]store.UsageRow{
 		{UserName: "claude-code", Model: "qwen3-coder:30b", Requests: 142,
 			InTokens: 1_001_200, OutTokens: 244_900, Streamed: 120},
 		{UserName: "claude-code", Model: "llama3.2:latest", Requests: 33,
@@ -309,7 +182,7 @@ func TestUsagePanelRendersIntoTheDashboard(t *testing.T) {
 		EngineURLs:   map[string]string{"1": "http://127.0.0.1:8000"},
 		EngineStatus: map[string]bool{"1": true},
 		EngineModels: map[string][]string{"1": {"qwen3-coder:30b"}},
-		Users:        []User{{ID: 1, Name: "claude-code", Status: "active", RateLimit: 30}},
+		Users:        []store.User{{ID: 1, Name: "claude-code", Status: "active", RateLimit: 30}},
 		Usage:        panel,
 	})
 	if err != nil {
@@ -376,7 +249,7 @@ func TestAdminPanelShowsTokenUsage(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 
-	if err := createUser("claude-code", "k1", 30); err != nil {
+	if err := st.CreateUser("claude-code", "k1", 30); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	recent := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
@@ -439,7 +312,7 @@ func TestAdminPanelUsageEmptyWindow(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 
-	if err := createUser("idle-client", "k1", 10); err != nil {
+	if err := st.CreateUser("idle-client", "k1", 10); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	seedRequestLog(t, time.Now().UTC().Add(-48*time.Hour).Format(time.RFC3339),

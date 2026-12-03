@@ -1,11 +1,10 @@
-package main
+package store
 
 import (
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -26,7 +25,7 @@ import (
 // no separate counter, no new write on the request path beyond what already
 // happens. The check is a single indexed SUM query on the read pool.
 //
-// The users.quota_daily_tokens column is added by the db.go migration. A
+// The users.quota_daily_tokens column is added by the s.w.go migration. A
 // database that somehow predates it (initDB runs at every startup, so this is
 // defensive only) reads as unlimited: queries against the missing column
 // error, checkQuota fails open on that error, and the dashboard panel renders
@@ -46,7 +45,7 @@ func unlimitedQuota() QuotaStatus {
 	return QuotaStatus{Limit: 0, Used: 0, Remaining: -1, Period: "daily"}
 }
 
-// checkQuota returns the user's quota status. It is called on the request path
+// CheckQuota returns the user's quota status. It is called on the request path
 // before allowing a completion. If the user has exceeded their quota, the
 // handler should reject with 429 and a "quota exceeded" message.
 //
@@ -58,10 +57,10 @@ func unlimitedQuota() QuotaStatus {
 // over-budget user. The one failure that must not become log noise is the
 // pre-migration state, where the column does not exist yet and this would
 // warn on every single request.
-func checkQuota(userName string) QuotaStatus {
+func (s *Store) CheckQuota(userName string) QuotaStatus {
 	// Get the user's quota limit.
 	var limit int
-	err := dbRead.QueryRow(
+	err := s.r.QueryRow(
 		"SELECT quota_daily_tokens FROM users WHERE name = ?",
 		userName,
 	).Scan(&limit)
@@ -84,7 +83,7 @@ func checkQuota(userName string) QuotaStatus {
 	// only dilute the window.
 	midnight := time.Now().UTC().Truncate(24 * time.Hour)
 	var used int
-	err = dbRead.QueryRow(
+	err = s.r.QueryRow(
 		"SELECT COALESCE(SUM(in_tokens + out_tokens), 0) FROM request_logs WHERE user_name = ? AND ts >= ? AND path IN ('/v1/chat/completions', '/v1/messages')",
 		userName, midnight.Format(time.RFC3339),
 	).Scan(&used)
@@ -111,87 +110,61 @@ func isMissingColumn(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no such column")
 }
 
-// quotaExceeded reports whether the user should be rejected.
-func (q QuotaStatus) quotaExceeded() bool {
+// Exceeded reports whether the user should be rejected.
+func (q QuotaStatus) Exceeded() bool {
 	return q.Limit > 0 && q.Remaining <= 0
 }
 
 // SetQuota updates a user's daily token quota. 0 = unlimited.
 // Called from handleSetQuota in handlers.go (admin UI).
-func SetQuota(userName string, dailyTokens int) error {
+func (s *Store) SetQuota(userName string, dailyTokens int) error {
 	if dailyTokens < 0 {
 		return fmt.Errorf("quota cannot be negative")
 	}
-	_, err := db.Exec("UPDATE users SET quota_daily_tokens = ? WHERE name = ?", dailyTokens, userName)
+	_, err := s.w.Exec("UPDATE users SET quota_daily_tokens = ? WHERE name = ?", dailyTokens, userName)
 	return err
 }
 
 // GetQuota returns the user's current daily token quota limit.
-func GetQuota(userName string) (int, error) {
+func (s *Store) GetQuota(userName string) (int, error) {
 	var limit int
-	err := dbRead.QueryRow("SELECT quota_daily_tokens FROM users WHERE name = ?", userName).Scan(&limit)
+	err := s.r.QueryRow("SELECT quota_daily_tokens FROM users WHERE name = ?", userName).Scan(&limit)
 	return limit, err
 }
 
-// ─────────────────────────────── Dashboard quota display ──────────────────────
+// ─────────────────────────────── Dashboard quota figures ──────────────────────
 
-// QuotaRow is one user's quota state for the dashboard table.
-type QuotaRow struct {
+// QuotaUsage is one user's daily quota and what they have used of it today.
+type QuotaUsage struct {
 	Name      string
 	Limit     int
 	Used      int
 	Remaining int
-	Bar       string // quantized qb-* class, see quotaBarClass
 }
 
-// quotaBarClass maps a user's consumed fraction of the daily budget to one of
-// eleven fixed widths, the same quantized-class trick as usageBarClass:
-// static_css_test forbids style attributes in templates, and a data-driven
-// width would have to be a style attribute, so Go picks the class and the
-// stylesheet already knows every width.
-//
-// Unlike usageBarClass there is no 10% floor for the smallest non-zero value.
-// That floor exists because usage bars rank clients against each other — the
-// smallest spender still has to be visibly present. A quota bar is an
-// absolute gauge of one user's budget, where the fraction itself is the
-// signal: 3% consumed is 97% fine, and a bar pinned at 10% would read as a
-// problem that does not exist.
-func quotaBarClass(used, limit int) string {
-	if limit <= 0 {
-		return "qb-0"
-	}
-	pct := used * 100 / limit
-	pct -= pct % 10 // floor to the class grid; a gauge must never overstate
-	if pct > 100 {
-		pct = 100
-	}
-	return "qb-" + strconv.Itoa(pct)
-}
-
-// buildQuotaRows assembles the quota panel data for the dashboard.
+// DailyQuotas assembles the quota panel figures for the dashboard.
 // One query per user (the dashboard has at most a few dozen users).
-// Wired into DashboardData.QuotaRows by handleAdminPanel (handlers.go).
 //
 // The result is nil — not an empty slice — when there is nothing to show,
 // which is what the template's {{if .QuotaRows}} tests: unlimited users do
 // not get rows, so a fully unlimited fleet renders no panel at all.
-func buildQuotaRows(users []User) []QuotaRow {
-	// users.quota_daily_tokens is added by the db.go migration. Probe the
+func (s *Store) DailyQuotas(users []User) []QuotaUsage {
+	// users.quota_daily_tokens is added by the s.w.go migration. Probe the
 	// schema once up front so a database that predates it reads as "panel
 	// not applicable" instead of one SQL error per user per page load. The pragma_table_info call is the codebase's own column-check
 	// pattern (see request_detail_test).
 	var haveQuotaCol int
-	if err := dbRead.QueryRow(
+	if err := s.r.QueryRow(
 		`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'quota_daily_tokens'`,
 	).Scan(&haveQuotaCol); err != nil || haveQuotaCol == 0 {
 		return nil
 	}
 
 	midnight := time.Now().UTC().Truncate(24 * time.Hour)
-	rows := make([]QuotaRow, 0, len(users))
+	rows := make([]QuotaUsage, 0, len(users))
 	for _, u := range users {
 		limit := 0
-		if err := dbRead.QueryRow(
+		if err := s.r.QueryRow(
 			"SELECT quota_daily_tokens FROM users WHERE id = ?",
 			u.ID,
 		).Scan(&limit); err != nil {
@@ -206,7 +179,7 @@ func buildQuotaRows(users []User) []QuotaRow {
 		}
 
 		var used int
-		if err := dbRead.QueryRow(
+		if err := s.r.QueryRow(
 			"SELECT COALESCE(SUM(in_tokens + out_tokens), 0) FROM request_logs WHERE user_name = ? AND ts >= ? AND path IN ('/v1/chat/completions', '/v1/messages')",
 			u.Name, midnight.Format(time.RFC3339),
 		).Scan(&used); err != nil {
@@ -221,12 +194,11 @@ func buildQuotaRows(users []User) []QuotaRow {
 		if remaining < 0 {
 			remaining = 0
 		}
-		rows = append(rows, QuotaRow{
+		rows = append(rows, QuotaUsage{
 			Name:      u.Name,
 			Limit:     limit,
 			Used:      used,
 			Remaining: remaining,
-			Bar:       quotaBarClass(used, limit),
 		})
 	}
 	return rows

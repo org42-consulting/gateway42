@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"context"
@@ -63,7 +63,7 @@ var ftsPairs = [][2]string{
 // INSERT trigger keeping each FTS index in step.
 func seedFTSRows(t *testing.T, userName string) (uid int) {
 	t.Helper()
-	if err := createUser(userName, "k-"+userName, 10); err != nil {
+	if err := st.CreateUser(userName, "k-"+userName, 10); err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
 	if err := db.QueryRow("SELECT id FROM users WHERE name = ?", userName).Scan(&uid); err != nil {
@@ -97,7 +97,7 @@ func TestFTSConsistencyCleanOnConsistentDatabase(t *testing.T) {
 		}
 	}
 
-	checkFTSConsistency()
+	st.checkFTSConsistency()
 
 	for _, p := range ftsPairs {
 		if main, fts := ftsRows(t, p[0]), ftsRows(t, p[1]); fts != main {
@@ -150,7 +150,7 @@ func TestFTSConsistencyDetectsDrift(t *testing.T) {
 		}
 	}
 
-	checkFTSConsistency()
+	st.checkFTSConsistency()
 
 	out := logs.String()
 	for _, p := range ftsPairs {
