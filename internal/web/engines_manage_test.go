@@ -57,22 +57,27 @@ func TestEnginesManageTab(t *testing.T) {
 	}
 }
 
-// TestEnginesEmptyStateOffersAddForm: with no oMLX engine the page offers the
-// engine list and the add form itself, instead of sending the admin to Settings.
+// TestEnginesEmptyStateOffersAddForm: with no engine the page offers the add
+// form itself, instead of sending the admin to Settings; the Manage engines
+// tab lists an OpenAI-compatible engine alongside the form.
 func TestEnginesEmptyStateOffersAddForm(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
+	useEngines(t, nil, map[int]engine.Engine{})
+	body := serveEngines(t, adminGet(t, "/admin/engines")).Body.String()
+	if !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(body, "No engine configured") {
+		t.Error("/admin/engines: empty state lacks the add form")
+	}
+	if strings.Contains(body, `href="/admin/settings-page">Open Settings`) {
+		t.Error("/admin/engines: empty state still sends the admin to Settings")
+	}
+
 	cc := engine.Config{ID: 2, Name: "cloud", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1"}
 	useEngines(t, []engine.Config{cc}, map[int]engine.Engine{2: engine.NewAdapter(cc, 2)})
-	for _, p := range []string{"/admin/engines", "/admin/engines/manage"} {
-		body := serveEngines(t, adminGet(t, p)).Body.String()
-		if !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(between(body, `aria-labelledby="eng-list-h"`, `</section>`), "cloud") {
-			t.Errorf("%s: empty state lacks the add form or the engine list", p)
-		}
-		if strings.Contains(body, `href="/admin/settings-page">Open Settings`) {
-			t.Errorf("%s: empty state still sends the admin to Settings", p)
-		}
+	body = serveEngines(t, adminGet(t, "/admin/engines/manage")).Body.String()
+	if !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(between(body, `aria-labelledby="eng-list-h"`, `</section>`), "cloud") {
+		t.Error("/admin/engines/manage: lacks the add form or the engine list")
 	}
 }
 

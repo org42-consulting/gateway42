@@ -1901,7 +1901,8 @@ label.search-label {
 }
 
 .ov-main,
-.ov-grid > .ov-card:has(#ov-models-h) {
+.ov-grid > .ov-card:has(#ov-models-h),
+.ov-grid > .ov-card:has(#ov-turns-h) {
     grid-column: 1 / -1;
 }
 

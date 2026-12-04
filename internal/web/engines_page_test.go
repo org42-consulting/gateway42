@@ -62,7 +62,7 @@ func serveEngines(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestEnginesPageRendersOMLXTabsOnly(t *testing.T) {
+func TestEnginesPageRendersEveryEngineTab(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
@@ -73,8 +73,14 @@ func TestEnginesPageRendersOMLXTabsOnly(t *testing.T) {
 	}
 	body := rec.Body.String()
 	tabs := between(body, `class="engine-tabs"`, `</nav>`)
-	if !strings.Contains(tabs, "studio") || strings.Contains(tabs, "cloud") {
-		t.Errorf("tabs = %q: want the oMLX engine only", tabs)
+	if !strings.Contains(tabs, "studio") || !strings.Contains(tabs, "cloud") {
+		t.Errorf("tabs = %q: want the oMLX and the OpenAI-compatible engine", tabs)
+	}
+	if !strings.Contains(between(body, `class="engine-tabs"`, `</nav>`), `engine=1" class="engine-tab active"`) {
+		t.Error("the oMLX engine is not selected first")
+	}
+	if !strings.Contains(between(body, `aria-label="Engine views"`, `</nav>`), "/admin/engines/models") {
+		t.Error("the oMLX engine lacks its Models tab")
 	}
 	for _, want := range []string{"avg since start", "0.7.3", "qwen3-32b-4bit", "27.0 GB", "54.0 GB", "Apple M3 Ultra", `href="/admin/engines"`} {
 		if !strings.Contains(body, want) {
@@ -91,7 +97,7 @@ func TestEnginesPageUnknownEngineFallsBack(t *testing.T) {
 	withSessionStore(t)
 	initTemplates()
 	withLiveEngines(t, newLiveOMLX(t))
-	for _, q := range []string{"99", "2", "x"} {
+	for _, q := range []string{"99", "x"} {
 		rec := serveEngines(t, adminGet(t, "/admin/engines?engine="+q))
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `data-engine-id="1"`) {
 			t.Errorf("?engine=%s: status %d, first oMLX engine not selected", q, rec.Code)
@@ -99,15 +105,85 @@ func TestEnginesPageUnknownEngineFallsBack(t *testing.T) {
 	}
 }
 
-func TestEnginesPageEmptyState(t *testing.T) {
+// newLiveMTPLX is an MTPLX server: /health and /metrics in JSON, one model.
+func newLiveMTPLX(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			w.Write([]byte(`{"ok":true,"generation_mode":"mtp","active_requests":0,"requests_completed":41,"requests_cancelled":0,
+				"idle_seconds":30,"chip":"Apple M4 Max","unified_memory_bytes":137438953472,"startup":{"started_at":1796376215},
+				"memory_plan":{"model_weights_bytes":20161820584},"metal_memory_caps":{"memory_limit_bytes":96636764160}}`))
+		case "/metrics":
+			w.Write([]byte(`{"latest":{"prompt_tokens":17,"cached_tokens":0,"completion_tokens":16,"decode_tok_s":74.5,"prefill_tok_s":53.3,
+				"ttft_s":0.366,"finish_reason":"length","completed_at_s":1796377219,"active_memory_bytes":20330174232,"peak_memory_bytes":21722934356},
+				"recent":[{"prompt_tokens":17,"cached_tokens":0,"completion_tokens":16,"decode_tok_s":74.5,"prefill_tok_s":53.3,"ttft_s":0.366,
+				"accepted_drafts":11,"drafted_tokens":13}]}`))
+		case "/v1/models":
+			w.Write([]byte(`{"data":[{"id":"mtplx-inkling-2-mini"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// An OpenAI-compatible engine gets its own tab and a live overview, with
+// the oMLX-only tabs hidden.
+func TestEnginesPageOpenAICompatOverview(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
-	cc := engine.Config{ID: 2, Name: "cloud", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1"}
-	useEngines(t, []engine.Config{cc}, map[int]engine.Engine{2: engine.NewAdapter(cc, 2)})
-	rec := serveEngines(t, adminGet(t, "/admin/engines"))
-	if !strings.Contains(rec.Body.String(), "change its type to oMLX") {
-		t.Errorf("empty state lacks the wrong-type hint: %s", rec.Body)
+	om := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: newLiveOMLX(t).URL, APIKey: liveKey}
+	mt := engine.Config{ID: 2, Name: "mtplx", Type: engine.TypeOpenAICompat, BaseURL: newLiveMTPLX(t).URL}
+	useEngines(t, []engine.Config{om, mt}, map[int]engine.Engine{1: engine.NewAdapter(om, 2), 2: engine.NewAdapter(mt, 2)})
+
+	rec := serveEngines(t, adminGet(t, "/admin/engines?engine=2"))
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `data-engine-id="2"`) {
+		t.Fatal("?engine=2 does not select the OpenAI-compatible engine")
+	}
+	views := between(body, `aria-label="Engine views"`, `</nav>`)
+	for _, gone := range []string{"/admin/engines/models", "/admin/engines/usage", "/admin/engines/config", "/admin/engines/service"} {
+		if strings.Contains(views, gone) {
+			t.Errorf("view tabs offer the oMLX-only %s", gone)
+		}
+	}
+	ov := between(body, `id="engine-overview"`, `id="ov-checks-h"`)
+	for _, want := range []string{"MTPLX", "74 <small>tok/s", "53 <small>tok/s", "Requests", "366 <small>ms", "17 → 16",
+		"41 completed", "MTP drafts accepted 85%", "mtplx-inkling-2-mini", "20.3 GB", "96.6 GB", "Apple M4 Max · 128 GB", "last 1 request"} {
+		if !strings.Contains(ov, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if strings.Contains(ov, "Waiting") || strings.Contains(ov, "GPU cores") {
+		t.Error("overview shows oMLX-only figures")
+	}
+
+	// The header: figures, but no oMLX service controls.
+	head := serveEngines(t, adminGet(t, "/admin/engines/2/header")).Body.String()
+	if !strings.Contains(head, "Running") || !strings.Contains(head, "MTPLX") || strings.Contains(head, `data-svc="start"`) {
+		t.Errorf("header = %s", head)
+	}
+}
+
+// The oMLX-only tabs send an OpenAI-compatible engine to its Overview.
+func TestEnginesOMLXOnlyTabsRedirectOpenAICompat(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withLiveEngines(t, newLiveOMLX(t))
+	for _, tab := range []string{"models", "usage", "config", "service"} {
+		rec := serveEngines(t, adminGet(t, "/admin/engines/"+tab+"?engine=2"))
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/admin/engines?engine=2" {
+			t.Errorf("%s: %d %q", tab, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := serveEngines(t, adminGet(t, "/admin/engines/manage?engine=2")); rec.Code != 200 {
+		t.Errorf("manage: status %d", rec.Code)
 	}
 }
 
@@ -153,15 +229,25 @@ func TestOverviewFragment(t *testing.T) {
 	}
 }
 
-func TestOverviewNonOMLX404(t *testing.T) {
+// An unknown engine is a 404; an OpenAI-compatible one that is down still
+// has an overview, saying so.
+func TestOverviewUnknownEngine404(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
 	withLiveEngines(t, newLiveOMLX(t))
-	for _, p := range []string{"/admin/engines/2/overview.json", "/admin/engines/99/overview.json", "/admin/engines/2/overview"} {
+	for _, p := range []string{"/admin/engines/99/overview.json", "/admin/engines/99/overview", "/admin/engines/99/header"} {
 		if rec := serveEngines(t, adminGet(t, p)); rec.Code != 404 {
 			t.Errorf("%s: status %d, want 404", p, rec.Code)
 		}
+	}
+	rec := serveEngines(t, adminGet(t, "/admin/engines/2/overview.json"))
+	var o omlx.Overview
+	if err := json.Unmarshal(rec.Body.Bytes(), &o); err != nil || rec.Code != 200 {
+		t.Fatalf("engine 2: %d %v", rec.Code, err)
+	}
+	if o.State != omlx.StateDown || o.Kind != omlx.KindOpenAICompat {
+		t.Errorf("engine 2 = %q %q, want down openai_compat", o.State, o.Kind)
 	}
 }
 
