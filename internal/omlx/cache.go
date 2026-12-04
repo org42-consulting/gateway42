@@ -13,7 +13,7 @@ import (
 const staleGrace = 500 * time.Millisecond
 
 // Cache holds each engine's last Overview for a short TTL, so several open
-// Engines pages and the dashboard tile cost oMLX at most one round of calls
+// Engines pages and the dashboard tile cost an engine at most one round of calls
 // per engine per TTL. Concurrent callers for the same engine share one fetch.
 // When an engine goes down, its overview keeps the last running values,
 // marked Stale, so the page shows what was last known rather than zeros.
@@ -61,7 +61,11 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 		c.inflight[id] = done
 		started := c.gen[id]
 		go func() {
-			o := Snapshot(context.Background(), id, name, a)
+			snap := Snapshot
+			if a.Config().Type != engine.TypeOMLX {
+				snap = CompatSnapshot
+			}
+			o := snap(context.Background(), id, name, a)
 			c.mu.Lock()
 			c.expired[id] = c.gen[id] != started
 			if o.State == StateRunning {

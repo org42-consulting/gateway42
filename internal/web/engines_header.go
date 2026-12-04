@@ -1,6 +1,7 @@
 package web
 
 import (
+	"gateway42/internal/engine"
 	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/omlx"
@@ -32,13 +33,16 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.Atoi(mux.Vars(r)["id"])
-	a := ws.engines.OMLXEngine(id)
+	a := ws.engineAdapter(id)
 	if a == nil {
-		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "not an oMLX engine"})
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "no such engine"})
 		return
 	}
 	o, _ := ws.overviewFor(r.Context(), id)
-	v := HeaderView{O: o, Port: portOf(a.Config().BaseURL), Local: host.IsLocalURL(a.Config().BaseURL)}
+	// The supervisor and its controls are oMLX's launchd service: another
+	// engine on this Mac gets the figures only.
+	local := a.Config().Type == engine.TypeOMLX && host.IsLocalURL(a.Config().BaseURL)
+	v := HeaderView{O: o, Port: portOf(a.Config().BaseURL), Local: local}
 	if v.Local {
 		v.Svc = ws.serviceView(r, id, v.Port)
 		v.Svc.Up = v.Answering()

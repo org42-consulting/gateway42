@@ -1,4 +1,6 @@
-{{/* Engines page: live load and memory of each oMLX engine (engines_page.go).
+{{/* Engines page: live load and memory of each engine (engines_page.go).
+     oMLX engines get every tab; other OpenAI-compatible engines the
+     Overview and the Manage engines tab (Kind "openai_compat").
      "engine-overview" is also served alone at /admin/engines/{id}/overview,
      which the auto-refresh swaps in, so the first render and every refresh
      come from this one template. */}}
@@ -7,7 +9,7 @@
 <section class="dash-head">
     <div class="dash-head-text">
         <p class="eyebrow dash-eyebrow">Admin · engines</p>
-        <h1 class="page-title">Live load and memory, <em>straight from oMLX.</em></h1>
+        <h1 class="page-title">Live load and memory, <em>straight from the engines.</em></h1>
     </div>
 </section>
 
@@ -17,26 +19,28 @@
 
 {{if .Empty}}
 <div class="card card-stack-gap">
-    <h2>No oMLX engine</h2>
+    <h2>No engine</h2>
     <p class="section-desc flush">{{.Empty}}</p>
 </div>
 {{template "manage-tab" .}}
 {{else}}
-<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-label="oMLX engine">
-    <nav class="engine-tabs" aria-label="oMLX engines">
+<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-label="Engine">
+    <nav class="engine-tabs" aria-label="Engines">
         {{range .Tabs}}
         <a href="{{$.TabPath}}?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
         {{end}}
     </nav>
-    <div id="eng-head-body" aria-busy="true"><p class="text-hint">Reading oMLX…</p></div>
+    <div id="eng-head-body" aria-busy="true"><p class="text-hint">Reading the engine…</p></div>
     <p id="svc-flash" class="models-flash eh-flash" role="status" aria-live="polite"></p>
     <div id="svc-confirm" class="svc-confirm" hidden></div>
 </section>
 <nav class="view-tabs" aria-label="Engine views">
     <a href="/admin/engines?engine={{.Selected}}" class="view-tab{{if eq .Tab "overview"}} active{{end}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>
+    {{if .OMLX}}
     <a href="/admin/engines/models?engine={{.Selected}}" class="view-tab{{if eq .Tab "models"}} active{{end}}"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>
     <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
     <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
+    {{end}}
     {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
     <a href="/admin/engines/manage?engine={{.Selected}}" class="view-tab view-tab-all{{if eq .Tab "manage"}} active{{end}}"{{if eq .Tab "manage"}} aria-current="page"{{end}}>Manage engines</a>
 </nav>
@@ -170,14 +174,14 @@
 <div class="eh{{if .O.Stale}} is-stale{{end}}">
     <div class="eh-id">
         <span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
-        <span class="eh-line">{{with .O.Version}}v{{.}} · {{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}up {{dur .O.UptimeSeconds}} · {{end}}{{if .Local}}{{with .Svc.Active}}{{.Noun}} · {{end}}{{end}}port {{.Port}}</span>
+        <span class="eh-line">{{with .O.Server}}{{.}} · {{end}}{{with .O.Version}}v{{.}} · {{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}up {{dur .O.UptimeSeconds}} · {{end}}{{if .Local}}{{with .Svc.Active}}{{.Noun}} · {{end}}{{end}}port {{.Port}}</span>
         {{if eq .O.State "auth"}}<span class="eh-note">Check the engine's API key in Settings.</span>{{end}}
         {{if .O.Stale}}<span class="eh-note">Figures from {{.O.LastOKAt.Format "15:04:05"}}, when it last answered.</span>{{end}}
     </div>
     <div class="eh-kpis" role="list">
         <div class="eh-kpi" role="listitem"><span class="eh-label">Active</span><span class="eh-value">{{.O.Active}}</span></div>
-        <div class="eh-kpi" role="listitem"><span class="eh-label">Generation</span><span class="eh-value">{{printf "%.0f" .O.GenTPS}} <small>tok/s</small></span></div>
-        <div class="eh-kpi" role="listitem"><span class="eh-label">Model memory</span><span class="eh-value">{{if .O.MemCeiling}}{{pctOf .O.MemUsed .O.MemCeiling}}<small>%</small>{{else}}—{{end}}</span></div>
+        <div class="eh-kpi" role="listitem"><span class="eh-label">Generation</span><span class="eh-value">{{if .O.RatesKnown}}{{printf "%.0f" .O.GenTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
+        <div class="eh-kpi" role="listitem"><span class="eh-label">{{if eq .O.Kind "openai_compat"}}Memory{{else}}Model memory{{end}}</span><span class="eh-value">{{if .O.MemCeiling}}{{pctOf .O.MemUsed .O.MemCeiling}}<small>%</small>{{else}}—{{end}}</span></div>
     </div>
     {{if .Local}}{{with .Svc.Active}}
     <div class="eh-actions">
@@ -203,21 +207,24 @@
         <span class="ov-dot ov-{{.State}}" aria-hidden="true"></span>
         <strong>{{if eq .State "running"}}Running{{else if eq .State "auth"}}Key rejected — check the engine's API key in Settings{{else}}Not answering{{end}}</strong>
         {{if .Stale}}<span class="text-hint">· dimmed: last values from {{.LastOKAt.Format "15:04:05"}}</span>
-        {{else if .Version}}<span class="text-hint">v{{.Version}} · up {{dur .UptimeSeconds}}</span>{{end}}
+        {{else if or .Version .Server .UptimeSeconds}}<span class="text-hint">{{with .Server}}{{.}} · {{end}}{{with .Version}}v{{.}} · {{end}}{{if .UptimeSeconds}}up {{dur .UptimeSeconds}}{{end}}</span>{{end}}
     </div>
 
+    {{$compat := eq .Kind "openai_compat"}}
     <div class="ov-load" role="list">
         <div class="ov-stat" role="listitem"><span class="ov-label">Active</span><span class="ov-value">{{.Active}}</span></div>
-        <div class="ov-stat" role="listitem"><span class="ov-label">Waiting</span><span class="ov-value">{{.Waiting}}</span></div>
-        <div class="ov-stat" role="listitem"><span class="ov-label">Generation</span><span class="ov-value">{{printf "%.0f" .GenTPS}} <small>tok/s</small></span></div>
-        <div class="ov-stat" role="listitem"><span class="ov-label">Prefill</span><span class="ov-value">{{printf "%.0f" .PrefillTPS}} <small>tok/s</small></span></div>
-        <div class="ov-stat" role="listitem"><span class="ov-label">Cache hits</span><span class="ov-value">{{printf "%.0f" .CachePct}}<small>%</small></span></div>
+        {{if not $compat}}<div class="ov-stat" role="listitem"><span class="ov-label">Waiting</span><span class="ov-value">{{.Waiting}}</span></div>{{end}}
+        <div class="ov-stat" role="listitem"><span class="ov-label">Generation</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .GenTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Prefill</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .PrefillTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Cache hits</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .CachePct}}<small>%</small>{{else}}—{{end}}</span></div>
     </div>
-    <p class="text-hint ov-note">Tok/s and cache hits are averages since the server started (avg since start); active and waiting are now.</p>
+    {{if not $compat}}<p class="text-hint ov-note">Tok/s and cache hits are averages since the server started (avg since start); active and waiting are now.</p>
+    {{else if .RatesKnown}}<p class="text-hint wraps ov-note">Tok/s and cache hits are averages over the last {{.Turns.Count}} request{{if ne .Turns.Count 1}}s{{end}} the engine recorded; active is now.</p>
+    {{else}}<p class="text-hint wraps ov-note">This engine reports no request speeds{{if .Turns}} yet: they appear after its first request{{else}} (no JSON <code>/metrics</code>){{end}}.</p>{{end}}
 
     <div class="ov-mem">
         <div class="ov-mem-head">
-            <span class="ov-label">Model memory</span>
+            <span class="ov-label">{{if $compat}}Memory{{else}}Model memory{{end}}</span>
             <span>{{if .MemCeiling}}{{bytes .MemUsed}} / {{bytes .MemCeiling}} · {{pctOf .MemUsed .MemCeiling}}%{{else if .MemUsed}}{{bytes .MemUsed}}{{else}}—{{end}}
                 {{if .PressureEnabled}}<span class="text-hint">· pressure {{.PressureLevel}}</span>{{end}}</span>
         </div>
@@ -227,32 +234,56 @@
             {{if and .PressureEnabled .HardBytes}}<span class="mem-mark is-hard" data-left="{{pctOf .HardBytes .MemCeiling}}" title="hard limit {{bytes .HardBytes}}"></span>{{end}}
         </div>
         {{if .PressureEnabled}}<p class="text-hint ov-limits">Soft limit {{bytes .SoftBytes}} · hard limit {{bytes .HardBytes}}</p>{{end}}
+        {{if and $compat .MemUsed}}<p class="text-hint wraps ov-limits">{{if .Turns}}{{with .Turns.Last}}Active memory after the last request (peak {{bytes .PeakMemory}}){{else}}Model weights{{end}}{{else}}Model weights{{end}}{{if .MemCeiling}}, against the engine's memory limit{{end}}.</p>{{end}}
     </div>
 </section>
 
+{{with .Turns}}
+<section class="card ov-card" aria-labelledby="ov-turns-h">
+    <h2 id="ov-turns-h" class="ov-card-h">Requests</h2>
+    {{with .Last}}
+    <div class="ov-load" role="list" aria-label="Last request">
+        <div class="ov-stat" role="listitem"><span class="ov-label">Last: decode</span><span class="ov-value">{{printf "%.0f" .DecodeTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Prefill</span><span class="ov-value">{{printf "%.0f" .PrefillTPS}} <small>tok/s</small></span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">First token</span><span class="ov-value">{{printf "%.0f" .TTFTMS}} <small>ms</small></span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Tokens in → out</span><span class="ov-value">{{.PromptTokens}} → {{.CompletionTokens}}</span></div>
+    </div>
+    <p class="text-hint wraps ov-note">Last request{{with $.Turns.SinceLast}} {{dur .}} ago{{end}}: {{.PromptTokens}} prompt tokens, {{.CachedTokens}} from cache{{with .FinishReason}}, finished on <code>{{.}}</code>{{end}}.</p>
+    {{else}}<p class="text-hint">No request served since the engine started.</p>{{end}}
+    <p class="text-hint wraps ov-note">
+        {{if .CountsKnown}}{{.Completed}} completed{{if .Cancelled}} · {{.Cancelled}} cancelled{{end}} since start{{end}}
+        {{if .Count}} · first token in {{printf "%.0f" .AvgTTFTMS}} ms on average over the last {{.Count}}{{end}}
+        {{if .Drafted}} · MTP drafts accepted {{printf "%.0f" .AcceptPct}}%{{end}}
+        {{with .GenerationMode}} · mode <code>{{.}}</code>{{end}}
+        {{if .ContextWindow}} · context {{.ContextLabel}} tokens{{end}}
+        {{with .Thermal}} · thermal {{.}}{{end}}
+    </p>
+</section>
+{{end}}
+
 <section class="card ov-card" aria-labelledby="ov-models-h">
-    <h2 id="ov-models-h" class="ov-card-h">Loaded models</h2>
+    <h2 id="ov-models-h" class="ov-card-h">{{if $compat}}Models{{else}}Loaded models{{end}}</h2>
     {{if .Models}}
     <ul class="ov-models">
         {{range .Models}}
         <li>
             <span class="ov-model-id">{{.ID}}</span>
-            <span class="text-hint">{{bytes .ResidentBytes}}</span>
+            {{if .ResidentBytes}}<span class="text-hint">{{bytes .ResidentBytes}}</span>{{end}}
             {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}
-            <span class="ov-model-state">{{if .Loading}}loading… {{dur .LoadingForSec}}{{else if or .Active .Waiting}}generating {{.Generating}} · prefilling {{.Prefilling}}{{if .Waiting}} · waiting {{.Waiting}}{{end}}{{else}}idle {{dur .IdleSeconds}}{{end}}</span>
+            <span class="ov-model-state">{{if .Listed}}served{{else if and $compat .Active}}serving {{.Active}}{{else if .Loading}}loading… {{dur .LoadingForSec}}{{else if or .Active .Waiting}}generating {{.Generating}} · prefilling {{.Prefilling}}{{if .Waiting}} · waiting {{.Waiting}}{{end}}{{else}}idle {{dur .IdleSeconds}}{{end}}</span>
         </li>
         {{end}}
     </ul>
     {{else if index .Errors "models"}}
     <p class="text-hint">{{index .Errors "models"}}</p>
     {{else}}
-    <p class="text-hint">No model in memory.</p>
+    <p class="text-hint">{{if $compat}}No model listed.{{else}}No model in memory.{{end}}</p>
     {{end}}
 </section>
 
 <section class="card ov-card" aria-labelledby="ov-device-h">
     <h2 id="ov-device-h" class="ov-card-h">Device</h2>
-    {{with .Device}}<p class="ov-device">{{.ChipName}} · {{.MemoryGB}} GB · {{.GPUCores}} GPU cores</p>
+    {{with .Device}}<p class="ov-device">{{.ChipName}}{{if .MemoryGB}} · {{.MemoryGB}} GB{{end}}{{if .GPUCores}} · {{.GPUCores}} GPU cores{{end}}</p>
     {{else}}<p class="text-hint">{{or (index $.Errors "device") "—"}}</p>{{end}}
 </section>
 

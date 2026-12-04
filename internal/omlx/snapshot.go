@@ -50,15 +50,22 @@ type LoadedModel struct {
 	Prefilling    int     `json:"prefilling"`
 	Generating    int     `json:"generating"`
 	IdleSeconds   float64 `json:"idle_seconds"`
+	// Listed is set for a model the engine lists in /v1/models without
+	// saying what it is doing (OpenAI-compatible engines).
+	Listed bool `json:"listed,omitempty"`
 }
 
-// Overview is one oMLX engine's live state, as the Engines page shows it.
+// Overview is one engine's live state, as the Engines page shows it: an
+// oMLX engine's from Snapshot, any other OpenAI-compatible one's from
+// CompatSnapshot (Kind says which).
 // A section whose endpoint failed is left zero and explained in Errors
 // (keys: "status", "activity", "models", "device"); one failure never
 // blanks the rest.
 type Overview struct {
 	EngineID      int       `json:"engine_id"`
 	EngineName    string    `json:"engine_name"`
+	Kind          string    `json:"kind"`             // KindOMLX or KindOpenAICompat
+	Server        string    `json:"server,omitempty"` // the server software, when recognised ("MTPLX")
 	FetchedAt     time.Time `json:"fetched_at"`
 	State         State     `json:"state"`
 	Version       string    `json:"version"`
@@ -69,6 +76,10 @@ type Overview struct {
 	GenTPS     float64 `json:"gen_tps"`     // average since server start
 	PrefillTPS float64 `json:"prefill_tps"` // average since server start
 	CachePct   float64 `json:"cache_pct"`   // 0-100, average since server start
+	// RatesKnown is set when the engine reported the three figures above.
+	// oMLX averages them since it started; an OpenAI-compatible engine
+	// over its recent requests (Turns.Count).
+	RatesKnown bool `json:"rates_known"`
 
 	MemUsed         int64    `json:"mem_used"`
 	MemCeiling      int64    `json:"mem_ceiling"`
@@ -82,6 +93,8 @@ type Overview struct {
 	// last values read while it was running, from LastOKAt (see Cache).
 	Stale    bool      `json:"stale,omitempty"`
 	LastOKAt time.Time `json:"last_ok_at,omitzero"`
+
+	Turns *TurnStats `json:"turns,omitempty"` // OpenAI-compatible engines that report requests
 
 	Models []LoadedModel     `json:"models"`
 	Device *DeviceInfo       `json:"device"`
@@ -190,7 +203,7 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 	}
 	wg.Wait()
 
-	o := Overview{EngineID: id, EngineName: name, FetchedAt: time.Now(), Errors: map[string]string{}}
+	o := Overview{EngineID: id, EngineName: name, Kind: KindOMLX, FetchedAt: time.Now(), Errors: map[string]string{}}
 	o.Checks = []Check{
 		calls["health"].check("/health"),
 		calls["v1models"].check("/v1/models"),
@@ -216,6 +229,7 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 	}
 
 	if calls["status"].err == nil {
+		o.RatesKnown = true
 		o.Version, o.UptimeSeconds = st.Version, st.UptimeSeconds
 		o.Active, o.Waiting = st.ActiveRequests, st.WaitingRequests
 		o.GenTPS, o.PrefillTPS, o.CachePct = st.AvgGenerationTPS, st.AvgPrefillTPS, st.CacheEfficiency

@@ -15,10 +15,12 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// The Engines page: live load and memory of each oMLX engine (phase 1 of the
+// The Engines page: live load and memory of each engine (phase 1 of the
 // oMLX control plane, docs/superpowers/specs/2026-12-03-omlx-control-plane-design.md).
+// oMLX engines get every tab; other OpenAI-compatible engines get the
+// Overview, read from the routes they share (omlx.CompatSnapshot).
 
-// overviewBudget bounds how long a page or fragment waits on oMLX. Snapshot
+// overviewBudget bounds how long a page or fragment waits on an engine. Snapshot
 // bounds each call to 2s on its own; this is the backstop for the request.
 const overviewBudget = 3 * time.Second
 
@@ -26,14 +28,15 @@ const overviewBudget = 3 * time.Second
 type EnginesData struct {
 	BaseData
 	Tab      string          // "overview", "models", "usage", "config", "service" or "manage"
-	Tabs     []engine.Config // oMLX engines only
-	Selected int             // engine ID; 0 when there is no oMLX engine
-	Overview *omlx.Overview  // Overview tab; nil when there is no oMLX engine
+	Tabs     []engine.Config // every OpenAI-compatible engine, oMLX or not
+	Selected int             // engine ID; 0 when there is no engine
+	OMLX     bool            // the selected engine is oMLX: show its oMLX-only tabs
+	Overview *omlx.Overview  // Overview tab; nil when there is no engine
 	Models   *ModelsView     // Models tab
 	Usage    *UsageView      // Usage tab
 	Manage   *ManageView     // Manage engines tab, and the empty state
-	Empty    string          // empty-state message when there is no oMLX engine
-	Local    bool            // the selected engine runs on this Mac (Service tab)
+	Empty    string          // empty-state message when there is no engine
+	Local    bool            // the selected oMLX engine runs on this Mac (Service tab)
 }
 
 // TabPath is the address of the current tab, which the engine tabs keep.
@@ -53,10 +56,14 @@ func (d EnginesData) TabPath() string {
 	return "/admin/engines"
 }
 
-// enginesPageData builds what every Engines tab shares: the oMLX engine
-// tabs, the selected engine (an unknown or non-oMLX ?engine= falls back to
-// the first) and the empty state, which carries the engine list and form. ok is false when it
-// already answered (no admin session, or the password must be changed).
+// enginesPageData builds what every Engines tab shares: the engine tabs
+// (every OpenAI-compatible engine, oMLX or not), the selected engine (an
+// unknown ?engine= falls back to the first oMLX engine, else the first) and
+// the empty state, which carries the engine list and form. The Models,
+// Usage, Config and Host & logs tabs read oMLX's admin API: asked for one
+// with another engine selected, it redirects to that engine's Overview. ok
+// is false when it already answered (no admin session, the password must
+// be changed, or that redirect).
 func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab string) (EnginesData, bool) {
 	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -67,27 +74,58 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	}
 	data := EnginesData{BaseData: ws.newBaseData(w, r), Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
+	firstOMLX := 0
 	for _, e := range ws.engines.Configs() {
-		if e.Type != engine.TypeOMLX {
+		if ws.engineAdapter(e.ID) == nil {
 			continue
 		}
 		data.Tabs = append(data.Tabs, e)
 		if e.ID == want {
 			data.Selected = e.ID
 		}
+		if firstOMLX == 0 && e.Type == engine.TypeOMLX {
+			firstOMLX = e.ID
+		}
 	}
-	if len(data.Tabs) == 0 {
-		data.Empty = ws.engines.NoOMLXEngineError("No oMLX engine configured. Add one below.")
+	switch {
+	case len(data.Tabs) == 0:
+		data.Empty = "No engine configured. Add one below."
 		data.Manage = ws.manageView(r.Context())
-	} else if data.Selected == 0 {
+	case data.Selected == 0 && firstOMLX != 0:
+		data.Selected = firstOMLX
+	case data.Selected == 0:
 		data.Selected = data.Tabs[0].ID
 	}
 	for _, e := range data.Tabs {
 		if e.ID == data.Selected {
-			data.Local = host.IsLocalURL(e.BaseURL)
+			data.OMLX = e.Type == engine.TypeOMLX
+			data.Local = data.OMLX && host.IsLocalURL(e.BaseURL)
 		}
 	}
+	if data.Selected != 0 && !data.OMLX && omlxOnlyTab(tab) {
+		http.Redirect(w, r, "/admin/engines?engine="+strconv.Itoa(data.Selected), http.StatusFound)
+		return EnginesData{}, false
+	}
 	return data, true
+}
+
+// omlxOnlyTab reports a tab that reads oMLX's admin API.
+func omlxOnlyTab(tab string) bool {
+	switch tab {
+	case "models", "usage", "config", "service":
+		return true
+	}
+	return false
+}
+
+// engineAdapter returns engine id's adapter when it speaks the OpenAI API
+// (oMLX or not), else nil.
+func (ws *Server) engineAdapter(id int) *engine.OpenAICompatAdapter {
+	if id <= 0 {
+		return nil
+	}
+	a, _ := ws.engines.Adapter(id).(*engine.OpenAICompatAdapter)
+	return a
 }
 
 func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
@@ -103,13 +141,10 @@ func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
 	ws.renderPage(w, "engines", data)
 }
 
-// overviewFor returns oMLX engine id's live overview; ok is false when id is
-// not an oMLX engine.
+// overviewFor returns engine id's live overview; ok is false when id is not
+// an OpenAI-compatible engine.
 func (ws *Server) overviewFor(ctx context.Context, id int) (omlx.Overview, bool) {
-	if id <= 0 {
-		return omlx.Overview{}, false
-	}
-	a := ws.engines.OMLXEngine(id)
+	a := ws.engineAdapter(id)
 	if a == nil {
 		return omlx.Overview{}, false
 	}
@@ -134,7 +169,7 @@ func (ws *Server) overviewRequest(w http.ResponseWriter, r *http.Request) (omlx.
 	id, _ := strconv.Atoi(mux.Vars(r)["id"])
 	o, ok := ws.overviewFor(r.Context(), id)
 	if !ok {
-		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "not an oMLX engine"})
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "no such engine"})
 	}
 	return o, ok
 }
