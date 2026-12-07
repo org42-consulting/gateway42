@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Tests for the per-key MCP permission under Registered Clients:
+// Tests for the per-key MCP permission under Registered clients:
 // handleSetMCP (POST /admin/set-mcp/{uid}) and its column on the dashboard.
 
 // postSetMCP posts the set-mcp form for uid through the full router, so the

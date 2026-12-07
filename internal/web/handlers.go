@@ -266,13 +266,9 @@ func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request
 	// Change Admin Password form and is changePasswordPage itself. Guarding
 	// it would turn the lockout into a redirect loop with no exit — the flag
 	// clears only in handleChangePassword, reachable only from this form.
-	// The engine list and form live on the Engines page (Manage engines).
+	// The engine list and form live on the Engines page.
 	ws.renderPage(w, "settings", SettingsData{BaseData: ws.newBaseData(w, r)})
 }
-
-// enginesManagePage is where the engine list and the add/edit form live: the
-// engine forms post elsewhere and come back here.
-const enginesManagePage = "/admin/engines/manage"
 
 func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
@@ -281,11 +277,9 @@ func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	}
 	engines := ws.engines.Configs()
 	if len(engines) == 0 {
-		// Only saved engines are tested. The button sits in the add form, so
-		// say that, rather than leave the admin wondering why the engine they
-		// just typed in "is not configured".
-		ws.addFlash(w, r, "error", "No engines saved yet. Test Saved Engines only checks engines already added — click Add Engine first, then test.")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		// Only saved engines are tested; say so.
+		ws.addFlash(w, r, "error", "No engines saved yet. Test all only checks engines already added: click Add engine first.")
+		http.Redirect(w, r, enginesPage, http.StatusFound)
 		return
 	}
 	var results []string
@@ -312,7 +306,7 @@ func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
 	} else {
 		ws.addFlash(w, r, "info", msg)
 	}
-	http.Redirect(w, r, enginesManagePage, http.StatusFound)
+	http.Redirect(w, r, enginesPage, http.StatusFound)
 }
 
 func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
@@ -320,7 +314,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !ws.parseAdminForm(w, r, enginesManagePage) {
+	if !ws.parseAdminForm(w, r, enginesPage) {
 		return
 	}
 
@@ -328,10 +322,16 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	apiKey := r.FormValue("api_key")
 	editIDStr := r.FormValue("engine_id")
 
+	// An error goes back to the form it came from.
+	back := engineAddPage
+	if id, err := strconv.Atoi(editIDStr); err == nil {
+		back = engineSettingsPage(id)
+	}
+
 	engineType, baseURL, portInt, msg := engineFormFields(r)
 	if msg != "" {
 		ws.addFlash(w, r, "error", msg)
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, back, http.StatusFound)
 		return
 	}
 
@@ -343,7 +343,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		editID, err = strconv.Atoi(editIDStr)
 		if err != nil {
 			ws.addFlash(w, r, "error", "Invalid engine ID")
-			http.Redirect(w, r, enginesManagePage, http.StatusFound)
+			http.Redirect(w, r, enginesPage, http.StatusFound)
 			return
 		}
 	}
@@ -352,7 +352,7 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, back, http.StatusFound)
 		return
 	}
 
@@ -368,13 +368,13 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if !found {
 			ws.addFlash(w, r, "error", "Engine not found")
-			http.Redirect(w, r, enginesManagePage, http.StatusFound)
+			http.Redirect(w, r, enginesPage, http.StatusFound)
 			return
 		}
 	} else {
 		if engineName == "" {
 			ws.addFlash(w, r, "error", "Engine name is required")
-			http.Redirect(w, r, enginesManagePage, http.StatusFound)
+			http.Redirect(w, r, back, http.StatusFound)
 			return
 		}
 		newID := 1
@@ -399,17 +399,17 @@ func (ws *Server) handleEngineSettings(w http.ResponseWriter, r *http.Request) {
 	if err := ws.engines.Save(engines); err != nil {
 		slog.Error("saveEngines", "err", err)
 		ws.addFlash(w, r, "error", "Failed to save engine config")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, back, http.StatusFound)
 		return
 	}
 
-	action := "created"
+	action, done := "created", engineOverviewPage(editID)
 	if isEdit {
-		action = "updated"
+		action, done = "updated", engineSettingsPage(editID)
 	}
 	slog.Info("Engine "+action, "id", editID, "type", engineType, "url", baseURL)
 	ws.addFlash(w, r, "success", "Engine "+action)
-	http.Redirect(w, r, enginesManagePage, http.StatusFound)
+	http.Redirect(w, r, done, http.StatusFound)
 }
 
 // applyEngineEdit merges a submitted edit form into an existing engine.
@@ -515,21 +515,21 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if !ws.parseAdminForm(w, r, enginesManagePage) {
+	if !ws.parseAdminForm(w, r, enginesPage) {
 		return
 	}
 
 	editIDStr := r.FormValue("engine_id")
 	if editIDStr == "" {
 		ws.addFlash(w, r, "error", "Engine ID required")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, enginesPage, http.StatusFound)
 		return
 	}
 
 	editID, err := strconv.Atoi(editIDStr)
 	if err != nil {
 		ws.addFlash(w, r, "error", "Invalid engine ID")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, enginesPage, http.StatusFound)
 		return
 	}
 
@@ -537,7 +537,7 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("getEngines", "err", err)
 		ws.addFlash(w, r, "error", "Could not read the current engine list; nothing was changed")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, engineSettingsPage(editID), http.StatusFound)
 		return
 	}
 	var filtered []engine.Config
@@ -549,19 +549,19 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 
 	if len(filtered) == len(engines) {
 		ws.addFlash(w, r, "error", "Engine not found")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, enginesPage, http.StatusFound)
 		return
 	}
 
 	if err := ws.engines.Save(filtered); err != nil {
 		slog.Error("saveEngines", "err", err)
 		ws.addFlash(w, r, "error", "Failed to remove engine")
-		http.Redirect(w, r, enginesManagePage, http.StatusFound)
+		http.Redirect(w, r, engineSettingsPage(editID), http.StatusFound)
 		return
 	}
 	slog.Info("Engine removed", "id", editID)
 	ws.addFlash(w, r, "success", "Engine removed")
-	http.Redirect(w, r, enginesManagePage, http.StatusFound)
+	http.Redirect(w, r, enginesPage, http.StatusFound)
 }
 
 // ─────────────────────────────── Model search ─────────────────────────────────

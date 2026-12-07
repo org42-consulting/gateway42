@@ -13,7 +13,7 @@ import (
 	"gateway42/internal/store"
 )
 
-// Tests for the OpenCode config export under Registered Clients:
+// Tests for the OpenCode config export under Registered clients:
 // handleOpenCodeConfig (GET /admin/opencode-config/{uid}).
 
 // withKeyCipherTestDB is withTestDB with API key encryption on.

@@ -28,7 +28,7 @@ package api
 //
 // Running a backend MCP tool can have side effects (a filesystem or shell
 // server), so it is opt-in per key: only a user with MCPEnabled (set under
-// Registered Clients, off by default) gets any of this. For other keys the
+// Registered clients, off by default) gets any of this. For other keys the
 // gateway behaves as with GW42_MCP=off, and the relay endpoints answer 403.
 // GW42_MCP=off turns all of it off for every key.
 

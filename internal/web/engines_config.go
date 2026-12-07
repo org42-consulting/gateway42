@@ -20,7 +20,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// The Engines page's Config tab (phase 4 of the oMLX control plane): oMLX's
+// The Engines page's Settings tab (phase 4 of the oMLX control plane): oMLX's
 // global settings, snapshots of them kept in gateway42's database, sub-keys,
 // and the reload and clear-stats actions.
 
@@ -43,7 +43,7 @@ type ConfigSection struct {
 	Fields []ConfigField
 }
 
-// ConfigView is the Config tab's body for one engine.
+// ConfigView is the Settings tab's body for one engine.
 type ConfigView struct {
 	EngineID  int
 	Sections  []ConfigSection

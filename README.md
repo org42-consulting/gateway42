@@ -181,7 +181,7 @@ The service restarts automatically on crash. It stops cleanly on `stop`.
 
 ## Multi-engine support
 
-Gateway42. manages multiple inference engines from the admin **Settings** page. Two engine types are supported:
+Gateway42. manages multiple inference engines from the admin **Engines & Models** page. Two engine types are supported:
 
 ### oMLX
 
@@ -189,7 +189,7 @@ Point the gateway at a local (or LAN-accessible) oMLX server, e.g. `http://127.0
 it oMLX's **main** API key. Inference uses oMLX's OpenAI-compatible API, relayed without
 translation. On top of that the gateway uses oMLX's own API for:
 
-- **Models** on the Engines page's **Models** tab (`/admin/engines/models`): every model the engine
+- **Models** on the Engines & Models page's **Models** tab (`/admin/engines/models`): every model the engine
   has, favourites first, with its size, context window and state. Load (with a preview of whether it
   fits under the memory ceiling and roughly how long it takes; the load keeps running if you leave the
   page), unload, pin, favourite, hide, and delete its weights after a confirmation. Each model's
@@ -203,7 +203,7 @@ translation. On top of that the gateway uses oMLX's own API for:
   by model with each model's share and the tokens gateway42 relayed for it in the same window, tokens
   by hour, and a daily history. oMLX counts everything it served, including requests that did not go
   through the gateway. Reads `/admin/api/usage`; needs usage statistics turned on in oMLX.
-- **Live load and memory** on the **Engines** page (`/admin/engines`), one tab per oMLX engine:
+- **Live load and memory** on the engine's **Overview** tab (`/admin/engines`):
   server state and version, active and waiting requests, generation/prefill tok/s and cache hit
   rate (averages since the server started), model memory against the ceiling with oMLX's soft and
   hard pressure limits, each loaded model and what it is doing, the Mac's chip, RAM and GPU cores,
@@ -213,7 +213,7 @@ translation. On top of that the gateway uses oMLX's own API for:
   `/admin/api/device-info` (oMLX 0.7.x), each answer cached for 2 seconds; a route an older oMLX
   lacks blanks only its own section. The same overview is available as JSON at
   `/admin/engines/{id}/overview.json` (admin session required).
-- **Server config** on the **Config** tab (`/admin/engines/config`): every setting oMLX accepts
+- **Server config** on the **Settings** tab (`/admin/engines/config`): every setting oMLX accepts
   through `/admin/api/global-settings`, grouped by section and searchable, with settings that need
   a restart and risky ones (bind address, port, model and cache folders) flagged; only changed
   values are sent. oMLX's own API key is not editable here, since gateway42 depends on it. Before
@@ -222,7 +222,7 @@ translation. On top of that the gateway uses oMLX's own API for:
   a restore shows what it will change first and never moves the bind address or port. Also on this
   tab: **sub-keys** (a new key is shown once, then only its last characters; rotate creates the new
   key before deleting the old one), *Reload model list* and *Clear live stats*.
-- **Service** on the **Service** tab (`/admin/engines/service`), only for an engine on this Mac:
+- **Service** on the **Host & logs** tab (`/admin/engines/service`), only for an engine on this Mac:
   which supervisor runs oMLX (`brew services` or a `com.omlx.serve` launchd agent, detected), its
   pid, port, plist and log; **Start / Stop / Restart**, Restart and Stop confirmed in place, each
   waiting up to a minute for oMLX to answer or go quiet; host CPU, GPU, memory, disk and thermal
@@ -612,7 +612,7 @@ protects the hardware from bursts, the quota protects the operator from sustaine
   parsing — the rejection is a `429` with `rate_limit_error`, "Daily token quota exceeded"
 - **Fail-open on database errors**: a quota check that blocked all traffic on a DB hiccup would be
   worse than a slightly over-budget user
-- The check reads the same `request_logs` table the [Token Usage panel](#token-usage) aggregates —
+- The check reads the same `request_logs` table the [Token usage by client panel](#token-usage-by-client) aggregates —
   one indexed `SUM` on the read pool, no separate counter, and no new write on the request path
 
 
@@ -718,7 +718,7 @@ combination per client-model pair accumulating forever — the same cardinality 
 bucketer above exists to avoid.
 
 They live in the request log instead, one pair of integers per completion, and the dashboard's
-[Token Usage panel](#token-usage) aggregates them on demand. Query `request_logs` directly for
+[Token usage by client panel](#token-usage-by-client) aggregates them on demand. Query `request_logs` directly for
 anything the panel does not show:
 
 ```sql
@@ -868,7 +868,7 @@ Clients are managed on the **Clients** page in the sidebar. New users are regist
 
 <img width="1555" height="906" alt="Image" src="https://github.com/user-attachments/assets/370260c3-4222-4f07-a983-c4e7bdf73713" />
 
-### Token Usage
+### Token usage by client
 
 Below engine health, the dashboard shows what each client actually spent, broken
 down by model, over a 24-hour, 7-day or 30-day window.
@@ -905,18 +905,19 @@ all.
 
 The budget is set from the **Token quota** column of the client table: type a number and click
 *Set*; leaving the field blank or entering `0` clears it back to unlimited. The used figure is the
-same request-log total the Token Usage panel reads, summed over the current UTC day — one
+same request-log total the Token usage by client panel reads, summed over the current UTC day — one
 aggregate, no second counter.
 
-### Engine Management (Settings page)
+### Engine Management (Engines & Models page)
 
-The Settings page is where you configure your inference backends. For each engine you can:
+The Engines & Models page lists every engine with its status; everything beside the list is about the selected
+engine. You can:
 
 - **Add** a new oMLX or OpenAI-compatible engine — name it, provide the base URL (with its port) and the API key
-- **Edit** an existing engine's connection details or API key — leave the key blank to keep the current one
-- **Remove** an engine you no longer need
-- **Test Saved Engines** — probes every engine already added. It does not test values typed into the form; add the engine first. A refusal is reported with the engine's status and reason (e.g. `401 Unauthorized: Invalid API key`), so a wrong key and a wrong URL are told apart
-- **Manage oMLX models** — each oMLX engine links to its tab on the Engines page's **Models** tab, which lists, loads, unloads, configures and deletes models and downloads new ones from Hugging Face (see [oMLX](#omlx)). A download runs on the engine, so closing the page stops only the progress display; a downloaded model is routable as soon as it finishes
+- **Edit** an engine's connection details or API key on its **Settings** tab — leave the key blank to keep the current one
+- **Remove** an engine you no longer need, also on **Settings**
+- **Test all** — probes every engine already added. It does not test values typed into the form; add the engine first. A refusal is reported with the engine's status and reason (e.g. `401 Unauthorized: Invalid API key`), so a wrong key and a wrong URL are told apart
+- **Manage oMLX models** — an oMLX engine has a **Models** tab, which lists, loads, unloads, configures and deletes models and downloads new ones from Hugging Face (see [oMLX](#omlx)). A download runs on the engine, so closing the page stops only the progress display; a downloaded model is routable as soon as it finishes
 
 <img width="1554" height="806" alt="Image" src="https://github.com/user-attachments/assets/d99401c0-f270-4da4-837f-9a7568643520" />
 
@@ -1066,7 +1067,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `stream_deadline_test.go` | The streaming bound: steady progress past what the old whole-stream cap allowed survives, while engine silence is cut at the idle gap; the overall ceiling fires despite progress; a client disconnect is never recorded as a timeout; a capped stream records `upstream_error`, marks its outcome, emits the error frame before `[DONE]`, and cancels the upstream read rather than being abandoned. |
 | `logout_test.go` | Logout is a POST behind the CSRF check, not a GET any page could trigger. |
 | `static_css_test.go` | No template contains a `<style>` block or `style` attribute, both layouts link the stylesheet, and the router serves it as `text/css`. |
-| `compat_baseurl_test.go` | OpenAI-compatible base URLs work with or without `/v1` (a proxy prefix is kept), and Test Saved Engines names the upstream status and guides an admin with nothing saved. |
+| `compat_baseurl_test.go` | OpenAI-compatible base URLs work with or without `/v1` (a proxy prefix is kept), and Test all names the upstream status and guides an admin with nothing saved. |
 | `engine_test_draft_test.go` | Test Connection builds the config the way saving would, so an edit with the API key left blank is tested with the stored key rather than an empty one. |
 | `anthropic_test.go` | The Anthropic front-end: tool loops both ways, a tool-only turn keeping null content, `max_tokens`/bad-arguments handling, content-block sequencing across a stream, and error `type` names following the Anthropic vocabulary Claude Code switches on. |
 | `request_detail_test.go` | The per-request detail collector: routing, timing and token facts reaching the log row, a request that never reaches a handler still producing one, `X-Request-ID` matching the stored id, and the migration that gives an existing database the detail columns and rebuilds its contentless FTS table. |

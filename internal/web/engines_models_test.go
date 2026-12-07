@@ -399,15 +399,15 @@ func TestSettingsPageSkipsOMLXStatus(t *testing.T) {
 	ec := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL, APIKey: liveKey}
 	reg := useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
 	reg.WarmProbes(t.Context())
-	rec := serveEngines(t, adminGet(t, "/admin/engines/manage"))
+	rec := serveEngines(t, adminGet(t, "/admin/engines/add"))
 	mu.Lock()
 	defer mu.Unlock()
 	if rec.Code != 200 || statusReads != 0 {
-		t.Errorf("manage engines: %d, /v1/models/status read %d times, want 0", rec.Code, statusReads)
+		t.Errorf("engine list: %d, /v1/models/status read %d times, want 0", rec.Code, statusReads)
 	}
 }
 
-// Neither tab page waits on oMLX: a hung engine still gets the page shell at
+// No tab page but Overview waits on oMLX: a hung engine still gets the page shell at
 // once, and the data follows from the fragment routes.
 func TestTabsDontWaitForOMLX(t *testing.T) {
 	withTestDB(t)
@@ -423,7 +423,7 @@ func TestTabsDontWaitForOMLX(t *testing.T) {
 	t.Cleanup(func() { close(release); srv.Close() })
 	ec := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL, APIKey: liveKey}
 	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
-	for path, want := range map[string]string{"/admin/engines/models?engine=1": "Loading models", "/admin/engines/usage?engine=1": "Loading usage"} {
+	for path, want := range map[string]string{"/admin/engines/models?engine=1": "Loading models", "/admin/engines/usage?engine=1": "Loading usage", "/admin/engines/config?engine=1": "Loading settings"} {
 		start := time.Now()
 		rec := serveEngines(t, adminGet(t, path))
 		if d := time.Since(start); d > time.Second || rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {

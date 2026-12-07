@@ -9,16 +9,14 @@
 
 <section class="dash-head">
     <div class="dash-head-text">
-        <p class="eyebrow dash-eyebrow">Admin · clients</p>
-        <h1 class="page-title">Who may use the gateway, <em>and how much.</em></h1>
+        <h1 class="page-title">Clients and agents overview</h1>
     </div>
     <div class="dash-head-actions">
         <a href="#register-client" class="btn btn-outline">Register client</a>
     </div>
 </section>
 
-<!-- Row icons, drawn once and referenced with <use>: 24-unit grid,
-     stroked like the sidebar's (see .btn-icon svg). -->
+<!-- Row icons, drawn once and referenced with <use>: 24-unit grid, stroked like the sidebar's (see .btn-icon svg). -->
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
     <symbol id="i-check" viewBox="0 0 24 24">
         <path d="M5 12.5l4.5 4.5L19 7.5"/>
@@ -41,9 +39,9 @@
     </symbol>
 </svg>
 
-<!-- Registered Clients -->
+<!-- Registered clients -->
 <div class="card">
-    <h2>Registered Clients</h2>
+    <h2>Registered clients</h2>
     <p class="section-desc">New clients are disabled by default. Click the status button to activate them. MCP tools are off for every client until you turn them on.</p>
     <div>
         <table id="users-table" class="data-table">
@@ -115,9 +113,9 @@
 </div>
 
 
-<!-- Register New Client -->
+<!-- Register new client -->
 <div id="register-client" class="card card-mt">
-    <h2>Register New Client</h2>
+    <h2>Register new client</h2>
     <p class="section-desc">Add a new client app or agent to the system. New clients are disabled by default.</p>
     <form action="/register" method="post" class="space-y-3">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">

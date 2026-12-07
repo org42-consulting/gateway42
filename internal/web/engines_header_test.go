@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,10 +28,16 @@ func TestEngineHeaderLocalRunning(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("header: %d %s", rec.Code, body)
 	}
-	for _, want := range []string{"Running", "v0.7.3", "up 3d 4h", "Homebrew service", fmt.Sprintf("port %d", portOf(srv.URL)),
-		"Active", ">2<", "41", "50<small>%</small>"} {
+	for _, want := range []string{"Running", "v0.7.3", "up 3d 4h", "Homebrew service",
+		`data-list-engine="1" data-state="online"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("header lacks %q", want)
+		}
+	}
+	// Icon-only buttons: the name is for screen readers and the confirmation.
+	for verb, name := range map[string]string{"start": "Start", "restart": "Restart", "stop": "Stop"} {
+		if tag := svcButton(t, body, verb); !strings.Contains(tag, `aria-label="`+name+`"`) || !strings.Contains(tag, `title="`) {
+			t.Errorf("%s button has no name or tooltip: %s", verb, tag)
 		}
 	}
 	if !strings.Contains(svcButton(t, body, "start"), "disabled") {
@@ -51,7 +56,7 @@ func TestEngineHeaderDownKeepsRestart(t *testing.T) {
 	var up atomic.Bool // down
 	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
 	body := serve(r, adminGet(t, "/admin/engines/1/header")).Body.String()
-	if !strings.Contains(body, "Not answering") {
+	if !strings.Contains(body, "Not answering") || !strings.Contains(body, `data-list-engine="1" data-state="offline"`) {
 		t.Errorf("down header: %s", body)
 	}
 	for _, verb := range []string{"start", "restart", "stop"} {

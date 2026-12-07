@@ -9,6 +9,7 @@ import (
 	"gateway42/internal/omlx"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -17,53 +18,94 @@ import (
 
 // The Engines page: live load and memory of each engine (phase 1 of the
 // oMLX control plane, docs/superpowers/specs/2026-12-03-omlx-control-plane-design.md).
-// oMLX engines get every tab; other OpenAI-compatible engines get the
-// Overview, read from the routes they share (omlx.CompatSnapshot).
+// The list of engines stands beside the selected one; every tab is about that
+// engine (docs/superpowers/specs/2026-12-07-engines-list-beside-engine-design.md).
+// oMLX engines get every tab; other OpenAI-compatible engines get Settings and
+// the Overview, read from the routes they share (omlx.CompatSnapshot).
 
 // overviewBudget bounds how long a page or fragment waits on an engine. Snapshot
 // bounds each call to 2s on its own; this is the backstop for the request.
 const overviewBudget = 3 * time.Second
 
-// EnginesData holds data for the Engines page and its tabs.
+// EngineItem is one engine as the page shows it. It has no API key on
+// purpose: a template cannot leak what it is not given.
+type EngineItem struct {
+	ID      int
+	Name    string
+	Type    string // engine.TypeOMLX or engine.TypeOpenAICompat
+	BaseURL string
+	State   string // from the probe cache: "online", "offline" or "unknown"
+	Href    string // the current tab for this engine, or the nearest it has
+	OMLX    bool
+	Local   bool // runs on this Mac
+	Usable  bool // has an adapter; without one only Settings works
+}
+
+// TypeLabel is the engine's type in words.
+func (e EngineItem) TypeLabel() string {
+	switch e.Type {
+	case engine.TypeOMLX:
+		return "oMLX"
+	case engine.TypeOpenAICompat:
+		return "OpenAI-compatible"
+	}
+	return e.Type
+}
+
+// Address is the host and port of the engine's base URL.
+func (e EngineItem) Address() string {
+	if u, err := url.Parse(e.BaseURL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return e.BaseURL
+}
+
+// HasTab reports whether the engine has tab. Models, Usage and Host & logs
+// read oMLX's admin API; the last one also needs the engine on this Mac.
+func (e EngineItem) HasTab(tab string) bool {
+	switch tab {
+	case "config":
+		return true
+	case "overview":
+		return e.Usable
+	case "models", "usage":
+		return e.Usable && e.OMLX
+	case "service":
+		return e.Usable && e.OMLX && e.Local
+	}
+	return false
+}
+
+// tabHref is the address of tab for the engine, or of the nearest tab it has.
+func (e EngineItem) tabHref(tab string) string {
+	switch {
+	case !e.Usable:
+		return engineSettingsPage(e.ID)
+	case tab == "overview" || !e.HasTab(tab):
+		return engineOverviewPage(e.ID)
+	}
+	return enginesPage + "/" + tab + "?engine=" + strconv.Itoa(e.ID)
+}
+
+// EnginesData holds data for the Engines page: the engine list, and the
+// selected engine with one of its tabs, or the form that adds an engine.
 type EnginesData struct {
 	BaseData
-	Tab      string          // "overview", "models", "usage", "config", "service" or "manage"
-	Tabs     []engine.Config // every OpenAI-compatible engine, oMLX or not
-	Selected int             // engine ID; 0 when there is no engine
-	OMLX     bool            // the selected engine is oMLX: show its oMLX-only tabs
-	Overview *omlx.Overview  // Overview tab; nil when there is no engine
-	Models   *ModelsView     // Models tab
-	Usage    *UsageView      // Usage tab
-	Manage   *ManageView     // Manage engines tab, and the empty state
-	Empty    string          // empty-state message when there is no engine
-	Local    bool            // the selected oMLX engine runs on this Mac (Service tab)
+	Tab      string         // "overview", "models", "usage", "config", "service" or "add"
+	Engines  []EngineItem   // the list: every configured engine
+	Selected int            // engine ID; 0 when adding or when there is no engine
+	Engine   EngineItem     // the selected engine; zero when Selected is 0
+	Overview *omlx.Overview // Overview tab
+	Models   *ModelsView    // Models tab
+	Usage    *UsageView     // Usage tab
 }
 
-// TabPath is the address of the current tab, which the engine tabs keep.
-func (d EnginesData) TabPath() string {
-	switch d.Tab {
-	case "models":
-		return "/admin/engines/models"
-	case "usage":
-		return "/admin/engines/usage"
-	case "config":
-		return "/admin/engines/config"
-	case "service":
-		return "/admin/engines/service"
-	case "manage":
-		return "/admin/engines/manage"
-	}
-	return "/admin/engines"
-}
-
-// enginesPageData builds what every Engines tab shares: the engine tabs
-// (every OpenAI-compatible engine, oMLX or not), the selected engine (an
-// unknown ?engine= falls back to the first oMLX engine, else the first) and
-// the empty state, which carries the engine list and form. The Models,
-// Usage, Config and Host & logs tabs read oMLX's admin API: asked for one
-// with another engine selected, it redirects to that engine's Overview. ok
-// is false when it already answered (no admin session, the password must
-// be changed, or that redirect).
+// enginesPageData builds what every address of the Engines page shares: the
+// engine list and the selected engine (the first in the list when ?engine= is
+// missing or unknown). With no engine at all, every address shows the add
+// form. Asked for a tab the engine does not have, it redirects to the nearest
+// one. ok is false when it already answered (no admin session, the password
+// must be changed, or that redirect).
 func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab string) (EnginesData, bool) {
 	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -72,50 +114,41 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	if !ws.requirePasswordChanged(w, r) {
 		return EnginesData{}, false
 	}
-	data := EnginesData{BaseData: ws.newBaseData(w, r), Tab: tab}
+	data := EnginesData{Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
-	firstOMLX := 0
-	for _, e := range ws.engines.Configs() {
-		if ws.engineAdapter(e.ID) == nil {
-			continue
+	for _, c := range ws.engines.Configs() {
+		e := EngineItem{ID: c.ID, Name: c.Name, Type: c.Type, BaseURL: c.BaseURL, State: "unknown",
+			OMLX: c.Type == engine.TypeOMLX, Local: host.IsLocalURL(c.BaseURL), Usable: ws.engineAdapter(c.ID) != nil}
+		e.Href = e.tabHref(tab)
+		data.Engines = append(data.Engines, e)
+	}
+	if len(data.Engines) == 0 {
+		data.Tab = "add"
+	}
+	if data.Tab != "add" {
+		data.Engine = data.Engines[0]
+		for _, e := range data.Engines {
+			if e.ID == want {
+				data.Engine = e
+			}
 		}
-		data.Tabs = append(data.Tabs, e)
-		if e.ID == want {
-			data.Selected = e.ID
-		}
-		if firstOMLX == 0 && e.Type == engine.TypeOMLX {
-			firstOMLX = e.ID
+		data.Selected = data.Engine.ID
+		if !data.Engine.HasTab(tab) {
+			http.Redirect(w, r, data.Engine.Href, http.StatusFound)
+			return EnginesData{}, false
 		}
 	}
-	switch {
-	case len(data.Tabs) == 0:
-		data.Empty = "No engine configured. Add one below."
-		data.Manage = ws.manageView(r.Context())
-	case data.Selected == 0 && firstOMLX != 0:
-		data.Selected = firstOMLX
-	case data.Selected == 0:
-		data.Selected = data.Tabs[0].ID
-	}
-	for _, e := range data.Tabs {
-		if e.ID == data.Selected {
-			data.OMLX = e.Type == engine.TypeOMLX
-			data.Local = data.OMLX && host.IsLocalURL(e.BaseURL)
+	// After the redirect: newBaseData consumes the flashes, which belong on
+	// the page that is shown.
+	data.BaseData = ws.newBaseData(w, r)
+	for i := range data.Engines {
+		for _, n := range data.NavEngines {
+			if n.ID == data.Engines[i].ID {
+				data.Engines[i].State = n.State
+			}
 		}
-	}
-	if data.Selected != 0 && !data.OMLX && omlxOnlyTab(tab) {
-		http.Redirect(w, r, "/admin/engines?engine="+strconv.Itoa(data.Selected), http.StatusFound)
-		return EnginesData{}, false
 	}
 	return data, true
-}
-
-// omlxOnlyTab reports a tab that reads oMLX's admin API.
-func omlxOnlyTab(tab string) bool {
-	switch tab {
-	case "models", "usage", "config", "service":
-		return true
-	}
-	return false
 }
 
 // engineAdapter returns engine id's adapter when it speaks the OpenAI API

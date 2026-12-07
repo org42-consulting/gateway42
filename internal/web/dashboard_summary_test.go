@@ -94,20 +94,18 @@ func TestDashboardRendersSummary(t *testing.T) {
 	out := sb.String()
 	for _, want := range []string{
 		`class="dash-head"`,
-		`Admin · dashboard`,
 		`class="kpi-grid"`,
 		`1 of 1`,
 		`1,200`,
 		`900 in · 300 out`,
-		`<h1 class="page-title">`, // the header shows the eyebrow and headline
+		`<h1 class="page-title">Model and usage statistics</h1>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
 	}
-	// The lede stays hidden: it is commented out in dashboard.html, and
-	// html/template strips comments, so it never reaches the page.
+	// The header is the title alone, without a lede.
 	if strings.Contains(out, `class="dash-lede"`) {
-		t.Error(`dashboard renders class="dash-lede"; the header lede is hidden`)
+		t.Error(`dashboard renders class="dash-lede"; the header has no lede`)
 	}
 }

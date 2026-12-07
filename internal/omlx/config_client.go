@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-// The oMLX server-config calls behind the Engines page's Config tab.
+// The oMLX server-config calls behind the Engines page's Settings tab.
 
 // GlobalSettings returns the server's whole settings object. It holds secrets
 // (the API key, sub-keys): pass it through Normalize before showing or

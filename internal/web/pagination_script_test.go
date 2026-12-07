@@ -21,7 +21,7 @@ func TestPagesLoadSharedPagination(t *testing.T) {
 		}
 		return sb.String()
 	}
-	models := render("engines", EnginesData{Tab: "models", Tabs: []engine.Config{{ID: 1, Name: "mac", Type: engine.TypeOMLX}}, Selected: 1})
+	models := render("engines", EnginesData{Tab: "models", Engines: []EngineItem{{ID: 1, Name: "mac", Type: engine.TypeOMLX}}, Selected: 1})
 	logs := render("logs", LogsData{})
 
 	for page, out := range map[string]string{"models": models, "logs": logs} {

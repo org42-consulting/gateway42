@@ -1,49 +1,57 @@
-{{/* Engines page: live load and memory of each engine (engines_page.go).
-     oMLX engines get every tab; other OpenAI-compatible engines the
-     Overview and the Manage engines tab (Kind "openai_compat").
-     "engine-overview" is also served alone at /admin/engines/{id}/overview,
-     which the auto-refresh swaps in, so the first render and every refresh
-     come from this one template. */}}
+{{/* Engines page (engines_page.go): the list of engines, and beside it the
+     selected engine with its tabs, or the form that adds one. Everything in
+     .eng-main is about the selected engine. "engine-overview" is also served
+     alone at /admin/engines/{id}/overview, which the auto-refresh swaps in, so
+     the first render and every refresh come from this one template. */}}
 {{define "content"}}
-
-<section class="dash-head">
-    <div class="dash-head-text">
-        <p class="eyebrow dash-eyebrow">Admin · engines</p>
-        <h1 class="page-title">Live load and memory, <em>straight from the engines.</em></h1>
-    </div>
-</section>
-
 {{range .Flashes}}
 <div class="flash flash-{{.Category}}">{{.Message}}</div>
 {{end}}
-
-{{if .Empty}}
-<div class="card card-stack-gap">
-    <h2>No engine</h2>
-    <p class="section-desc flush">{{.Empty}}</p>
+{{if .Engines}}
+<div class="eng-layout">
+    <aside class="eng-side">
+        <h2 class="eng-side-h" id="eng-list-h">Engines</h2>
+        <nav class="eng-list" aria-labelledby="eng-list-h">
+            {{range .Engines}}
+            <a href="{{.Href}}" class="eng-item" data-engine="{{.ID}}" data-state="{{.State}}"{{if eq .ID $.Selected}} aria-current="true"{{end}}>
+                <span class="eng-item-name">{{.Name}}</span>
+                <span class="eng-item-type">{{.TypeLabel}}</span>
+                <span class="eng-item-state">{{template "engine-state" .State}}</span>
+            </a>
+            {{end}}
+        </nav>
+        <div class="eng-side-acts">
+            <a href="/admin/engines/add" class="btn btn-outline btn-small"{{if eq .Tab "add"}} aria-current="page"{{end}}>Add engine</a>
+            <a href="/admin/engine-test" class="btn btn-text btn-small" title="Checks that every engine answers">Test all</a>
+        </div>
+    </aside>
+    <div class="eng-main">
+        {{if eq .Tab "add"}}{{template "engine-add" .}}{{else}}{{template "engine-page" .}}{{end}}
+    </div>
 </div>
-{{template "manage-tab" .}}
-{{else}}
-<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-label="Engine">
-    <nav class="engine-tabs" aria-label="Engines">
-        {{range .Tabs}}
-        <a href="{{$.TabPath}}?engine={{.ID}}" class="engine-tab{{if eq .ID $.Selected}} active{{end}}"{{if eq .ID $.Selected}} aria-current="page"{{end}}>{{.Name}}</a>
-        {{end}}
-    </nav>
-    <div id="eng-head-body" aria-busy="true"><p class="text-hint">Reading the engine…</p></div>
+{{else}}{{template "engine-add" .}}{{end}}
+{{end}}
+
+{{define "engine-state"}}{{if eq . "online"}}Running{{else if eq . "offline"}}Not answering{{else if eq . "auth"}}Key rejected{{else}}Checking…{{end}}{{end}}
+
+{{define "engine-page"}}
+<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-labelledby="eng-name">
+    <div class="eng-head-top">
+        <h1 class="eng-name" id="eng-name">{{.Engine.Name}}</h1>
+        <p class="eng-where">{{.Engine.TypeLabel}} · {{if .Engine.Local}}This Mac{{else}}Remote{{end}} · {{.Engine.Address}}</p>
+        {{if .Engine.Usable}}<div id="eng-head-body" aria-busy="true"><p class="eh-line">Reading the engine…</p></div>
+        {{else}}<p class="eh-note">gateway42 cannot use this engine. Check its type and address below.</p>{{end}}
+    </div>
     <p id="svc-flash" class="models-flash eh-flash" role="status" aria-live="polite"></p>
     <div id="svc-confirm" class="svc-confirm" hidden></div>
+    <nav class="view-tabs" aria-label="Engine views">
+        {{if .Engine.HasTab "overview"}}<a href="/admin/engines?engine={{.Selected}}" class="view-tab"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>{{end}}
+        {{if .Engine.HasTab "models"}}<a href="/admin/engines/models?engine={{.Selected}}" class="view-tab"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>{{end}}
+        {{if .Engine.HasTab "usage"}}<a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>{{end}}
+        <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab"{{if eq .Tab "config"}} aria-current="page"{{end}}>Settings</a>
+        {{if .Engine.HasTab "service"}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
+    </nav>
 </section>
-<nav class="view-tabs" aria-label="Engine views">
-    <a href="/admin/engines?engine={{.Selected}}" class="view-tab{{if eq .Tab "overview"}} active{{end}}"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>
-    {{if .OMLX}}
-    <a href="/admin/engines/models?engine={{.Selected}}" class="view-tab{{if eq .Tab "models"}} active{{end}}"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>
-    <a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab{{if eq .Tab "usage"}} active{{end}}"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>
-    <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab{{if eq .Tab "config"}} active{{end}}"{{if eq .Tab "config"}} aria-current="page"{{end}}>Config</a>
-    {{end}}
-    {{if .Local}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab{{if eq .Tab "service"}} active{{end}}"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
-    <a href="/admin/engines/manage?engine={{.Selected}}" class="view-tab view-tab-all{{if eq .Tab "manage"}} active{{end}}"{{if eq .Tab "manage"}} aria-current="page"{{end}}>Manage engines</a>
-</nav>
 {{if eq .Tab "service"}}{{template "service-tab" .}}
 {{else if eq .Tab "overview"}}
 <div class="toolbar-row ov-toolbar">
@@ -61,159 +69,132 @@
     {{with .Overview}}{{template "engine-overview" .}}{{end}}
 </div>
 {{else if eq .Tab "models"}}{{template "models-tab" .}}
-{{else if eq .Tab "manage"}}{{template "manage-tab" .}}
+{{else if eq .Tab "config"}}{{template "settings-tab" .}}
 {{else}}
 <div class="card engine-overview-card">
-    {{if eq .Tab "usage"}}{{template "usage-tab" .}}
-    {{else}}{{template "config-tab" .}}{{end}}
+    {{template "usage-tab" .}}
 </div>
 {{end}}
 {{end}}
 
-
+{{define "engine-add"}}
+<h1 class="page-title eng-add-h">Add an engine</h1>
+{{if not .Engines}}<p class="section-desc">No engine configured yet. Add the first one here.</p>{{end}}
+<section class="card" aria-label="Connection">
+    {{template "engine-form" .}}
+</section>
 {{end}}
 
-{{define "manage-tab"}}
-<div id="manage" class="card-stack">
-    <section class="card" aria-labelledby="eng-list-h">
-    <h2 id="eng-list-h">Engines</h2>
-    {{with .Manage}}{{if .Engines}}
-    <div class="table-wrap engines-wrap">
-        <div class="scroll-x">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Engine</th>
-                        <th>Status</th>
-                        <th>Models</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{range .Engines}}
-                    <tr>
-                        <td><span class="model-tag">{{.Type}}</span> {{.Name}}</td>
-                        <td>{{if index $.Manage.Up .ID}}<span class="badge badge-active">ACTIVE</span>{{else}}<span class="badge badge-disabled">INACTIVE</span>{{end}}</td>
-                        <td>
-                            {{if eq .Type "omlx"}}
-                                <a class="link" href="/admin/engines/models?engine={{.ID}}">Manage its models →</a>
-                            {{else if index $.Manage.Models .ID}}
-                                <div class="flex-row tag-list">
-                                    {{range index $.Manage.Models .ID}}<span class="model-tag">{{.Name}}{{if .Size}} ({{.Size}}){{end}}</span>
-                                    {{end}}
-                                </div>
-                            {{else}}
-                                <span class="text-hint">No models</span>
-                            {{end}}
-                        </td>
-                        <td class="cell-nowrap">
-                            <!-- The API key is deliberately not exposed here: it is a
-                                 credential, and the edit handler keeps the stored key
-                                 when the field is submitted blank. -->
-                            <button type="button" class="btn btn-outline btn-small engine-edit"
-                                    data-id="{{.ID}}" data-name="{{.Name}}" data-type="{{.Type}}"
-                                    data-url="{{.BaseURL}}">Edit</button>
-                            <form action="/admin/engine-remove" method="post" class="form-inline"
-                                  onsubmit="return confirm('Remove this engine? This cannot be undone.');">
-                                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                                <input type="hidden" name="engine_id" value="{{.ID}}">
-                                <button type="submit" class="btn btn-danger btn-small">Remove</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {{end}}
-                </tbody>
-            </table>
+{{/* One form adds an engine, or edits the selected one. The stored API key is
+     deliberately not in the page: it is a credential, and the handler keeps it
+     when the field is submitted blank. */}}
+{{define "engine-form"}}
+<form action="/admin/engine-settings" method="post" class="space-y-3" id="engine-settings-form">
+    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+    <input type="hidden" name="engine_id" value="{{if .Selected}}{{.Selected}}{{end}}">
+    <div class="form-stack">
+        <div>
+            <label for="engine-name">Name</label>
+            <input type="text" name="engine_name" id="engine-name" value="{{.Engine.Name}}" placeholder="e.g., Mac Studio" required>
+        </div>
+        <div>
+            <label for="engine-type">Type</label>
+            <select name="engine_type" id="engine-type" class="select-sm">
+                <option value="omlx"{{if eq .Engine.Type "omlx"}} selected{{end}}>oMLX</option>
+                <option value="openai_compat"{{if eq .Engine.Type "openai_compat"}} selected{{end}}>OpenAI-compatible</option>
+            </select>
+        </div>
+        <div>
+            <label for="base-url">Base URL</label>
+            <input type="text" name="base_url" id="base-url" value="{{.Engine.BaseURL}}" placeholder="e.g., http://127.0.0.1:8000" required>
+        </div>
+        <div>
+            <label for="api-key-input" id="api-key-label">API key</label>
+            <input type="password" name="api_key" id="api-key-input" placeholder="{{if .Selected}}Leave blank to keep the current key{{else}}e.g., sk-...{{end}}" autocomplete="new-password">
         </div>
     </div>
-    <p class="manage-test"><a href="/admin/engine-test" class="btn btn-outline btn-small" title="Checks every saved engine answers">Test saved engines</a></p>
-    {{else}}
-    <p class="text-hint wraps no-engines">No engines configured. Add one below.</p>
-    {{end}}{{end}}
-    </section>
+    <div class="flex-row form-actions">
+        <button class="btn" type="submit" id="save-btn">{{if .Selected}}Save{{else}}Add engine{{end}}</button>
+        <!-- Tests the values typed into this form, before they are saved. -->
+        <button class="btn btn-outline" type="button" id="test-draft-btn">Test connection</button>
+    </div>
+    <p id="test-draft-result" class="pull-status-text test-draft-result" role="status" aria-live="polite"></p>
+</form>
+{{end}}
 
-    <section class="card" id="engine-settings" aria-labelledby="eng-form-h">
-    <h2 id="eng-form-h">Add an engine</h2>
-    <form action="/admin/engine-settings" method="post" class="space-y-3" id="engine-settings-form">
-        <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-        <div class="form-stack">
-            <div>
-                <label for="engine-type">Engine Type</label>
-                <select name="engine_type" id="engine-type" class="select-sm">
-                    <option value="omlx">oMLX</option>
-                    <option value="openai_compat">OpenAI-Compatible</option>
-                </select>
-            </div>
-            <div>
-                <label for="engine-name">Engine Name</label>
-                <input type="text" name="engine_name" id="engine-name" placeholder="e.g., Mac Studio">
-            </div>
-            <div>
-                <label for="base-url">Base URL</label>
-                <input type="text" name="base_url" id="base-url" placeholder="e.g., http://127.0.0.1:8000">
-            </div>
-            <div id="api-key-field">
-                <label for="api-key-input" id="api-key-label">API Key</label>
-                <input type="password" name="api_key" id="api-key-input" placeholder="e.g., sk-..." autocomplete="new-password">
-            </div>
-        </div>
-        <input type="hidden" name="engine_id" id="engine-id" value="">
-        <div class="flex-row form-actions">
-            <button class="btn" type="submit" id="save-btn">Add Engine</button>
-            <!-- Tests the values typed into this form, before they are saved. -->
-            <button class="btn btn-outline" type="button" id="test-draft-btn">Test Connection</button>
-            <button class="btn btn-outline is-hidden" type="button" id="cancel-edit-btn">Cancel Edit</button>
-        </div>
-        <p id="test-draft-result" class="pull-status-text test-draft-result" role="status" aria-live="polite"></p>
-    </form>
-    </section>
+{{/* Connection and Remove come with the page, so a wrong address can be fixed
+     while the engine is down; the oMLX cards load after it (config-body). */}}
+{{define "settings-tab"}}
+<div class="set-layout">
+    <nav class="set-nav" aria-label="Settings sections">
+        <a href="#set-connection">Connection</a>
+        {{if and .Engine.OMLX .Engine.Usable}}<a href="#set-server">Server</a>
+        <a href="#set-subkeys">Sub-keys</a>
+        <a href="#set-snapshots">Snapshots</a>
+        <a href="#set-maintenance">Maintenance</a>{{end}}
+        <a href="#set-remove">Remove</a>
+    </nav>
+    <div class="card-stack set-cards">
+        <section class="card" id="set-connection" aria-labelledby="set-connection-h">
+            <h2 id="set-connection-h">Connection</h2>
+            <p class="text-hint wraps set-note">How gateway42 reaches {{.Engine.Name}}.</p>
+            {{template "engine-form" .}}
+        </section>
+        {{if and .Engine.OMLX .Engine.Usable}}<div>{{template "config-tab" .}}</div>{{end}}
+        <section class="card card-danger" id="set-remove" aria-labelledby="set-remove-h">
+            <h2 id="set-remove-h">Remove</h2>
+            <p class="text-hint wraps set-note">gateway42 stops using {{.Engine.Name}}. The engine itself keeps running.</p>
+            <form action="/admin/engine-remove" method="post"
+                  onsubmit="return confirm('Remove this engine? This cannot be undone.');">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <input type="hidden" name="engine_id" value="{{.Selected}}">
+                <button type="submit" class="btn btn-danger btn-small">Remove {{.Engine.Name}}</button>
+            </form>
+        </section>
+    </div>
 </div>
 {{end}}
+
+{{/* Service icons: a play triangle, a turning arrow and a stop square. 24-unit grid, stroked like the sidebar's. */}}
+{{define "icon-start"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>{{end}}
+{{define "icon-restart"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg>{{end}}
+{{define "icon-stop"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>{{end}}
 
 {{define "engine-head"}}
-<div class="eh{{if .O.Stale}} is-stale{{end}}">
-    <div class="eh-id">
-        <span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
-        <span class="eh-line">{{with .O.Server}}{{.}} · {{end}}{{with .O.Version}}v{{.}} · {{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}up {{dur .O.UptimeSeconds}} · {{end}}{{if .Local}}{{with .Svc.Active}}{{.Noun}} · {{end}}{{end}}port {{.Port}}</span>
-        {{if eq .O.State "auth"}}<span class="eh-note">Check the engine's API key in Settings.</span>{{end}}
-        {{if .O.Stale}}<span class="eh-note">Figures from {{.O.LastOKAt.Format "15:04:05"}}, when it last answered.</span>{{end}}
-    </div>
-    <div class="eh-kpis" role="list">
-        <div class="eh-kpi" role="listitem"><span class="eh-label">Active</span><span class="eh-value">{{.O.Active}}</span></div>
-        <div class="eh-kpi" role="listitem"><span class="eh-label">Generation</span><span class="eh-value">{{if .O.RatesKnown}}{{printf "%.0f" .O.GenTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
-        <div class="eh-kpi" role="listitem"><span class="eh-label">{{if eq .O.Kind "openai_compat"}}Memory{{else}}Model memory{{end}}</span><span class="eh-value">{{if .O.MemCeiling}}{{pctOf .O.MemUsed .O.MemCeiling}}<small>%</small>{{else}}—{{end}}</span></div>
-    </div>
-    {{if .Local}}{{with .Svc.Active}}
-    <div class="eh-actions">
-        <button type="button" class="btn btn-small eh-start" data-svc="start"{{if or $.Svc.Busy $.Answering}} disabled{{end}}
-            title="{{if $.Answering}}oMLX is already answering{{else}}Start oMLX and wait for it to answer{{end}}">Start</button>
-        <button type="button" class="btn btn-small eh-restart" data-svc="restart"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
-            data-warn="Restart oMLX? Requests in flight through the gateway will fail.">Restart</button>
-        <button type="button" class="btn btn-outline btn-small eh-stop" data-svc="stop"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
-            data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">Stop</button>
-    </div>
-    {{end}}{{end}}
+<span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
+<span class="eh-line">{{with .O.Server}}<span>{{.}}</span>{{end}}{{with .O.Version}}<span>v{{.}}</span>{{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}<span>up {{dur .O.UptimeSeconds}}</span>{{end}}{{if .Local}}{{with .Svc.Active}}<span>{{.Noun}}</span>{{end}}{{end}}</span>
+{{if .Local}}{{with .Svc.Active}}
+<div class="eh-actions">
+    <button type="button" class="btn btn-small eh-start" data-svc="start" aria-label="Start"{{if or $.Svc.Busy $.Answering}} disabled{{end}}
+        title="{{if $.Answering}}oMLX is already answering{{else}}Start oMLX and wait for it to answer{{end}}">{{template "icon-start"}}</button>
+    <button type="button" class="btn btn-small eh-restart" data-svc="restart" aria-label="Restart" title="Restart oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
+        data-warn="Restart oMLX? Requests in flight through the gateway will fail.">{{template "icon-restart"}}</button>
+    <button type="button" class="btn btn-danger btn-small eh-stop" data-svc="stop" aria-label="Stop" title="Stop oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
+        data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">{{template "icon-stop"}}</button>
 </div>
+{{end}}{{end}}
+{{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
-{{if .Svc.Svc.Conflict}}<p class="ml-err eh-warn">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
-{{if .Svc.Svc.ForeignPort}}<p class="ml-err eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
+{{if .Svc.Svc.Conflict}}<p class="eh-warn">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
+{{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}
+{{range .List}}<span hidden data-list-engine="{{.ID}}" data-state="{{.State}}">{{template "engine-state" .State}}</span>{{end}}
 {{end}}
 
 {{define "engine-overview"}}
 <div class="ov ov-grid{{if .Stale}} is-stale{{end}}" data-fetched="{{.FetchedAt.Unix}}">
-<section class="card ov-main" aria-label="Load and memory">
-    <div class="ov-headline">
-        <span class="ov-dot ov-{{.State}}" aria-hidden="true"></span>
-        <strong>{{if eq .State "running"}}Running{{else if eq .State "auth"}}Key rejected — check the engine's API key in Settings{{else}}Not answering{{end}}</strong>
-        {{if .Stale}}<span class="text-hint">· dimmed: last values from {{.LastOKAt.Format "15:04:05"}}</span>
-        {{else if or .Version .Server .UptimeSeconds}}<span class="text-hint">{{with .Server}}{{.}} · {{end}}{{with .Version}}v{{.}} · {{end}}{{if .UptimeSeconds}}up {{dur .UptimeSeconds}}{{end}}</span>{{end}}
-    </div>
-
+{{if ne .State "running"}}
+<p class="ov-notice">{{if eq .State "auth"}}<strong>{{.EngineName}} rejects its API key.</strong>{{else}}<strong>{{.EngineName}} is not answering.</strong>{{end}}
+    {{if .Stale}}The figures below are from {{.LastOKAt.Format "15:04:05"}}, when it last answered.{{end}}
+    <a href="/admin/engines/config?engine={{.EngineID}}#set-connection">Check its connection</a></p>
+{{end}}
+<section class="card ov-main" aria-labelledby="ov-main-h">
+    <h2 id="ov-main-h" class="ov-card-h">Load and memory</h2>
     {{$compat := eq .Kind "openai_compat"}}
+    {{$unread := and (ne .State "running") (not .Stale)}}
     <div class="ov-load" role="list">
-        <div class="ov-stat" role="listitem"><span class="ov-label">Active</span><span class="ov-value">{{.Active}}</span></div>
-        {{if not $compat}}<div class="ov-stat" role="listitem"><span class="ov-label">Waiting</span><span class="ov-value">{{.Waiting}}</span></div>{{end}}
+        <div class="ov-stat" role="listitem"><span class="ov-label">Active</span><span class="ov-value">{{if $unread}}—{{else}}{{.Active}}{{end}}</span></div>
+        {{if not $compat}}<div class="ov-stat" role="listitem"><span class="ov-label">Waiting</span><span class="ov-value">{{if $unread}}—{{else}}{{.Waiting}}{{end}}</span></div>{{end}}
         <div class="ov-stat" role="listitem"><span class="ov-label">Generation</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .GenTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
         <div class="ov-stat" role="listitem"><span class="ov-label">Prefill</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .PrefillTPS}} <small>tok/s</small>{{else}}—{{end}}</span></div>
         <div class="ov-stat" role="listitem"><span class="ov-label">Cache hits</span><span class="ov-value">{{if .RatesKnown}}{{printf "%.0f" .CachePct}}<small>%</small>{{else}}—{{end}}</span></div>
@@ -527,12 +508,14 @@
 <div id="cfg-newkey" class="cfg-newkey" hidden role="status"><span>New sub-key — copy it now, it is not shown again:</span> <code id="cfg-newkey-value"></code>
     <button type="button" class="btn btn-outline btn-small" id="cfg-copykey">Copy</button>
     <button type="button" class="btn btn-outline btn-small" id="cfg-newkey-done">Done</button></div>
-<div id="config" data-engine-id="{{.Selected}}" aria-busy="true"><p class="text-hint">Loading settings…</p></div>
+<div id="config" data-engine-id="{{.Selected}}" aria-busy="true"><div class="card"><p class="text-hint">Loading settings…</p></div></div>
 {{end}}
 
 {{define "config-body"}}
-<div class="cfg">
-    <p id="cfg-flash" class="models-flash" role="status" aria-live="polite"></p>
+<div class="cfg card-stack">
+    <section class="card" data-card="settings" id="set-server" aria-labelledby="cfg-settings-h">
+    <h2 id="cfg-settings-h">Server</h2>
+    <p class="text-hint wraps cfg-note">Settings stored in oMLX itself.</p>
     {{if .Err}}<p class="ml-err">{{.Err}}</p>
     {{else}}
     <input type="search" class="ms-filter cfg-filter" placeholder="Filter settings…" aria-label="Filter settings">
@@ -554,14 +537,17 @@
     </section>
     {{end}}
     <div class="cfg-actions"><button type="button" class="btn btn-small" data-cact="save">Save</button>
-        <span class="text-hint">Only changed settings are sent. gateway42 keeps a snapshot of the settings before every save.</span></div>
+        <span class="text-hint wraps">Only changed settings are sent. gateway42 keeps a snapshot of the settings before every save.</span></div>
     {{end}}
+    <p class="models-flash cfg-flash" role="status" aria-live="polite"></p>
+    </section>
 
     {{template "subkeys" .}}
 
-    <section class="cfg-section">
-        <h3 class="ov-h">Snapshots</h3>
-        <p class="text-hint">Kept by gateway42, never with secrets. One is taken before every save and restore (the newest 30 are kept); name your own to keep them until you delete them.</p>
+    <section class="card" data-card="snapshots" id="set-snapshots" aria-labelledby="cfg-snaps-h">
+        <h2 id="cfg-snaps-h">Snapshots</h2>
+        <p class="models-flash cfg-flash" role="status" aria-live="polite"></p>
+        <p class="text-hint wraps cfg-note">Kept by gateway42, never with secrets. One is taken before every save and restore (the newest 30 are kept); name your own to keep them until you delete them.</p>
         <div class="flex-row cfg-snap-row">
             <input type="text" id="cfg-snap-label" maxlength="80" placeholder="Name, e.g. before upgrade" aria-label="Snapshot name">
             <button type="button" class="btn btn-outline btn-small" data-cact="snapshot">Take snapshot</button>
@@ -583,22 +569,25 @@
         {{else}}<p class="text-hint">No snapshots yet.</p>{{end}}
     </section>
 
-    <section class="cfg-section">
-        <h3 class="ov-h">Maintenance</h3>
+    <section class="card" data-card="maintenance" id="set-maintenance" aria-labelledby="cfg-maint-h">
+        <h2 id="cfg-maint-h">Maintenance</h2>
+        <p class="models-flash cfg-flash" role="status" aria-live="polite"></p>
         <div class="flex-row">
             <button type="button" class="btn btn-outline btn-small" data-cact="reload">Reload model list</button>
             <button type="button" class="btn btn-outline btn-small" data-cact="clear-stats" data-confirm="Reset the Overview's averages?">Clear live stats</button>
         </div>
-        <p class="text-hint">Reload rescans oMLX's model folders. Clearing live stats zeroes the request and token counters behind the Overview's averages.</p>
+        <p class="text-hint wraps cfg-note">Reload rescans oMLX's model folders. Clearing live stats zeroes the request and token counters behind the Overview's averages.</p>
     </section>
 </div>
 {{end}}
 
 {{define "subkeys"}}
-<section class="cfg-section cfg-subkeys">
-    <h3 class="ov-h">Sub-keys</h3>
-    <p class="text-hint">Extra API keys oMLX accepts for clients that talk to it directly. A new key is shown once; after that only its last characters. gateway42 itself uses the engine's main key.</p>
+<section data-card="subkeys" id="set-subkeys" aria-labelledby="cfg-subkeys-h" class="card cfg-subkeys">
+    <h2 id="cfg-subkeys-h">Sub-keys</h2>
+    <p class="models-flash cfg-flash" role="status" aria-live="polite"></p>
+    <p class="text-hint wraps cfg-note">Extra API keys oMLX accepts for clients that talk to it directly. A new key is shown once; after that only its last characters. gateway42 itself uses the engine's main key.</p>
     {{if .SubKeys}}
+    <div class="table-wrap"><div class="scroll-x">
     <table class="data-table">
         <thead><tr><th>Name</th><th>Key</th><th>Created</th><th></th></tr></thead>
         <tbody>
@@ -609,6 +598,7 @@
             {{end}}
         </tbody>
     </table>
+    </div></div>
     {{else if .SubKeyErr}}<p class="ml-err">Sub-keys unavailable: {{.SubKeyErr}}</p>
     {{else}}<p class="text-hint">No sub-keys.</p>{{end}}
     <div class="flex-row cfg-snap-row">
@@ -642,7 +632,6 @@
 {{end}}
 
 {{define "service-tab"}}
-{{if .Local}}
 <div id="service" class="hl-grid" data-engine-id="{{.Selected}}">
     <section class="card hl-card hl-mac" aria-labelledby="hl-mac-h">
         <div class="hl-head"><h2 id="hl-mac-h">This Mac</h2><span class="text-hint">every 5 s</span></div>
@@ -664,7 +653,6 @@
         <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
     </section>
 </div>
-{{else}}<div class="card"><p class="text-hint">This engine is not on this Mac, so its service cannot be managed from here.</p></div>{{end}}
 {{end}}
 
 {{define "copy-icon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>{{end}}
@@ -725,9 +713,9 @@
 {{end}}
 
 {{define "scripts"}}
-{{if .Manage}}<script>
-// Manage engines: one form adds an engine, or (after Edit) edits one; Test
-// Connection tries the typed values without saving them.
+{{if or (eq .Tab "add") (eq .Tab "config")}}<script>
+// Connection form (add, or an engine's Settings): Test connection tries the
+// typed values without saving them.
 (function() {
     const sel = document.getElementById('engine-type');
     if (!sel) return;
@@ -738,48 +726,10 @@
         const isOMLX = sel.value === 'omlx';
         // With or without /v1 both work.
         baseUrlInput.placeholder = isOMLX ? 'e.g., http://127.0.0.1:8000' : 'e.g., http://127.0.0.1:1234/v1';
-        apiKeyLabel.textContent = isOMLX ? 'API Key (the main oMLX key, for model management)' : 'API Key (optional)';
+        apiKeyLabel.textContent = isOMLX ? 'API key (the main oMLX key, for model management)' : 'API key (optional)';
     }
     sel.addEventListener('change', update);
     update();
-
-    // ── Edit mode: the same form, pre-filled, with engine_id set ─────────────
-    const idInput   = document.getElementById('engine-id');
-    const nameInput = document.getElementById('engine-name');
-    const keyInput  = document.getElementById('api-key-input');
-    const saveBtn   = document.getElementById('save-btn');
-    const cancelBtn = document.getElementById('cancel-edit-btn');
-    const card      = document.getElementById('engine-settings');
-    const title     = document.getElementById('eng-form-h');
-
-    function exitEdit() {
-        card.querySelector('form').reset();
-        idInput.value = '';
-        saveBtn.textContent = 'Add Engine';
-        title.textContent = 'Add an engine';
-        cancelBtn.classList.add('is-hidden');
-        keyInput.placeholder = 'e.g., sk-...';
-        update();
-    }
-    document.querySelectorAll('.engine-edit').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const d = btn.dataset;
-            idInput.value   = d.id;
-            nameInput.value = d.name;
-            sel.value       = d.type;
-            baseUrlInput.value = d.url;
-            keyInput.value  = '';
-            // The stored key is never sent to the page; blank means "keep it".
-            keyInput.placeholder = 'Leave blank to keep the current key';
-            saveBtn.textContent = 'Save Changes';
-            title.textContent = 'Edit engine: ' + d.name;
-            cancelBtn.classList.remove('is-hidden');
-            update();
-            card.scrollIntoView({behavior: 'smooth', block: 'start'});
-            nameInput.focus({preventScroll: true});
-        });
-    });
-    cancelBtn.addEventListener('click', exitEdit);
 
     // ── Test Connection: try the typed values without saving them ────────────
     const testBtn    = document.getElementById('test-draft-btn');
@@ -1078,32 +1028,35 @@
     load();
 })();
 
-// Config tab: the body loads after the page; actions post with the CSRF token
+// Settings tab, the oMLX cards: the body loads after the page; actions post with the CSRF token
 // and reload it. Delete and Clear ask in place: the first click arms the
-// button, a second within 4 s confirms.
+// button, a second within 4 s confirms. The answer shows in the card the
+// button is in, named by data-card because the reload replaces the cards.
 (function () {
     const root = document.getElementById('config');
     if (!root) return;
     const id = root.dataset.engineId;
     const token = document.querySelector('meta[name="csrf-token"]').content;
-    async function load(note, bad) {
+    async function load(note, card) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/config');
             if (resp.status === 401) { location.href = '/'; return; }
             if (!resp.ok) throw new Error(resp.status);
             root.innerHTML = await resp.text();
             root.removeAttribute('aria-busy');
-            if (note) say(note, bad);
+            if (note) say(card, note);
         } catch (e) {
-            root.textContent = 'Could not reach the gateway — retrying…';
-            setTimeout(function () { load(note, bad); }, 5000);
+            root.innerHTML = '<div class="card"><p class="text-hint">Could not reach the gateway — retrying…</p></div>';
+            setTimeout(function () { load(note, card); }, 5000);
         }
     }
-    function say(text, bad) {
-        const f = document.getElementById('cfg-flash');
+    function say(card, text, bad) {
+        root.querySelectorAll('.cfg-flash').forEach(function (f) { f.textContent = ''; });
+        const f = root.querySelector('[data-card="' + card + '"] .cfg-flash');
         if (!f) return;
         f.textContent = text || '';
         f.classList.toggle('is-error', !!bad);
+        f.scrollIntoView({ block: 'nearest' });
     }
     async function post(path, fields, base) {
         const body = new FormData();
@@ -1148,13 +1101,14 @@
     root.addEventListener('click', async function (e) {
         const btn = e.target.closest('[data-cact]');
         if (!btn) return;
+        const card = btn.closest('[data-card]').dataset.card;
         const row = btn.closest('tr[data-sid]');
         const sid = row ? row.dataset.sid : btn.dataset.sid;
         let r = null;
         switch (btn.dataset.cact) {
         case 'save': {
             const c = changes();
-            if (Object.keys(c).length === 0) { say('Nothing changed.'); return; }
+            if (Object.keys(c).length === 0) { say(card, 'Nothing changed.'); return; }
             r = await post('', { changes: JSON.stringify(c) });
             break;
         }
@@ -1191,7 +1145,9 @@
             document.getElementById('cfg-newkey-value').textContent = r.key;
             document.getElementById('cfg-newkey').hidden = false;
         }
-        if (r.ok) await load(r.message); else say(r.message, true);
+        if (r.ok) await load(r.message, card); else say(card, r.message, true);
+        // The box is above the cards: bring it to the admin, after the reload.
+        if (r.key) document.getElementById('cfg-newkey').scrollIntoView({ block: 'center' });
     });
     document.getElementById('cfg-copykey').addEventListener('click', async function (e) {
         const v = document.getElementById('cfg-newkey-value').textContent;
@@ -1203,17 +1159,23 @@
     });
     load();
 })();
-// Engine header (every tab): status, live figures and the service controls,
-// every 10 s. Start runs at once; Restart and Stop say what they will do and
+// Engine header (every tab): status and the service controls, every 10 s. The
+// answer also carries every engine's state, for the engine list. Start runs at once; Restart and Stop say what they will do and
 // ask in place first. After an action the Host & logs tab reloads too.
 (function () {
     const head = document.getElementById('eng-head');
-    if (!head) return;
+    if (!head || !document.getElementById('eng-head-body')) return;
     const id = head.dataset.engineId;
     const token = document.querySelector('meta[name="csrf-token"]').content;
     const body = document.getElementById('eng-head-body');
     const confirmBox = document.getElementById('svc-confirm');
     let running = false;
+    // On a narrow screen the engine list and the tabs are scrolling rows: bring
+    // the selected one into view.
+    document.querySelectorAll('.eng-item[aria-current], .view-tab[aria-current]').forEach(function (el) {
+        const row = el.parentElement;
+        row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - 28;
+    });
     function say(text, bad) {
         const f = document.getElementById('svc-flash');
         f.textContent = text || '';
@@ -1229,6 +1191,12 @@
             if (running) return;
             body.innerHTML = html;
             body.removeAttribute('aria-busy');
+            body.querySelectorAll('[data-list-engine]').forEach(function (s) {
+                const item = document.querySelector('.eng-item[data-engine="' + s.dataset.listEngine + '"]');
+                if (!item) return;
+                item.dataset.state = s.dataset.state;
+                item.querySelector('.eng-item-state').textContent = s.textContent;
+            });
         } catch (e) {
             if (body.getAttribute('aria-busy') === 'true') body.textContent = 'Could not reach the gateway — retrying…';
         }
@@ -1260,7 +1228,7 @@
         p.textContent = btn.dataset.warn;
         const yes = document.createElement('button');
         yes.type = 'button'; yes.className = 'btn btn-small' + (btn.dataset.svc === 'stop' ? ' btn-danger' : '');
-        yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.textContent.trim();
+        yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.getAttribute('aria-label');
         const no = document.createElement('button');
         no.type = 'button'; no.className = 'btn btn-outline btn-small';
         no.dataset.svccancel = ''; no.textContent = 'Cancel';
