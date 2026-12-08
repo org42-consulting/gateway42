@@ -1,55 +1,38 @@
 package web
 
 import (
-	"context"
-	"gateway42/internal/engine"
 	"net/http"
-	"time"
+	"strconv"
 )
 
-// The Manage engines tab: every configured engine (oMLX or not) with its
-// status, and the form that adds or edits one. It moved here from Settings;
-// the form still posts to /admin/engine-settings and /admin/engine-remove,
-// which come back here (enginesManagePage).
+// Adding, editing and removing engines. Add has a page of its own, beside the
+// engine list; an engine's connection and its removal are cards on its
+// Settings tab. The forms post to /admin/engine-settings and
+// /admin/engine-remove and come back to the addresses below.
 
-// ManageView is the engine list of the Manage engines tab.
-type ManageView struct {
-	Engines []engine.Config
-	Up      map[int]bool
-	Models  map[int][]engine.ModelDetail // non-oMLX engines; oMLX links to its Models tab
+const (
+	enginesPage   = "/admin/engines"
+	engineAddPage = "/admin/engines/add"
+)
+
+func engineOverviewPage(id int) string { return enginesPage + "?engine=" + strconv.Itoa(id) }
+func engineSettingsPage(id int) string {
+	return enginesPage + "/config?engine=" + strconv.Itoa(id)
 }
 
-func (ws *Server) handleEnginesManage(w http.ResponseWriter, r *http.Request) {
-	data, ok := ws.enginesPageData(w, r, "manage")
+func (ws *Server) handleEngineAdd(w http.ResponseWriter, r *http.Request) {
+	data, ok := ws.enginesPageData(w, r, "add")
 	if !ok {
 		return
-	}
-	if data.Manage == nil {
-		data.Manage = ws.manageView(r.Context())
 	}
 	ws.renderPage(w, "engines", data)
 }
 
-// manageView reads every engine's status from the probe cache: render the
-// cached state and refresh behind the response, blocking (briefly) only on a
-// cold cache, as the dashboard does. oMLX engines are asked nothing more.
-func (ws *Server) manageView(ctx context.Context) *ManageView {
-	snap, stale := ws.engines.ProbeSnapshot()
-	if len(snap) == 0 {
-		warm, cancel := context.WithTimeout(ctx, 3*time.Second)
-		ws.engines.WarmProbes(warm)
-		cancel()
-		snap, stale = ws.engines.ProbeSnapshot()
+// handleEnginesManage keeps the old address of the engine list working.
+func (ws *Server) handleEnginesManage(w http.ResponseWriter, r *http.Request) {
+	to := enginesPage
+	if id, err := strconv.Atoi(r.URL.Query().Get("engine")); err == nil {
+		to = engineOverviewPage(id)
 	}
-	if stale {
-		go ws.engines.WarmProbes(context.Background())
-	}
-	v := &ManageView{Engines: ws.engines.Configs(), Up: map[int]bool{}, Models: map[int][]engine.ModelDetail{}}
-	for _, e := range v.Engines {
-		v.Up[e.ID] = snap[e.ID].Status
-		if e.Type != engine.TypeOMLX {
-			v.Models[e.ID] = snap[e.ID].Details
-		}
-	}
-	return v
+	http.Redirect(w, r, to, http.StatusFound)
 }

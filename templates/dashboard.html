@@ -13,11 +13,7 @@
 <!-- Header: headline, lede and key figures (see buildDashboardSummary) -->
 <section class="dash-head">
     <div class="dash-head-text">
-        <p class="eyebrow dash-eyebrow">Admin · dashboard</p>
-        <h1 class="page-title">Every model on your network, <em>behind one door.</em></h1>
-        <!--
-            <p class="dash-lede">{{.Summary.Lede}}</p>
-            -->
+        <h1 class="page-title">Model and usage statistics</h1>
     </div>
     <div class="dash-head-actions">
         <a href="/admin/clients#register-client" class="btn btn-outline">Register client</a>
@@ -53,9 +49,9 @@
     </div>
 </section>
 
-<!-- Engine Status -->
+<!-- Engine status -->
 <div id="engine-status" class="card">
-    <h2>Inference Engine Status</h2>
+    <h2>Engine status</h2>
     <div class="toolbar-row engine-status-toolbar">
         <label class="inline" for="engine-refresh-interval">Auto-refresh:</label>
         <select id="engine-refresh-interval" class="select-sm">
@@ -112,10 +108,10 @@
     </div>
 </div>
 
-<!-- Token Usage -->
+<!-- Token usage by client -->
 {{with .Usage}}
 <div class="card card-mt">
-    <h2>Token Usage</h2>
+    <h2>Token usage by client</h2>
     <div class="flex-row usage-toolbar">
         <div class="pagination">
             <a href="/admin/panel?usage=24h" class="page-btn{{if eq .Window "24h"}} is-current{{end}}">24 hours</a>
@@ -196,7 +192,7 @@
 </div>
 {{else}}
 <div class="card card-mt">
-    <h2>Token Usage</h2>
+    <h2>Token usage by client</h2>
     <p class="section-desc flush">Usage could not be read &mdash; see the server log. Engines and clients are unaffected.</p>
 </div>
 {{end}}

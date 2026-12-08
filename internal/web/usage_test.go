@@ -192,7 +192,7 @@ func TestUsagePanelRendersIntoTheDashboard(t *testing.T) {
 	out := sb.String()
 
 	for _, want := range []string{
-		`<h2>Token Usage</h2>`,
+		`<h2>Token usage by client</h2>`,
 		`/admin/panel?usage=24h`,
 		`class="page-btn is-current">7 days<`,
 		`class="usage-client">claude-code<`,
@@ -264,7 +264,7 @@ func TestAdminPanelShowsTokenUsage(t *testing.T) {
 	}
 	body := rec.Body.String()
 
-	if !strings.Contains(body, "<h2>Token Usage</h2>") {
+	if !strings.Contains(body, "<h2>Token usage by client</h2>") {
 		t.Error("the token usage panel did not render")
 	}
 	if !strings.Contains(body, `class="usage-client">claude-code<`) {

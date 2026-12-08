@@ -2,7 +2,7 @@
 
 <section class="dash-head">
     <div class="dash-head-text">
-        <p class="eyebrow dash-eyebrow">Admin · Help Guides</p>
+        <h1 class="page-title">Help Guides</h1>
     </div>
 </section>
 
@@ -18,7 +18,7 @@
     </p>
     <ul>
         <li><strong>OpenAI-compatible API</strong> — clients built for the OpenAI API work with Gateway42 without modification — just swap the base URL and API key.</li>
-        <li><strong>Multiple engine backends</strong> — connect oMLX instances and OpenAI-compatible endpoints; manage them from the Engines page (<em>Manage engines</em>) without restarting.</li>
+        <li><strong>Multiple engine backends</strong> — connect oMLX instances and OpenAI-compatible endpoints; manage them on the Engines &amp; Models page without restarting.</li>
         <li><strong>API key authentication</strong> — every user receives a unique key; only active users can send requests.</li>
         <li><strong>Per-user rate limiting</strong> — configurable maximum requests per minute per user.</li>
         <li><strong>Daily token quotas</strong> — optional per-user budget of tokens per day (input + output combined), enforced alongside rate limiting.</li>
@@ -33,15 +33,15 @@
     <h2>Dashboard</h2>
     <p>The Dashboard is the main landing page after login. Its panels cover:</p>
 
-    <h3>Engine Status</h3>
+    <h3>Engine status</h3>
     <p>
         Displays whether the configured inference engines are reachable, along with their connection
         details and the list of available models. This panel is refreshed every time the page loads.
         If an engine is unreachable, its status shows <strong>INACTIVE</strong> and its model list
-        is unavailable. Configure engines on the <strong>Engines</strong> page, under <em>Manage engines</em>.
+        is unavailable. Configure an engine on the <strong>Engines &amp; Models</strong> page, on its <em>Settings</em> tab.
     </p>
 
-    <h3>Token Usage</h3>
+    <h3>Token usage by client</h3>
     <p>
         Token totals for chat requests over the last 24 hours, 7 days, or 30 days, grouped by client
         and then by the model that served the request. Clients are ranked by total tokens; the bar
@@ -79,7 +79,7 @@
     <h2>Clients</h2>
     <p>The Clients page, in the sidebar, lists every client allowed to call the gateway and registers new ones.</p>
 
-    <h3>Registered Clients</h3>
+    <h3>Registered clients</h3>
     <p>A table of every user account, with the following columns and actions:</p>
     <table class="help-table">
         <thead><tr><th>Column / Action</th><th>Description</th></tr></thead>
@@ -114,7 +114,7 @@
         </tbody>
     </table>
 
-    <h3>Register New Client</h3>
+    <h3>Register new client</h3>
     <p>
         Enter a client name and click <em>Register Client</em>. A unique API key is generated automatically
         and displayed on the next page. The user starts in <strong>DISABLED</strong> status — activate them
@@ -122,13 +122,24 @@
     </p>
 </div>
 
-<!-- Settings -->
+<!-- Engines -->
 <div class="card help-section">
-    <h2>Settings</h2>
+    <h2>Engines &amp; Models</h2>
     <p>
-        The Settings page is where you configure your inference backends. Two engine types are supported.
+        The Engines &amp; Models page lists every inference engine with its status. Pick one to open it: everything beside
+        the list is about that engine. Switching engines keeps you on the same tab when the other engine has it.
         Changes take effect immediately — no restart required.
     </p>
+    <table class="help-table">
+        <thead><tr><th>Tab</th><th>Shows</th></tr></thead>
+        <tbody>
+            <tr><td>Overview</td><td>Live load, memory and models.</td></tr>
+            <tr><td>Models</td><td>oMLX only. Load, unload, configure, delete and download models.</td></tr>
+            <tr><td>Usage</td><td>oMLX only. The engine's own request and token statistics.</td></tr>
+            <tr><td>Settings</td><td>The connection, and removing the engine. For oMLX also its server settings, sub-keys, snapshots and maintenance.</td></tr>
+            <tr><td>Host &amp; logs</td><td>Only for oMLX on this Mac. The machine's readings, the service and the server log.</td></tr>
+        </tbody>
+    </table>
 
     <h3>Engine Types</h3>
     <table class="help-table">
@@ -157,10 +168,10 @@
     <h3>Engine Management</h3>
     <p>For each engine you can:</p>
     <ul>
-        <li><strong>Add</strong> — name it, select the type, and provide the base URL (with its port) and the API key.</li>
-        <li><strong>Edit</strong> — update an existing engine's connection details or API key. Leave the API key blank to keep the current one; it is never shown back.</li>
-        <li><strong>Remove</strong> — delete an engine you no longer need.</li>
-        <li><strong>Test Saved Engines</strong> — probe every engine already added. Typed-in values are not tested; click <em>Add Engine</em> first. A refusal shows the engine's status and reason, e.g. <code>401 Unauthorized: Invalid API key</code>.</li>
+        <li><strong>Add engine</strong> (under the list) — name it, select the type, and provide the base URL (with its port) and the API key.</li>
+        <li><strong>Settings → Connection</strong> — change its name, type, address or API key. <em>Test connection</em> tries what you typed without saving it. Leave the API key blank to keep the current one; it is never shown back.</li>
+        <li><strong>Settings → Remove</strong> — delete an engine you no longer need.</li>
+        <li><strong>Test all</strong> (under the list) — probe every engine already added. A refusal shows the engine's status and reason, e.g. <code>401 Unauthorized: Invalid API key</code>.</li>
     </ul>
 
     <h3>Engine Selection</h3>
@@ -186,7 +197,7 @@
     <ul>
         <li><strong>Load / Unload</strong> (oMLX engines) — loads the model into memory, or frees the memory it holds. Loading a large model can take a while; the page waits for it.</li>
         <li><strong>Delete</strong> (the <code>&times;</code> on a model tag, oMLX engines) — removes that model's weights from that engine's disk. A confirmation dialog is shown first. Logs that referenced the model are not affected.</li>
-        <li><strong>Remove</strong> — deletes the engine from Gateway42's configuration. It does not touch the engine itself or any models on it.</li>
+        <li><strong>Settings → Remove</strong> — deletes the engine from Gateway42's configuration. It does not touch the engine itself or any models on it.</li>
     </ul>
 
     <h3>Download Models (oMLX engines)</h3>

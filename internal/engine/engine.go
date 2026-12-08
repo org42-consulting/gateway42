@@ -728,6 +728,7 @@ func (reg *Registry) WarmProbes(ctx context.Context) {
 
 // NavEngine is one row of the sidebar's engine box.
 type NavEngine struct {
+	ID    int
 	Name  string
 	State string // "online", "offline" or "unknown"
 }
@@ -743,7 +744,7 @@ func (reg *Registry) NavEngines() []NavEngine {
 	for _, e := range engines {
 		state, stale := reg.peekProbeState(e.ID)
 		refresh = refresh || stale
-		out = append(out, NavEngine{Name: e.Name, State: state})
+		out = append(out, NavEngine{ID: e.ID, Name: e.Name, State: state})
 	}
 	if refresh {
 		go reg.WarmProbes(context.Background())

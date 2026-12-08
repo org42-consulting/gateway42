@@ -105,7 +105,7 @@ func TestConfigTabShell(t *testing.T) {
 	_, r := configSetup(t)
 	rec := serve(r, adminGet(t, "/admin/engines/config?engine=1"))
 	body := rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, `aria-current="page">Config`) || !strings.Contains(body, "Loading settings") {
+	if rec.Code != 200 || !strings.Contains(body, `aria-current="page">Settings</a>`) || !strings.Contains(body, "Loading settings") {
 		t.Errorf("config shell: %d", rec.Code)
 	}
 	if strings.Contains(body, "main-secret") {
@@ -288,6 +288,36 @@ func TestConfigLoadReadsSettingsOnce(t *testing.T) {
 	defer c.mu.Unlock()
 	if c.reads != 1 {
 		t.Errorf("global-settings read %d times, want 1", c.reads)
+	}
+}
+
+// TestConfigCards: settings, sub-keys, snapshots and maintenance are cards of
+// their own, each with its message line, also when oMLX cannot answer, and the
+// page puts no card around them.
+func TestConfigCards(t *testing.T) {
+	c, r := configSetup(t)
+	shell := serve(r, adminGet(t, "/admin/engines/config?engine=1")).Body.String()
+	if strings.Contains(shell, "engine-overview-card") {
+		t.Error("the Settings tab is wrapped in a card")
+	}
+	for _, fail := range []bool{false, true} {
+		c.mu.Lock()
+		c.fail = fail
+		c.mu.Unlock()
+		body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
+		cards := strings.Split(body, `class="card`)[1:]
+		titles := []string{"Server", "Sub-keys", "Snapshots", "Maintenance"}
+		if len(cards) != len(titles) {
+			t.Fatalf("oMLX failing %v: %d cards, want %d", fail, len(cards), len(titles))
+		}
+		for i, title := range titles {
+			if !strings.Contains(cards[i], ">"+title+"</h2>") {
+				t.Errorf("oMLX failing %v: card %d is not %s", fail, i+1, title)
+			}
+			if strings.Count(cards[i], "cfg-flash") != 1 {
+				t.Errorf("oMLX failing %v: the %s card needs one message line of its own", fail, title)
+			}
+		}
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Registered Clients and Register New Client moved from the dashboard to a
+// Registered clients and Register new client moved from the dashboard to a
 // page of their own, Clients, in the sidebar.
 
 func TestClientsPageListsAndRegisters(t *testing.T) {
@@ -24,8 +24,8 @@ func TestClientsPageListsAndRegisters(t *testing.T) {
 		t.Fatalf("clients page: %d %.300s", rec.Code, body)
 	}
 	for _, want := range []string{
-		`<h2>Registered Clients</h2>`, `id="users-table"`, "agent",
-		`id="register-client"`, `<h2>Register New Client</h2>`, `action="/register"`,
+		`<h2>Registered clients</h2>`, `id="users-table"`, "agent",
+		`id="register-client"`, `<h2>Register new client</h2>`, `action="/register"`,
 		`<symbol id="i-trash"`, // the row icons travel with the rows
 	} {
 		if !strings.Contains(body, want) {
@@ -46,7 +46,7 @@ func TestDashboardHasNoClientSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := adminPanel(t, "/admin/panel").Body.String()
-	for _, gone := range []string{`<h2>Registered Clients</h2>`, `id="users-table"`, `action="/register"`, `<symbol id="i-trash"`} {
+	for _, gone := range []string{`<h2>Registered clients</h2>`, `id="users-table"`, `action="/register"`, `<symbol id="i-trash"`} {
 		if strings.Contains(body, gone) {
 			t.Errorf("dashboard still has %q", gone)
 		}

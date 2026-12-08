@@ -48,7 +48,7 @@ func TestEngineTestWithNothingSavedSaysToAddFirst(t *testing.T) {
 	testServer().handleEngineTest(rr, requestWithSession(t, http.MethodGet, "/admin/engine-test",
 		map[interface{}]interface{}{"admin": true}))
 
-	if f := flashesFrom(t, rr); !strings.Contains(f, "Add Engine") {
+	if f := flashesFrom(t, rr); !strings.Contains(f, "Add engine") {
 		t.Errorf("flash = %q, want it to point the admin at Add Engine", f)
 	}
 }

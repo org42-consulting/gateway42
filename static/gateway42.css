@@ -182,11 +182,21 @@ body {
 }
 
 .engine-row {
+    text-decoration: none;
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
     color: var(--md-on-surface);
+}
+
+a.engine-row:hover .engine-name {
+    text-decoration: underline;
+}
+
+/* No engine box on the Engines page: the account row keeps its place. */
+.sidebar > nav + .sidebar-account {
+    margin-top: auto;
 }
 
 .engine-name {
@@ -1575,18 +1585,6 @@ html {
     padding-top: 4px;
 }
 
-.flex-row.tag-list {
-    gap: 6px;
-}
-
-.engines-wrap {
-    margin-bottom: 20px;
-}
-
-.text-hint.no-engines {
-    margin-bottom: 16px;
-}
-
 label.search-label {
     margin-top: 16px;
 }
@@ -1865,29 +1863,8 @@ label.search-label {
 }
 
 /* ── Engines page: live oMLX overview (templates/engines.html) ── */
-.engine-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.engine-tab {
-    padding: 6px 16px;
-    border-radius: var(--shape-full);
-    border: 1px solid var(--md-outline);
-    color: var(--md-on-surface-variant);
-    text-decoration: none;
-    font-weight: 500;
-}
-
-.engine-tab.active {
-    background: var(--md-primary);
-    border-color: var(--md-primary);
-    color: var(--md-on-primary);
-}
-
 #engine-overview.is-stale .ov,
-.ov.is-stale .ov-main > :not(.ov-headline),
+.ov.is-stale .ov-main,
 .ov.is-stale .ov-card {
     opacity: .55;
 }
@@ -1919,29 +1896,6 @@ label.search-label {
 
 .ov-device {
     margin: 0;
-}
-
-.ov-headline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 18px;
-}
-
-.ov-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--md-error);
-}
-
-.ov-dot.ov-running {
-    background: var(--md-tertiary);
-}
-
-.ov-dot.ov-auth {
-    background: var(--gw-warn);
 }
 
 .ov-load {
@@ -2104,92 +2058,296 @@ label.search-label {
     padding: 6px 0;
 }
 
-/* ── Engines page: view tabs as pills (Overview · Models · Usage · Config ·
-   Host & logs), between the engine header and the tab's card ── */
-.view-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 20px 0;
+/* ── Engines page: the engine list beside the selected engine ── */
+.eng-layout {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
 }
 
-.view-tab {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 20px;
-    border-radius: var(--shape-full);
-    background: var(--md-surface-container);
-    color: var(--md-on-surface);
-    text-decoration: none;
-    font-size: .875rem;
-    transition: background .2s var(--ease-standard);
-}
-
-.view-tab:hover {
-    background: var(--md-surface-container-high);
-}
-
-.view-tab.active {
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-    font-weight: 500;
-}
-
-/* ── Engines page: the engine header (status, live figures, service
-   controls) above every tab ── */
-.eng-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 28px;
-    background: linear-gradient(135deg, var(--md-primary-container) 0%, color-mix(in srgb, var(--md-primary-container) 55%, var(--md-surface-container)) 75%);
-    color: var(--md-on-primary-container);
-}
-
-.eng-head .engine-tabs {
-    flex: 0 0 auto;
-    gap: 4px 18px;
-}
-
-.eng-head .engine-tab {
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    background: none;
-    color: color-mix(in srgb, var(--md-on-primary-container) 60%, transparent);
-    font-size: 1.875rem;
-    font-weight: 400;
-    line-height: 1.2;
-}
-
-.eng-head .engine-tab.active {
-    background: none;
-    color: var(--md-on-primary-container);
-}
-
-#eng-head-body {
-    flex: 1 1 520px;
+.eng-side {
+    position: sticky;
+    top: 24px;
     min-width: 0;
 }
 
-.eh {
+.eng-side-h {
+    margin: 0 0 10px;
+    padding: 0 16px;
+    font-size: 1.125rem;
+    font-weight: 500;
+}
+
+.eng-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.eng-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 16px;
+    border-radius: var(--shape-lg);
+    color: var(--md-on-surface);
+    text-decoration: none;
+    transition: background .2s var(--ease-standard);
+}
+
+.eng-item:hover {
+    background: var(--md-surface-container);
+}
+
+.eng-item[aria-current] {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.eng-item-name {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.eng-item-type,
+.eng-item-state {
+    font-size: .8125rem;
+}
+
+.eng-item-type {
+    opacity: .8;
+}
+
+.eng-item-state::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--md-outline);
+}
+
+.eng-item[data-state="online"] .eng-item-state::before {
+    background: var(--md-tertiary);
+}
+
+.eng-item[data-state="offline"] .eng-item-state::before {
+    background: var(--md-error);
+}
+
+.eng-item[data-state="auth"] .eng-item-state::before {
+    background: var(--gw-warn);
+}
+
+.eng-side-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 0 8px;
+}
+
+.eng-add-h {
+    margin-bottom: 20px;
+}
+
+@media (max-width: 1000px) {
+    .eng-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+
+    .eng-side {
+        position: static;
+    }
+
+    .eng-list {
+        flex-direction: row;
+        overflow-x: auto;
+    }
+
+    .eng-item {
+        flex: 0 0 auto;
+        min-width: 160px;
+    }
+}
+
+/* The selected engine: name, status and service controls, with its tabs in
+   the same block. #eng-head-body is loaded after the page; its parts line up
+   with the name and address, so it has no box of its own. */
+.card.eng-head {
+    padding: 0;
+    margin-bottom: 16px;
+    overflow: hidden;
+    background: var(--md-surface-container-highest); /* as the dashboard's key figures */
+    color: var(--md-on-surface);
+}
+
+.eng-head-top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 16px 28px;
+    gap: 6px 16px;
+    padding: 24px 28px 20px;
 }
 
-.eh.is-stale .eh-kpis {
-    opacity: .55;
+/* Ends the first row: name, status, controls. */
+.eng-head-top::before {
+    content: "";
+    order: 4;
+    flex-basis: 100%;
 }
 
-.eh-id {
-    flex: 1 1 260px;
+#eng-head-body {
+    display: contents;
+}
+
+.eng-name {
+    order: 1;
+    margin: 0;
+    font-size: 2.125rem;
+    font-weight: 300;
+    line-height: 1.2;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
+.eng-head .eh-chip {
+    order: 2;
+}
+
+.eng-head .eh-actions {
+    order: 3;
+    margin-left: auto;
+}
+
+.eng-head .eng-where,
+.eng-head .eh-line {
+    order: 5;
+    margin: 0;
+    font-size: .875rem;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
+.eh-line > span + span::before {
+    content: " · ";
+    white-space: pre;
+}
+
+.view-tabs {
+    display: flex;
+    gap: 26px;
+    padding: 0 28px;
+    overflow-x: auto;
+    border-top: 1px solid color-mix(in srgb, var(--md-on-surface) 18%, transparent);
+}
+
+.view-tab {
+    flex: none;
+    padding: 14px 0 11px;
+    border-bottom: 3px solid transparent;
+    color: inherit;
+    text-decoration: none;
+    font-size: .9375rem;
+    transition: border-color .2s var(--ease-standard);
+}
+
+.view-tab:hover {
+    border-color: color-mix(in srgb, var(--md-on-surface) 35%, transparent);
+}
+
+.view-tab[aria-current] {
+    border-color: currentColor;
+    font-weight: 500;
+}
+
+/* Inside, not around: the tab row and the list clip what is outside them. */
+.view-tab:focus-visible,
+.eng-item:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+@media (max-width: 600px) {
+    .eng-head .eh-actions {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+}
+
+/* Settings tab: links to its cards beside them. */
+.set-layout {
+    display: grid;
+    grid-template-columns: 124px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.set-nav {
+    position: sticky;
+    top: 24px;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+    gap: 2px;
+}
+
+.set-nav a {
+    padding: 8px 12px;
+    border-radius: var(--shape-md);
+    color: var(--md-on-surface);
+    text-decoration: none;
+    font-size: .875rem;
+}
+
+.set-nav a:hover {
+    background: var(--md-surface-container-high);
+}
+
+.set-cards .card {
+    scroll-margin-top: 24px;
+}
+
+.text-hint.set-note {
+    margin: 0 0 14px;
+}
+
+@media (max-width: 1200px) {
+    .set-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .set-nav {
+        display: none;
+    }
+}
+
+/* Hints on the Overview can be an engine's error, of any length. */
+.ov .text-hint {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.ov-notice {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 14px 20px;
+    border-radius: var(--shape-lg);
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+}
+
+/* The Overview says it itself. */
+.eng-main:has(.ov-notice) .eh-key-note {
+    display: none;
+}
+
+.ov-notice a,
+.eh-warn a {
+    color: inherit;
+    text-decoration: underline;
 }
 
 .eh-chip {
@@ -2211,7 +2369,7 @@ label.search-label {
 
 .eh-chip.eh-auth {
     background: color-mix(in srgb, var(--gw-warn) 25%, transparent);
-    color: var(--md-on-primary-container);
+    color: var(--md-on-surface);
 }
 
 .eh-dot {
@@ -2225,44 +2383,9 @@ label.search-label {
     background: var(--md-tertiary);
 }
 
-.eh-line {
-    font-size: .875rem;
-}
-
 .eh-note {
     font-size: .8125rem;
     opacity: .8;
-}
-
-.eh-kpis {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 28px;
-}
-
-.eh-kpi {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.eh-label {
-    font-size: .6875rem;
-    letter-spacing: .1em;
-    text-transform: uppercase;
-    opacity: .85;
-}
-
-.eh-value {
-    font-size: 1.625rem;
-    font-weight: 300;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-}
-
-.eh-value small {
-    font-size: .8125rem;
-    opacity: .85;
 }
 
 .eh-actions {
@@ -2272,20 +2395,23 @@ label.search-label {
 }
 
 .eh-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
     min-height: 44px;
-    padding: 0 22px;
-    font-size: .875rem;
+    padding: 0;
 }
 
-.eh-restart {
-    --btn-bg: var(--md-on-primary-container);
-    --btn-fg: var(--md-primary-container);
-}
-
-.eh-stop {
-    --btn-fg: var(--md-error);
-    border-color: var(--md-error);
-    color: var(--md-error);
+.eh-actions .btn svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .eh-actions .btn:disabled {
@@ -2294,23 +2420,27 @@ label.search-label {
 }
 
 .eh-flash {
-    flex-basis: 100%;
     margin: 0;
-    color: var(--md-on-primary-container);
+    padding: 0 28px 16px;
+    color: inherit;
+}
+
+.eng-head .svc-confirm {
+    margin: 0;
+    padding: 0 28px 20px;
+}
+
+.eng-head .eh-warn {
+    color: inherit;
+    font-weight: 500;
+    order: 6;
+    flex-basis: 100%;
+    margin: 6px 0 0;
+    font-size: .875rem;
 }
 
 .eh-flash:empty {
     display: none;
-}
-
-.eng-head .svc-confirm {
-    flex-basis: 100%;
-    margin: 0;
-}
-
-.eh-warn {
-    flex-basis: 100%;
-    margin: 12px 0 0;
 }
 
 .ov-toolbar {
@@ -2344,10 +2474,22 @@ label.search-label {
     grid-column: span 12;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1340px) {
     .hl-mac,
     .hl-sup {
         grid-column: span 12;
+    }
+
+    /* The levels in a row above the log, not a column beside it. */
+    .hl-log-body .hl-levels {
+        flex: 1 1 100%;
+        max-width: none;
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+
+    .hl-levels .hl-level {
+        width: auto;
     }
 }
 
@@ -2774,19 +2916,6 @@ label.search-label {
     gap: 16px;
 }
 
-/* Manage engines sits apart from the per-engine tabs: it is about all of them. */
-.view-tab-all {
-    margin-left: auto;
-}
-
-.card-stack-gap {
-    margin-bottom: 16px;
-}
-
-.manage-test {
-    margin: 16px 0 0;
-}
-
 /* Card titles on the Engines tabs share one size (as .ov-card-h and .hl-head). */
 .card-stack > .card > h2 {
     margin: 0 0 12px;
@@ -2895,7 +3024,7 @@ label.search-label {
 .hm-3 { background: color-mix(in srgb, var(--md-tertiary) 75%, transparent); }
 .hm-4 { background: var(--md-tertiary); }
 
-/* ── Config tab ── */
+/* ── Settings tab ── */
 .cfg-filter {
     margin-bottom: 12px;
 }
@@ -2951,6 +3080,23 @@ label.search-label {
     margin-top: 14px;
 }
 
+/* A card's answer to its own buttons; scroll-margin keeps it off the window edge. */
+.cfg .cfg-flash {
+    scroll-margin: 24px;
+}
+
+.cfg .cfg-actions + .cfg-flash:not(:empty) {
+    margin: 12px 0 0;
+}
+
+.cfg .cfg-note {
+    margin: 0 0 12px;
+}
+
+.cfg .flex-row + .cfg-note {
+    margin: 12px 0 0;
+}
+
 .cfg-snap-row {
     margin: 8px 0 12px;
     max-width: 520px;
@@ -2975,7 +3121,7 @@ label.search-label {
 }
 
 .cfg-newkey {
-    margin: 8px 0;
+    margin: 0 0 16px;
     padding: 10px 12px;
     border-radius: var(--shape-md);
     background: color-mix(in srgb, var(--md-tertiary) 14%, transparent);
@@ -3012,6 +3158,8 @@ label.search-label {
 }
 
 .svc-log-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
     margin: 0 0 6px;
     font-size: .75rem;
 }

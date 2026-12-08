@@ -23,7 +23,7 @@ func TestRenderSettingsPage(t *testing.T) {
 		t.Fatalf("render settings: %v", err)
 	}
 	out := sb.String()
-	for _, want := range []string{`action="/admin/change-password"`, `name="next" value="settings_page"`, `href="/admin/engines/manage"`} {
+	for _, want := range []string{`action="/admin/change-password"`, `name="next" value="settings_page"`, `href="/admin/engines/add"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered settings page missing %q", want)
 		}

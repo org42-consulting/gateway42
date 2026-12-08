@@ -62,7 +62,7 @@ func serveEngines(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestEnginesPageRendersEveryEngineTab(t *testing.T) {
+func TestEnginesPageShowsSelectedEngine(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
@@ -72,17 +72,13 @@ func TestEnginesPageRendersEveryEngineTab(t *testing.T) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 	body := rec.Body.String()
-	tabs := between(body, `class="engine-tabs"`, `</nav>`)
-	if !strings.Contains(tabs, "studio") || !strings.Contains(tabs, "cloud") {
-		t.Errorf("tabs = %q: want the oMLX and the OpenAI-compatible engine", tabs)
-	}
-	if !strings.Contains(between(body, `class="engine-tabs"`, `</nav>`), `engine=1" class="engine-tab active"`) {
-		t.Error("the oMLX engine is not selected first")
+	if !strings.Contains(body, `id="eng-name">studio</h1>`) {
+		t.Error("the selected engine's name is not the page's title")
 	}
 	if !strings.Contains(between(body, `aria-label="Engine views"`, `</nav>`), "/admin/engines/models") {
 		t.Error("the oMLX engine lacks its Models tab")
 	}
-	for _, want := range []string{"avg since start", "0.7.3", "qwen3-32b-4bit", "27.0 GB", "54.0 GB", "Apple M3 Ultra", `href="/admin/engines"`} {
+	for _, want := range []string{"avg since start", "qwen3-32b-4bit", "27.0 GB", "54.0 GB", "Apple M3 Ultra", `href="/admin/engines"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -100,7 +96,7 @@ func TestEnginesPageUnknownEngineFallsBack(t *testing.T) {
 	for _, q := range []string{"99", "x"} {
 		rec := serveEngines(t, adminGet(t, "/admin/engines?engine="+q))
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `data-engine-id="1"`) {
-			t.Errorf("?engine=%s: status %d, first oMLX engine not selected", q, rec.Code)
+			t.Errorf("?engine=%s: status %d, first engine not selected", q, rec.Code)
 		}
 	}
 }
@@ -128,7 +124,7 @@ func newLiveMTPLX(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// An OpenAI-compatible engine gets its own tab and a live overview, with
+// An OpenAI-compatible engine gets its own page and a live overview, with
 // the oMLX-only tabs hidden.
 func TestEnginesPageOpenAICompatOverview(t *testing.T) {
 	withTestDB(t)
@@ -147,13 +143,13 @@ func TestEnginesPageOpenAICompatOverview(t *testing.T) {
 		t.Fatal("?engine=2 does not select the OpenAI-compatible engine")
 	}
 	views := between(body, `aria-label="Engine views"`, `</nav>`)
-	for _, gone := range []string{"/admin/engines/models", "/admin/engines/usage", "/admin/engines/config", "/admin/engines/service"} {
+	for _, gone := range []string{"/admin/engines/models", "/admin/engines/usage", "/admin/engines/service"} {
 		if strings.Contains(views, gone) {
 			t.Errorf("view tabs offer the oMLX-only %s", gone)
 		}
 	}
 	ov := between(body, `id="engine-overview"`, `id="ov-checks-h"`)
-	for _, want := range []string{"MTPLX", "74 <small>tok/s", "53 <small>tok/s", "Requests", "366 <small>ms", "17 → 16",
+	for _, want := range []string{"74 <small>tok/s", "53 <small>tok/s", "Requests", "366 <small>ms", "17 → 16",
 		"41 completed", "MTP drafts accepted 85%", "mtplx-inkling-2-mini", "20.3 GB", "96.6 GB", "Apple M4 Max · 128 GB", "last 1 request"} {
 		if !strings.Contains(ov, want) {
 			t.Errorf("overview lacks %q", want)
@@ -176,14 +172,11 @@ func TestEnginesOMLXOnlyTabsRedirectOpenAICompat(t *testing.T) {
 	withSessionStore(t)
 	initTemplates()
 	withLiveEngines(t, newLiveOMLX(t))
-	for _, tab := range []string{"models", "usage", "config", "service"} {
+	for _, tab := range []string{"models", "usage", "service"} {
 		rec := serveEngines(t, adminGet(t, "/admin/engines/"+tab+"?engine=2"))
 		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/admin/engines?engine=2" {
 			t.Errorf("%s: %d %q", tab, rec.Code, rec.Header().Get("Location"))
 		}
-	}
-	if rec := serveEngines(t, adminGet(t, "/admin/engines/manage?engine=2")); rec.Code != 200 {
-		t.Errorf("manage: status %d", rec.Code)
 	}
 }
 
@@ -294,14 +287,14 @@ func TestOverviewFragmentDimsLastValuesWhenDown(t *testing.T) {
 	var body string
 	for range 30 {
 		time.Sleep(200 * time.Millisecond)
-		if body = get(); strings.Contains(body, "Not answering") {
+		if body = get(); strings.Contains(body, "is not answering") {
 			break
 		}
 	}
-	if !strings.Contains(body, "Not answering") || !strings.Contains(body, "is-stale") {
+	if !strings.Contains(body, "is not answering") || !strings.Contains(body, "is-stale") {
 		t.Fatalf("down fragment not dimmed: %s", body)
 	}
-	if !strings.Contains(body, "qwen3-32b-4bit") || !strings.Contains(body, "last values from") {
+	if !strings.Contains(body, "qwen3-32b-4bit") || !strings.Contains(body, "when it last answered") {
 		t.Errorf("down fragment lost the last values: %s", body)
 	}
 }

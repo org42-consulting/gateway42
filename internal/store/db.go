@@ -290,7 +290,7 @@ func (s *Store) createSchema() error {
 
 	// Migration: add mcp_enabled to users. Backend MCP tools (internal/api
 	// mcp.go) can have side effects, so a key may use them only once an admin
-	// turns this on under Registered Clients. Existing keys start off.
+	// turns this on under Registered clients. Existing keys start off.
 	hasMCPCol, err := tableHasColumn(tx, "users", "mcp_enabled")
 	if err != nil {
 		return err

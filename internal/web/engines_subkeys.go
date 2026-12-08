@@ -15,11 +15,11 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// Sub-keys on the Config tab. A sub-key's value reaches the browser once, in
+// Sub-keys on the Settings tab. A sub-key's value reaches the browser once, in
 // the answer to create or rotate; afterwards the page names it by
 // fingerprint, and the server looks the key up from oMLX when acting on it.
 
-// SubKeyRow is one sub-key as the Config tab shows it: never the key itself.
+// SubKeyRow is one sub-key as the Settings tab shows it: never the key itself.
 type SubKeyRow struct {
 	Fingerprint, Name, Tail, CreatedAt string
 }

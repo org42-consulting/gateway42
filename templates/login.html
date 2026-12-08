@@ -29,12 +29,11 @@
         <!-- The org42.net hero: light display type, one emphasised word in the accent. -->
         <div>
             <p class="eyebrow login-eyebrow">Admin console</p>
-            <h1 class="login-hero">An opinionated gateway for <em>any LLM.</em></h1>
+            <h1 class="login-hero">An opinionated gateway for local LLMs.</h1>
             <p class="login-lede">One OpenAI and Anthropic compatible endpoint in front of your inference engines, with keys, quotas and logs for every client.</p>
         </div>
         <div class="card">
             <h2 class="login-title">Admin Login</h2>
-            <p class="login-warning">Warning: Admin access only.</p>
 
             {{range .Flashes}}
             <div class="flash flash-{{.Category}}">{{.Message}}</div>
@@ -46,7 +45,9 @@
                     <label for="password">Password</label>
                     <input type="password" id="password" name="password" placeholder="Enter password" autofocus>
                 </div>
-                <button class="btn" type="submit">Login</button>
+                <div>
+                    <button class="btn" type="submit">Login</button>
+                </div>
             </form>
         </div>
     </main>

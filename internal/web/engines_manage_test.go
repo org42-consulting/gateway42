@@ -9,107 +9,186 @@ import (
 	"testing"
 )
 
-// TestEnginesManageTab: the engine list and the add/edit form, moved from
-// Settings, are the Engines page's Manage engines tab.
-func TestEnginesManageTab(t *testing.T) {
+func enginesSetup(t *testing.T) {
+	t.Helper()
 	withTestDB(t)
 	withSessionStore(t)
 	initTemplates()
-	withLiveEngines(t, newLiveOMLX(t))
-	rec := serveEngines(t, adminGet(t, "/admin/engines/manage?engine=1"))
-	body := rec.Body.String()
-	if rec.Code != 200 {
-		t.Fatalf("manage tab: %d %s", rec.Code, body)
-	}
-	for _, want := range []string{
-		`aria-current="page">Manage engines</a>`,
-		`id="eng-head" data-engine-id="1"`,
-		`<h2 id="eng-list-h">Engines</h2>`,
-		`<h2 id="eng-form-h">Add an engine</h2>`,
-		`id="engine-settings-form"`, `action="/admin/engine-settings"`, `<option value="omlx">oMLX</option>`,
-		`action="/admin/engine-remove"`, `href="/admin/engine-test"`,
-		`href="/admin/engines/models?engine=1"`, // an oMLX engine links to its Models tab
+	withLiveEngines(t, newLiveOMLX(t)) // 1 studio (oMLX, this Mac), 2 cloud (OpenAI-compatible)
+}
+
+// engineList is the list of engines beside the selected one.
+func engineList(body string) string { return between(body, `class="eng-list"`, `</nav>`) }
+
+// TestEngineListKeepsTheTab: the list has every engine, marks the selected
+// one, and links each engine to the current tab when it has that tab.
+func TestEngineListKeepsTheTab(t *testing.T) {
+	enginesSetup(t)
+	for _, c := range []struct{ path, selected, studio, cloud string }{
+		{"/admin/engines", "1", "/admin/engines?engine=1", "/admin/engines?engine=2"},
+		{"/admin/engines?engine=2", "2", "/admin/engines?engine=1", "/admin/engines?engine=2"},
+		{"/admin/engines/models?engine=1", "1", "/admin/engines/models?engine=1", "/admin/engines?engine=2"},
+		{"/admin/engines/config?engine=2", "2", "/admin/engines/config?engine=1", "/admin/engines/config?engine=2"},
+		{"/admin/engines/service?engine=1", "1", "/admin/engines/service?engine=1", "/admin/engines?engine=2"},
+		{"/admin/engines/add", "", "/admin/engines?engine=1", "/admin/engines?engine=2"},
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("manage tab lacks %q", want)
+		list := engineList(serveEngines(t, adminGet(t, c.path)).Body.String())
+		for _, want := range []string{`href="` + c.studio + `"`, `href="` + c.cloud + `"`, "studio", "cloud", "oMLX", "OpenAI-compatible"} {
+			if !strings.Contains(list, want) {
+				t.Errorf("%s: list lacks %s: %s", c.path, want, list)
+			}
 		}
-	}
-	list := between(body, `aria-labelledby="eng-list-h"`, `</section>`)
-	for _, name := range []string{"studio", "cloud"} {
-		if !strings.Contains(list, name) {
-			t.Errorf("engine list lacks %s", name)
+		selected := ""
+		for _, item := range strings.Split(list, "<a ")[1:] {
+			if strings.Contains(item, `aria-current="true"`) {
+				selected += between(item, `data-engine="`, `" data-state`)
+			}
 		}
-	}
-	if got := strings.Count(list, `class="btn btn-outline btn-small engine-edit"`); got != 2 {
-		t.Errorf("%d Edit buttons, want one per engine (2)", got)
-	}
-	// Header and cell counts match, or the columns shift.
-	head, rows, _ := strings.Cut(list, "<tbody>")
-	first, _, _ := strings.Cut(rows, "</tr>")
-	if strings.Count(head, "</th>") != 4 || strings.Count(first, "</td>") != 4 {
-		t.Errorf("engine table: %d headers, %d cells in the first row; want 4 and 4", strings.Count(head, "</th>"), strings.Count(first, "</td>"))
-	}
-	if strings.Contains(body, liveKey) {
-		t.Error("the manage tab leaks an engine's API key")
-	}
-	if strings.Contains(body, `aria-label="Other engines"`) {
-		t.Error("the other-engines strip is still there; the engine list replaces it")
+		if !strings.HasSuffix(selected, c.selected) || (c.selected == "") != (selected == "") {
+			t.Errorf("%s: selected %q, want %q", c.path, selected, c.selected)
+		}
 	}
 }
 
-// TestEnginesEmptyStateOffersAddForm: with no engine the page offers the add
-// form itself, instead of sending the admin to Settings; the Manage engines
-// tab lists an OpenAI-compatible engine alongside the form.
-func TestEnginesEmptyStateOffersAddForm(t *testing.T) {
-	withTestDB(t)
-	withSessionStore(t)
-	initTemplates()
+// TestFirstEngineSelected: without ?engine= the first in the list is shown,
+// whatever its type.
+func TestFirstEngineSelected(t *testing.T) {
+	enginesSetup(t)
+	cc := engine.Config{ID: 5, Name: "cloud", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1"}
+	om := engine.Config{ID: 6, Name: "studio", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:1"}
+	useEngines(t, []engine.Config{cc, om}, map[int]engine.Engine{5: engine.NewAdapter(cc, 2), 6: engine.NewAdapter(om, 2)})
+	if body := serveEngines(t, adminGet(t, "/admin/engines")).Body.String(); !strings.Contains(body, `id="eng-name">cloud</h1>`) {
+		t.Error("the first engine in the list is not the page's title")
+	}
+}
+
+// TestEngineSettingsTab: both engine types have their connection and removal
+// on Settings, in the first response, without the API key; only oMLX has the
+// server cards.
+func TestEngineSettingsTab(t *testing.T) {
+	enginesSetup(t)
+	for id, c := range map[string]struct {
+		name, typ string
+		omlx      bool
+	}{"1": {"studio", "omlx", true}, "2": {"cloud", "openai_compat", false}} {
+		rec := serveEngines(t, adminGet(t, "/admin/engines/config?engine="+id))
+		body := rec.Body.String()
+		if rec.Code != 200 {
+			t.Fatalf("engine %s: %d", id, rec.Code)
+		}
+		for _, want := range []string{
+			`id="eng-name">` + c.name + `</h1>`, `aria-current="page">Settings</a>`,
+			`action="/admin/engine-settings"`, `name="engine_id" value="` + id + `"`, `value="` + c.name + `"`,
+			`<option value="` + c.typ + `" selected>`, "Leave blank to keep the current key",
+			`action="/admin/engine-remove"`, "Remove " + c.name,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: Settings lacks %q", c.name, want)
+			}
+		}
+		if got := strings.Contains(body, `id="config"`) && strings.Contains(body, `href="#set-server"`); got != c.omlx {
+			t.Errorf("%s: oMLX server cards %v, want %v", c.name, got, c.omlx)
+		}
+		if strings.Contains(body, liveKey) {
+			t.Errorf("%s: Settings leaks the API key", c.name)
+		}
+	}
+}
+
+// TestUnusableEngineKeepsSettings: an engine gateway42 has no adapter for can
+// still be corrected or removed, and offers nothing else.
+func TestUnusableEngineKeepsSettings(t *testing.T) {
+	enginesSetup(t)
+	useEngines(t, []engine.Config{{ID: 3, Name: "old", Type: "gone", BaseURL: "http://127.0.0.1:1"}}, map[int]engine.Engine{})
+	rec := serveEngines(t, adminGet(t, "/admin/engines"))
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusFound || loc != "/admin/engines/config?engine=3" {
+		t.Fatalf("overview: %d %q, want its Settings", rec.Code, loc)
+	}
+	body := serveEngines(t, adminGet(t, "/admin/engines/config?engine=3")).Body.String()
+	if !strings.Contains(body, "Remove old") || strings.Contains(body, ">Overview</a>") || strings.Contains(body, `id="eng-head-body"`) {
+		t.Error("an unusable engine should show Settings alone")
+	}
+}
+
+func TestEngineAddPage(t *testing.T) {
+	enginesSetup(t)
+	body := serveEngines(t, adminGet(t, "/admin/engines/add")).Body.String()
+	if !strings.Contains(body, `name="engine_id" value=""`) || !strings.Contains(body, "Add an engine</h1>") {
+		t.Error("no empty add form")
+	}
+	if strings.Contains(body, `id="eng-head"`) {
+		t.Error("the add page shows an engine header")
+	}
+
+	// With no engine, every address of the page is the add form, alone.
 	useEngines(t, nil, map[int]engine.Engine{})
-	body := serveEngines(t, adminGet(t, "/admin/engines")).Body.String()
-	if !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(body, "No engine configured") {
-		t.Error("/admin/engines: empty state lacks the add form")
-	}
-	if strings.Contains(body, `href="/admin/settings-page">Open Settings`) {
-		t.Error("/admin/engines: empty state still sends the admin to Settings")
-	}
-
-	cc := engine.Config{ID: 2, Name: "cloud", Type: engine.TypeOpenAICompat, BaseURL: "http://127.0.0.1:1"}
-	useEngines(t, []engine.Config{cc}, map[int]engine.Engine{2: engine.NewAdapter(cc, 2)})
-	body = serveEngines(t, adminGet(t, "/admin/engines/manage")).Body.String()
-	if !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(between(body, `aria-labelledby="eng-list-h"`, `</section>`), "cloud") {
-		t.Error("/admin/engines/manage: lacks the add form or the engine list")
+	for _, p := range []string{"/admin/engines", "/admin/engines/models", "/admin/engines/config?engine=1", "/admin/engines/add"} {
+		rec := serveEngines(t, adminGet(t, p))
+		body := rec.Body.String()
+		if rec.Code != 200 || !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(body, "No engine configured") || strings.Contains(body, `class="eng-list"`) {
+			t.Errorf("%s without engines: %d, not the add form alone", p, rec.Code)
+		}
 	}
 }
 
-// TestEngineFormsReturnToEnginesPage: saving, removing and testing engines
-// land on the Manage engines tab, where the forms now are.
-func TestEngineFormsReturnToEnginesPage(t *testing.T) {
+func TestEnginesManageRedirects(t *testing.T) {
+	enginesSetup(t)
+	for from, to := range map[string]string{"": "/admin/engines", "?engine=2": "/admin/engines?engine=2", "?engine=//x": "/admin/engines"} {
+		rec := serveEngines(t, adminGet(t, "/admin/engines/manage"+from))
+		if loc := rec.Header().Get("Location"); rec.Code != http.StatusFound || loc != to {
+			t.Errorf("manage%s: %d %q, want %q", from, rec.Code, loc, to)
+		}
+	}
+}
+
+// TestEngineFormsReturn: each form comes back to where its result shows, and
+// an error to the form itself.
+func TestEngineFormsReturn(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
 	initTemplates()
 	useEngines(t, nil, nil)
 	ws := testServer()
-	cases := []struct {
-		name string
-		run  func(http.ResponseWriter)
-	}{
-		{"add", func(w http.ResponseWriter) {
-			ws.handleEngineSettings(w, adminPost(t, "/admin/engine-settings", url.Values{
-				"engine_type": {"openai_compat"}, "engine_name": {"lm"}, "base_url": {"http://127.0.0.1:1234/v1"}}))
-		}},
-		{"remove", func(w http.ResponseWriter) {
-			ws.handleRemoveEngine(w, adminPost(t, "/admin/engine-remove", url.Values{"engine_id": {"1"}}))
-		}},
-		{"test with none saved", func(w http.ResponseWriter) {
-			ws.handleEngineTest(w, adminGet(t, "/admin/engine-test"))
-		}},
+	form := func(id, base string) url.Values {
+		return url.Values{"engine_id": {id}, "engine_type": {"openai_compat"}, "engine_name": {"lm"}, "base_url": {base}}
 	}
-	for _, c := range cases {
+	const u = "http://127.0.0.1:1/v1"
+	for _, c := range []struct {
+		name string
+		h    http.HandlerFunc
+		form url.Values
+		want string
+	}{
+		{"test with none saved", ws.handleEngineTest, nil, "/admin/engines"},
+		{"add, no URL", ws.handleEngineSettings, form("", ""), "/admin/engines/add"},
+		{"add", ws.handleEngineSettings, form("", u), "/admin/engines?engine=1"},
+		{"edit, no URL", ws.handleEngineSettings, form("1", ""), "/admin/engines/config?engine=1"},
+		{"edit", ws.handleEngineSettings, form("1", u), "/admin/engines/config?engine=1"},
+		{"edit unknown", ws.handleEngineSettings, form("9", u), "/admin/engines"},
+		{"remove", ws.handleRemoveEngine, url.Values{"engine_id": {"1"}}, "/admin/engines"},
+	} {
 		rr := httptest.NewRecorder()
-		c.run(rr)
-		if loc := rr.Header().Get("Location"); loc != "/admin/engines/manage" {
-			t.Errorf("%s: redirect to %q, want /admin/engines/manage", c.name, loc)
+		req := adminGet(t, "/admin/engine-test")
+		if c.form != nil {
+			req = adminPost(t, "/admin/engine-settings", c.form)
 		}
+		c.h(rr, req)
+		if loc := rr.Header().Get("Location"); loc != c.want {
+			t.Errorf("%s: redirect to %q, want %q", c.name, loc, c.want)
+		}
+	}
+}
+
+// TestSidebarEngineBox: its engines link to their page; the Engines page,
+// which lists them itself, leaves the box out.
+func TestSidebarEngineBox(t *testing.T) {
+	enginesSetup(t)
+	box := between(serveEngines(t, adminGet(t, "/admin/help")).Body.String(), `class="engine-box"`, `</section>`)
+	if !strings.Contains(box, `href="/admin/engines?engine=2"`) {
+		t.Errorf("the engine box does not link to the engines: %s", box)
+	}
+	if strings.Contains(serveEngines(t, adminGet(t, "/admin/engines")).Body.String(), `class="engine-box"`) {
+		t.Error("the Engines page shows the sidebar's engine box too")
 	}
 }
 
@@ -126,7 +205,7 @@ func TestSettingsPageHasNoEngineSections(t *testing.T) {
 			t.Errorf("settings page still has %q", gone)
 		}
 	}
-	for _, want := range []string{"Change Admin Password", `name="next" value="settings_page"`, `href="/admin/engines/manage"`} {
+	for _, want := range []string{"Change Admin Password", `name="next" value="settings_page"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings page lacks %q", want)
 		}

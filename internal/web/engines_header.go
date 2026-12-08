@@ -11,14 +11,15 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// The engine header: status, a few live figures and the service controls,
-// above every Engines tab (layout C,
-// docs/superpowers/specs/2026-12-03-engines-layout-c-design.md). It loads
-// after the page, so a slow launchctl probe never holds the page up.
+// The engine header: status, version, uptime and the service controls, above
+// every tab. It loads after the page, so a slow launchctl probe never holds
+// the page up. It also carries every engine's state for the engine list, so
+// the list stays current and never disagrees with the header.
 
 // HeaderView is the engine header fragment.
 type HeaderView struct {
 	O     omlx.Overview
+	List  []engine.NavEngine // the engine list's states
 	Port  int
 	Local bool        // the engine runs on this Mac: show the supervisor and controls
 	Svc   ServiceView // Local only
@@ -42,10 +43,30 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 	// The supervisor and its controls are oMLX's launchd service: another
 	// engine on this Mac gets the figures only.
 	local := a.Config().Type == engine.TypeOMLX && host.IsLocalURL(a.Config().BaseURL)
-	v := HeaderView{O: o, Port: portOf(a.Config().BaseURL), Local: local}
+	v := HeaderView{O: o, List: ws.listStates(o), Port: portOf(a.Config().BaseURL), Local: local}
 	if v.Local {
 		v.Svc = ws.serviceView(r, id, v.Port)
 		v.Svc.Up = v.Answering()
 	}
 	ws.renderFragment(w, "engine-head", &v)
+}
+
+// listStates is every engine's state for the engine list: the probe cache's,
+// except for the engine the header just read.
+func (ws *Server) listStates(o omlx.Overview) []engine.NavEngine {
+	list := ws.engines.NavEngines()
+	for i := range list {
+		if list[i].ID != o.EngineID {
+			continue
+		}
+		switch o.State {
+		case omlx.StateDown:
+			list[i].State = "offline"
+		case omlx.StateAuth:
+			list[i].State = "auth"
+		default:
+			list[i].State = "online"
+		}
+	}
+	return list
 }
