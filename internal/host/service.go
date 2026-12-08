@@ -20,16 +20,26 @@ import (
 	"time"
 )
 
-// Runner runs the host's tools. Output returns stdout only, for parsing;
-// Run returns combined output, for the service verbs, where what a failing
-// tool said is the whole report. Tests swap in a fake so they never touch
-// this Mac's launchd.
+// Runner finds and runs the host's tools. Output returns stdout only, for
+// parsing; Run returns combined output, for the service verbs, where what a
+// failing tool said is the whole report. LookPath and Exists are here too, so
+// that a fake stands in for the whole machine: tests never touch this Mac's
+// launchd, and do not depend on what is installed where they run.
 type Runner interface {
+	LookPath(name string) (string, error)
+	Exists(path string) bool
 	Output(ctx context.Context, name string, args ...string) ([]byte, error)
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
 type execRunner struct{}
+
+func (execRunner) LookPath(name string) (string, error) { return exec.LookPath(name) }
+
+func (execRunner) Exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
 
 func (execRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -193,13 +203,6 @@ func agentPlistPath() string {
 	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
 }
 
-// statPath and lookPath are vars so a test can stand in for this Mac.
-var (
-	statPath        = os.Stat
-	defaultLookPath = exec.LookPath
-	lookPath        = defaultLookPath
-)
-
 // Probe runs the detection ladder: the user agent, brew and its omlx
 // formula and service state, then who binds port. Each step is independent
 // and bounded; a missing tool just leaves its part empty.
@@ -207,7 +210,7 @@ func Probe(ctx context.Context, r Runner, port int) Service {
 	var s Service
 	s.Agent = probeAgent(ctx, r)
 	s.Brew = Supervisor{Kind: "brew"}
-	s.BrewPath = findBrew()
+	s.BrewPath = findBrew(r)
 	if s.BrewPath != "" {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -225,9 +228,7 @@ func Probe(ctx context.Context, r Runner, port int) Service {
 
 func probeAgent(ctx context.Context, r Runner) Supervisor {
 	a := Supervisor{Kind: "launchd", Label: agentLabel, PlistFile: agentPlistPath()}
-	if _, err := statPath(a.PlistFile); err == nil {
-		a.Installed = true
-	}
+	a.Installed = r.Exists(a.PlistFile)
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if out, err := r.Output(c, "launchctl", "print", GUIDomain()+"/"+agentLabel); err == nil {
@@ -237,13 +238,13 @@ func probeAgent(ctx context.Context, r Runner) Supervisor {
 	return a
 }
 
-func findBrew() string {
+func findBrew(r Runner) string {
 	for _, p := range []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew"} {
-		if _, err := lookPath(p); err == nil {
+		if _, err := r.LookPath(p); err == nil {
 			return p
 		}
 	}
-	if p, err := lookPath("brew"); err == nil {
+	if p, err := r.LookPath("brew"); err == nil {
 		return p
 	}
 	return ""

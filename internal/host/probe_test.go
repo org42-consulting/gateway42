@@ -3,17 +3,28 @@ package host
 import (
 	"context"
 	"errors"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // fakeRunner answers commands from a table keyed by the joined command line;
-// anything else fails like a missing tool. Run calls are recorded.
+// anything else fails like a missing tool. Only the tools in path are
+// installed, and no file exists. Run calls are recorded.
 type fakeRunner struct {
-	out map[string]string
-	ran []string
+	path []string
+	out  map[string]string
+	ran  []string
 }
+
+func (f *fakeRunner) LookPath(name string) (string, error) {
+	if slices.Contains(f.path, name) {
+		return name, nil
+	}
+	return "", errors.New("not found")
+}
+
+func (f *fakeRunner) Exists(string) bool { return false }
 
 func (f *fakeRunner) Output(_ context.Context, name string, args ...string) ([]byte, error) {
 	k := strings.Join(append([]string{name}, args...), " ")
@@ -29,15 +40,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 }
 
 func TestProbeBrew(t *testing.T) {
-	statPath = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
-	lookPath = func(p string) (string, error) {
-		if p == "/opt/homebrew/bin/brew" {
-			return p, nil
-		}
-		return "", errors.New("no")
-	}
-	t.Cleanup(func() { statPath, lookPath = os.Stat, defaultLookPath })
-	f := &fakeRunner{out: map[string]string{
+	f := &fakeRunner{path: []string{"/opt/homebrew/bin/brew"}, out: map[string]string{
 		"/opt/homebrew/bin/brew list --versions omlx": "omlx 0.8.4\n",
 		"/opt/homebrew/bin/brew services info omlx --json": `[{"name":"omlx","service_name":"sh.brew.omlx","running":true,"loaded":true,"pid":13186,
 			"file":"/Users/u/Library/LaunchAgents/sh.brew.omlx.plist","command":"/opt/homebrew/opt/omlx/bin/omlx serve","log_path":"/opt/homebrew/var/log/omlx.log"}]`,
@@ -66,6 +69,9 @@ func TestRunCommandsQuotesFailure(t *testing.T) {
 }
 
 type failRunner struct{ calls int }
+
+func (f *failRunner) LookPath(string) (string, error) { return "", errors.New("not found") }
+func (f *failRunner) Exists(string) bool              { return false }
 
 func (f *failRunner) Output(context.Context, string, ...string) ([]byte, error) { return nil, nil }
 func (f *failRunner) Run(context.Context, string, ...string) ([]byte, error) {

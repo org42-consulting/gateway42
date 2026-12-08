@@ -19,8 +19,8 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// svcRunner stands in for this Mac's brew, launchctl and lsof: brew reports
-// sh.brew.omlx running, and every service verb is recorded (optionally
+// svcRunner stands in for a Mac with Homebrew and no com.omlx.serve agent,
+// whatever machine the tests run on: brew reports sh.brew.omlx running, and every service verb is recorded (optionally
 // blocking until released, or flipping the fake oMLX up or down).
 type svcRunner struct {
 	mu      sync.Mutex
@@ -29,6 +29,15 @@ type svcRunner struct {
 	after   func(cmd string)
 	logPath string // brew's log_path; default /opt/homebrew/var/log/omlx.log
 }
+
+func (f *svcRunner) LookPath(name string) (string, error) {
+	if name == "/opt/homebrew/bin/brew" {
+		return name, nil
+	}
+	return "", errors.New("not here")
+}
+
+func (f *svcRunner) Exists(string) bool { return false }
 
 func (f *svcRunner) Output(_ context.Context, name string, args ...string) ([]byte, error) {
 	switch k := strings.Join(append([]string{name}, args...), " "); {
