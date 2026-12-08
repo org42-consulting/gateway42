@@ -146,10 +146,13 @@ Install Gateway42. as a persistent background service that starts automatically 
 ```
 
 The script will:
-- Build the binary if needed
+- Build the binary from the current source (needs Go)
 - Install it to `/usr/local/bin/gateway42`
 - Create data directories at `~/.gateway42/` and `~/Library/Logs/gateway42/`
 - Register and start a LaunchAgent (`com.gateway42.service`)
+
+To update, pull the new source and run `./install.sh` again. Your settings in the LaunchAgent plist are
+kept.
 
 **Service management** — use the included `gateway42-service.sh` script:
 
@@ -995,8 +998,10 @@ All configuration is via environment variables. No variables are strictly requir
 | `GW42_LOG_RETENTION_DAYS` | `30` | Age after which interaction and request-log rows are deleted. A sweep runs at startup and hourly thereafter. Set to `0` to keep everything — note that interaction logs hold full prompts and responses, so an unbounded table grows with traffic and retains user content indefinitely. |
 | `TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of IPs or CIDRs that may assert a caller's identity through `X-Forwarded-For`. When set, the header is walked from the closest hop toward the client (right to left) and the first entry not in the set is logged as the client — entries appended by a trusted proxy are believed, and a middle hop cannot launder a spoofed entry by appending itself. When empty, the first XFF entry is used as before. Log accuracy only — the result is never an authorization or rate-limit input. |
 
-Gateway42 reads these from the process environment only — it does not parse a `.env` file. Export them
-in the shell, or let `./install.sh` bake them into the LaunchAgent plist:
+Gateway42 reads these from the process environment only — it does not parse a `.env` file. For the
+installed service, set them in the LaunchAgent plist (see
+[README_SERVICE.md](README_SERVICE.md#configuration)); `./install.sh` does not copy them from your shell.
+When you start the gateway yourself, export them first:
 
 ```bash
 export ADMIN_PASSWORD=your-admin-password

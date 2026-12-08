@@ -10,13 +10,15 @@ Gateway42 can run as a persistent macOS LaunchAgent that starts automatically at
 
 That's it. The script handles everything:
 
-- Builds the binary if needed (`go build`)
+- Builds the binary from the current source (`go build`, so Go must be installed)
 - Installs it to `/usr/local/bin/gateway42`
 - Creates data directories: `~/.gateway42/db/` and `~/Library/Logs/gateway42/`
-- Writes a LaunchAgent plist to `~/Library/LaunchAgents/com.gateway42.service.plist`
+- Writes a LaunchAgent plist to `~/Library/LaunchAgents/com.gateway42.service.plist`, or keeps the one that is there
 - Loads and starts the service
 
 After install, gateway42 is available at **http://localhost:7000**.
+
+To update, pull the new source and run `./install.sh` again. Your settings in the plist are kept. To go back to the default settings, delete the plist before running it.
 
 ## Service Management
 
@@ -43,7 +45,7 @@ launchctl stop com.gateway42.service && launchctl start com.gateway42.service
 ./install.sh uninstall
 ```
 
-Removes the binary (`/usr/local/bin/gateway42`) and the plist. Data is preserved at `~/.gateway42/` and `~/Library/Logs/gateway42/`.
+Removes the binary (`/usr/local/bin/gateway42`) and the plist, including any settings you added to it. Data is preserved at `~/.gateway42/` and `~/Library/Logs/gateway42/`.
 
 To also remove data:
 

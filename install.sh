@@ -1,7 +1,7 @@
 #!/bin/bash
 # install.sh — Install gateway42 as a macOS LaunchAgent service
 # Usage:
-#   ./install.sh           — install / reinstall
+#   ./install.sh           — build and install / update (keeps existing settings)
 #   ./install.sh uninstall — stop and remove the service
 
 set -euo pipefail
@@ -39,6 +39,11 @@ stop_service() {
     warn "Service still registered after 10s; bootstrap may fail"
 }
 
+# plist_env NAME DEFAULT — an environment variable from the installed plist
+plist_env() {
+    plutil -extract "EnvironmentVariables.$1" raw -o - "${PLIST_PATH}" 2>/dev/null || echo "$2"
+}
+
 # ── uninstall ─────────────────────────────────────────────────────────────────
 if [[ "${1:-}" == "uninstall" ]]; then
     echo "Uninstalling gateway42 service..."
@@ -61,18 +66,20 @@ fi
 echo "Installing gateway42..."
 echo ""
 
-# 1. Build binary if it doesn't exist
-if [[ ! -f "${BINARY_SRC}" ]]; then
-    info "Binary not found at ${BINARY_SRC} — building..."
-    if ! command -v go &>/dev/null; then
-        err "Go is not installed. Install Go or build the binary manually first."
-    fi
-    (cd "$(dirname "$0")" && go build -o "${BINARY_NAME}" .) \
-        || err "Build failed. Check Go errors above."
-    ok "Build succeeded"
-else
-    ok "Binary found at ${BINARY_SRC}"
+# An existing plist is kept, so it has to be usable. Checked first, while the
+# old service is still running.
+if [[ -f "${PLIST_PATH}" ]]; then
+    plutil -lint -s "${PLIST_PATH}" \
+        || err "${PLIST_PATH} is not valid. Fix it, or delete it to start from the defaults."
 fi
+
+# 1. Build the binary. Always, so that a leftover build is never installed in
+#    place of the current source. A failure here leaves the running service alone.
+command -v go &>/dev/null || err "Go is not installed. Install Go first: https://go.dev/dl/"
+info "Building ${BINARY_NAME}..."
+(cd "$(dirname "$0")" && go build -o "${BINARY_NAME}" .) \
+    || err "Build failed. Check Go errors above."
+ok "Build succeeded"
 
 # 2. Copy binary to /usr/local/bin (may require sudo)
 if [[ -w "${INSTALL_DIR}" ]]; then
@@ -90,8 +97,6 @@ ok "Binary installed at ${BINARY_DEST}"
 # 3. Create data directories
 mkdir -p "${DB_DIR}" "${LOG_DIR}" "${PLIST_DIR}"
 ok "Data directories ready"
-info "  DB    → ${DB_DIR}/gateway.db"
-info "  Logs  → ${LOG_DIR}/"
 
 # 4. Stop existing service if running
 if service_loaded; then
@@ -99,7 +104,11 @@ if service_loaded; then
     stop_service
 fi
 
-# 5. Write plist (absolute paths — launchd does not expand ~ or $HOME)
+# 5. Write plist (absolute paths — launchd does not expand ~ or $HOME). Only
+#    when there is none: it holds the user's settings, such as TLS_CERT.
+if [[ -f "${PLIST_PATH}" ]]; then
+    ok "Existing settings kept: ${PLIST_PATH}"
+else
 cat > "${PLIST_PATH}" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -152,6 +161,14 @@ cat > "${PLIST_PATH}" << PLIST
 PLIST
 
 ok "Plist written to ${PLIST_PATH}"
+fi
+
+PORT_SET="$(plist_env PORT 7000)"
+LOG_SET="$(plist_env LOG_FILE "${LOG_DIR}/gateway.log")"
+SCHEME=http
+[[ -n "$(plist_env TLS_CERT "")" && -n "$(plist_env TLS_KEY "")" ]] && SCHEME=https
+info "  DB    → $(plist_env GW42_DB_PATH "${DB_DIR}/gateway.db")"
+info "  Logs  → ${LOG_SET}"
 
 # 6. Load the service
 launchctl bootstrap "${DOMAIN}" "${PLIST_PATH}" \
@@ -160,12 +177,12 @@ launchctl bootstrap "${DOMAIN}" "${PLIST_PATH}" \
 ok "Service loaded"
 echo ""
 echo "────────────────────────────────────────"
-echo " gateway42 is running on port 7000"
-echo " Admin panel: http://localhost:7000"
+echo " gateway42 is running on port ${PORT_SET}"
+echo " Admin panel: ${SCHEME}://localhost:${PORT_SET}"
 echo ""
 echo " Manage the service:"
 echo "   Status:  launchctl print ${DOMAIN}/${LABEL}"
-echo "   Logs:    tail -f ${LOG_DIR}/gateway.log"
+echo "   Logs:    tail -f ${LOG_SET}"
 echo "   Restart: launchctl kickstart -k ${DOMAIN}/${LABEL}"
 echo "   Stop:    launchctl bootout ${DOMAIN}/${LABEL}"
 echo "   Start:   launchctl bootstrap ${DOMAIN} ${PLIST_PATH}"
