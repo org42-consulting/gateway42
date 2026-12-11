@@ -98,3 +98,11 @@ jobs:
             echo "checking $f"
             plutil -lint "$f"
           done
+
+      # The tests for setup-https.sh skip on Linux, so they run here.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: HTTPS setup script
+        run: go test -run SetupHTTPS -count=1 .
