@@ -77,7 +77,25 @@ func (ws *Server) CSRF(next http.Handler) http.Handler {
 			got = r.PostFormValue(csrfFormField)
 		}
 
-		if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
+		if want == "" {
+			// No token in the session means no session: the cookie expired
+			// (a login page left open past SESSION_TIMEOUT, typically after a
+			// forced logout) or a restart without GW42_SESSION_KEY made it
+			// unreadable. The admin flag lives in the same cookie, so nothing
+			// is authorised here either — this is a lapsed session, not a
+			// forgery, and next is still never reached.
+			slog.Info("csrf: request without a session", "path", r.URL.Path, "ip", ws.clientIP(r))
+			if r.Header.Get(csrfHeaderName) != "" {
+				// fetch() callers already send the operator to / on a 401;
+				// a redirect would be followed silently into login HTML.
+				http.Error(w, "Session expired; log in again", http.StatusUnauthorized)
+				return
+			}
+			ws.addFlash(w, r, "error", "Your session expired. Please sign in again.")
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
 			slog.Warn("csrf: rejected request", "path", r.URL.Path, "ip", ws.clientIP(r))
 			http.Error(w, "CSRF token missing or invalid — reload the page and retry.",
 				http.StatusForbidden)
