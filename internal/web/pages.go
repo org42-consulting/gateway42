@@ -82,6 +82,7 @@ type LogsData struct {
 // HelpData holds data for the help page
 type HelpData struct {
 	BaseData
+	PublicURL string // the gateway as this browser reached it
 }
 
 // ConfirmDeleteData holds data for the delete confirmation page

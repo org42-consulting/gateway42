@@ -892,7 +892,7 @@ func (ws *Server) handleAdminHelp(w http.ResponseWriter, r *http.Request) {
 	if !ws.requirePasswordChanged(w, r) {
 		return
 	}
-	ws.renderPage(w, "help", HelpData{BaseData: ws.newBaseData(w, r)})
+	ws.renderPage(w, "help", HelpData{BaseData: ws.newBaseData(w, r), PublicURL: ws.publicBaseURL(r)})
 }
 
 // ─────────────────────────────── Logs ─────────────────────────────────────────

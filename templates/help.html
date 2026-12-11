@@ -286,7 +286,7 @@
 
     <h3>Base URL</h3>
     <p>Replace the OpenAI base URL with your Gateway42 host:</p>
-    <pre>http://&lt;your-host&gt;:7000/v1</pre>
+    <pre>{{.PublicURL}}/v1</pre>
 
     <h3>Authentication</h3>
     <p>Pass the user's API key as a Bearer token in the <code>Authorization</code> header:</p>
@@ -319,7 +319,7 @@
     </table>
 
     <h3>Example — cURL</h3>
-    <pre>curl http://&lt;host&gt;:7000/v1/chat/completions \
+    <pre>curl {{.PublicURL}}/v1/chat/completions \
   -H "Authorization: Bearer &lt;api_key&gt;" \
   -H "Content-Type: application/json" \
   -d '{
@@ -331,7 +331,7 @@
     <pre>from openai import OpenAI
 
 client = OpenAI(
-    base_url="http://&lt;host&gt;:7000/v1",
+    base_url="{{.PublicURL}}/v1",
     api_key="&lt;api_key&gt;",
 )
 
