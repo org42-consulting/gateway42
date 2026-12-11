@@ -788,6 +788,9 @@ export TLS_KEY=/path/to/key.pem
 With only one set, the server stays on HTTP. Certificate and key files are excluded from version
 control — keep them out of the repository.
 
+On macOS, `./setup-https.sh` does this for the installed service, with a certificate for the local
+network. See [HTTPS_SETUP.md](HTTPS_SETUP.md).
+
 
 ## Storage and data handling
 

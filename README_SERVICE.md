@@ -84,11 +84,10 @@ See the main [README.md](README.md#configuration) for all available variables, i
 
 ## HTTPS
 
-To expose gateway42 over HTTPS with a trusted Let's Encrypt certificate, see the dedicated guide:
+To serve the gateway over HTTPS to devices on your local network, run `./setup-https.sh` after
+`./install.sh`. It uses a private certificate authority and moves the service to port `8443`.
 
-**[HTTPS_SETUP.md](HTTPS_SETUP.md)**
-
-It covers certificate issuance via Cloudflare DNS (no open ports required), Caddy as a TLS reverse proxy, auto-renewal, and optional port 443 setup.
+See **[HTTPS_SETUP.md](HTTPS_SETUP.md)** for trusting the certificate on other devices.
 
 ---
 
