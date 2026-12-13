@@ -1208,7 +1208,12 @@ func (ws *Server) handleAdminClients(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", 500)
 		return
 	}
-	ws.renderPage(w, "clients", ClientsData{BaseData: ws.newBaseData(w, r), Users: users})
+	ws.renderPage(w, "clients", ClientsData{
+		BaseData:      ws.newBaseData(w, r),
+		Users:         users,
+		ConnectURLs:   ws.connectURLs(),
+		PublicBaseURL: ws.publicBaseURL(r),
+	})
 }
 
 // ─────────────────────────────── Users redirect ───────────────────────────────

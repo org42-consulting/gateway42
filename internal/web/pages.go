@@ -71,6 +71,12 @@ type SettingsData struct {
 type ClientsData struct {
 	BaseData
 	Users []store.User
+	// ConnectURLs tells clients how to reach the gateway, derived from the
+	// machine's network interfaces. Empty when no interface address could be
+	// derived; the template falls back to PublicBaseURL, the address the
+	// admin's browser used to reach the dashboard.
+	ConnectURLs   []connectURL
+	PublicBaseURL string
 }
 
 // LogsData holds data for the logs page
