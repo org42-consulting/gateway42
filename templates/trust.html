@@ -1,0 +1,134 @@
+{{define "trust.html"}}<!doctype html>
+<html data-theme="dark" lang="en">
+{{/* The public trust page: how a device comes to trust this box's HTTPS
+     certificate. Reachable without login and over plain HTTP, because a
+     device that does not trust the box yet cannot open its HTTPS pages
+     without a warning. Standalone and self-contained (no CDN, no web fonts):
+     the box may run on a network without internet. */}}
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script>
+    (function(){var t=localStorage.getItem('theme');var d=t==='dark'||(t===null&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');})();
+    </script>
+    <title>Gateway42 — Trust this box</title>
+    <link rel="icon" type="image/png" href="/images/favicon.png">
+    <link rel="stylesheet" href="/static/org42.css">
+    <link rel="stylesheet" href="/static/gateway42.css">
+</head>
+<body class="trust-page">
+    <header class="login-bar">
+        <img src="/images/gw42-color.png" alt="Gateway42." class="brand-logo">
+        <span class="login-wordmark">{{.BoxName}}</span>
+    </header>
+    <main class="trust-main">
+        <p class="eyebrow">HTTPS</p>
+        <h1 class="trust-title">Trust this box</h1>
+
+        {{if .Available}}
+        <p class="trust-lede">Gateway42 boxes run on your own network, so their HTTPS certificate comes from the box itself rather than a public authority. Each device trusts the box once; after that, apps connect over HTTPS without warnings.</p>
+
+        {{if .OnHTTPS}}
+        <div class="flash flash-success">You opened this page over HTTPS. If your browser showed no warning, this device already trusts the box.</div>
+        {{end}}
+
+        <div class="card trust-card">
+            <h2>Check before you install</h2>
+            <p class="section-desc">Your device will show this fingerprint (SHA-256) for <strong>Gateway42 box CA</strong>. It must match the one in the box's dashboard under Settings → HTTPS.</p>
+            <code class="trust-fp">{{.CAFingerprint}}</code>
+            <p class="section-desc trust-scope">This certificate can only vouch for local names (such as <code>.local</code> and <code>.lan</code>) and private network addresses. It cannot be used to impersonate any website on the internet.</p>
+        </div>
+
+        <div class="trust-os">
+            <details class="card trust-card" data-os="ios">
+                <summary><h2>iPhone and iPad</h2></summary>
+                <a class="btn" href="/trust/gateway42.mobileconfig">Download profile</a>
+                <ol>
+                    <li>Open this page in <strong>Safari</strong> and tap <em>Download profile</em>, then <em>Allow</em>.</li>
+                    <li>Open <strong>Settings → General → VPN &amp; Device Management</strong>, tap the Gateway42 profile and <em>Install</em>.</li>
+                    <li>Open <strong>Settings → General → About → Certificate Trust Settings</strong> and switch on <em>Gateway42 box CA</em>. Without this last step, apps still refuse the box.</li>
+                </ol>
+            </details>
+
+            <details class="card trust-card" data-os="mac">
+                <summary><h2>Mac</h2></summary>
+                <a class="btn" href="/trust/gateway42.mobileconfig">Download profile</a>
+                <ol>
+                    <li>Open the downloaded <code>gateway42.mobileconfig</code>.</li>
+                    <li>Open <strong>System Settings → General → Device Management</strong> (or <em>Privacy &amp; Security → Profiles</em>), double-click the Gateway42 profile and <em>Install</em>. macOS asks for your password.</li>
+                </ol>
+                <p class="section-desc">Without admin rights: download the <a href="/trust/gateway42-ca.pem">certificate</a>, open it in Keychain Access, open <em>Gateway42 box CA</em> and set <em>Trust → When using this certificate</em> to <em>Always Trust</em>.</p>
+            </details>
+
+            <details class="card trust-card" data-os="windows">
+                <summary><h2>Windows</h2></summary>
+                <a class="btn" href="/trust/gateway42-ca.crt">Download certificate</a>
+                <ol>
+                    <li>Open <code>gateway42-ca.crt</code> and choose <em>Install Certificate</em>.</li>
+                    <li>Choose <em>Local Machine</em>, then <em>Place all certificates in the following store</em> → <strong>Trusted Root Certification Authorities</strong>.</li>
+                </ol>
+                <p class="section-desc">Or, in an administrator prompt: <code>certutil -addstore -f ROOT gateway42-ca.crt</code></p>
+            </details>
+
+            <details class="card trust-card" data-os="android">
+                <summary><h2>Android</h2></summary>
+                <a class="btn" href="/trust/gateway42-ca.crt">Download certificate</a>
+                <ol>
+                    <li>Open <strong>Settings → Security → More security settings → Encryption &amp; credentials → Install a certificate → CA certificate</strong> and choose <code>gateway42-ca.crt</code>.</li>
+                </ol>
+                <p class="section-desc">Browsers accept it; many Android apps ignore certificates a user installs.</p>
+            </details>
+
+            <details class="card trust-card" data-os="linux">
+                <summary><h2>Linux</h2></summary>
+                <a class="btn" href="/trust/gateway42-ca.pem">Download certificate</a>
+                <p class="section-desc">Debian and Ubuntu:</p>
+                <code class="trust-cmd">sudo cp gateway42-ca.pem /usr/local/share/ca-certificates/gateway42.crt &amp;&amp; sudo update-ca-certificates</code>
+                <p class="section-desc">Fedora and RHEL:</p>
+                <code class="trust-cmd">sudo cp gateway42-ca.pem /etc/pki/ca-trust/source/anchors/ &amp;&amp; sudo update-ca-trust</code>
+            </details>
+
+            <details class="card trust-card" data-os="other">
+                <summary><h2>Firefox, managed devices and developer tools</h2></summary>
+                <p class="section-desc"><strong>Firefox</strong> keeps its own list: Settings → Privacy &amp; Security → Certificates → View Certificates → Authorities → Import the <a href="/trust/gateway42-ca.pem">certificate</a>.</p>
+                <p class="section-desc"><strong>Managed devices</strong>: distribute the <a href="/trust/gateway42.mobileconfig">profile</a> or the <a href="/trust/gateway42-ca.crt">certificate</a> with your MDM or Group Policy instead of installing it by hand.</p>
+                <p class="section-desc"><strong>Node.js</strong> ignores the system store: <code>NODE_EXTRA_CA_CERTS=/path/to/gateway42-ca.pem</code>. <strong>Python</strong> (requests, httpx): <code>SSL_CERT_FILE</code> or <code>REQUESTS_CA_BUNDLE</code> pointing at the same file.</p>
+            </details>
+        </div>
+
+        <p class="trust-next">Done? Continue to <a href="{{.HTTPSURL}}">{{.HTTPSURL}}</a></p>
+
+        {{else if eq .Source "org"}}
+        <div class="card trust-card">
+            <h2>Managed by your organisation</h2>
+            <p class="section-desc">This box uses a certificate issued by your organisation. Devices your organisation manages trust it already. If this device shows a warning, contact your IT department.</p>
+            <p class="trust-next">Continue to <a href="{{.HTTPSURL}}">{{.HTTPSURL}}</a></p>
+        </div>
+        {{else if eq .Source "env"}}
+        <div class="card trust-card">
+            <h2>Managed by the administrator</h2>
+            <p class="section-desc">This box uses a certificate its administrator installed. If this device shows a warning, ask them which certificate authority to trust.</p>
+            <p class="trust-next">Continue to <a href="{{.HTTPSURL}}">{{.HTTPSURL}}</a></p>
+        </div>
+        {{else}}
+        <div class="card trust-card">
+            <h2>HTTPS is switched off</h2>
+            <p class="section-desc">This box serves plain HTTP only.</p>
+        </div>
+        {{end}}
+    </main>
+    <script>
+    // Open the section for this device; the others stay one tap away.
+    (function () {
+        var ua = navigator.userAgent, os = 'other';
+        if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) os = 'ios';
+        else if (/Macintosh/.test(ua)) os = 'mac';
+        else if (/Windows/.test(ua)) os = 'windows';
+        else if (/Android/.test(ua)) os = 'android';
+        else if (/Linux/.test(ua)) os = 'linux';
+        var el = document.querySelector('.trust-os details[data-os="' + os + '"]');
+        if (el) el.open = true;
+    })();
+    </script>
+</body>
+</html>{{end}}

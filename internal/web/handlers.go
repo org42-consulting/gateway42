@@ -267,7 +267,7 @@ func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request
 	// it would turn the lockout into a redirect loop with no exit — the flag
 	// clears only in handleChangePassword, reachable only from this form.
 	// The engine list and form live on the Engines page.
-	ws.renderPage(w, "settings", SettingsData{BaseData: ws.newBaseData(w, r)})
+	ws.renderPage(w, "settings", SettingsData{BaseData: ws.newBaseData(w, r), HTTPS: ws.httpsView(r)})
 }
 
 func (ws *Server) handleEngineTest(w http.ResponseWriter, r *http.Request) {
