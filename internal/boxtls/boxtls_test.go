@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,6 +160,53 @@ func TestBoxCACannotVouchForPublicNames(t *testing.T) {
 		if _, err := forged.Verify(x509.VerifyOptions{DNSName: tc.ask, Roots: caPool(t, m), CurrentTime: f.now}); err == nil {
 			t.Errorf("a certificate for %s signed by the box CA verified; name constraints are missing", tc.ask)
 		}
+	}
+}
+
+// Name constraints only cover DNS names and addresses. The CA must also be
+// limited to TLS server use, and to no email or URI names, so a stolen key
+// cannot mint, say, a trusted email-signing certificate either.
+func TestBoxCACannotVouchForOtherUses(t *testing.T) {
+	f := newFixture(t)
+	m := f.manager()
+	mustLoad(t, m)
+	ca, err := m.ensureCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ca.cert.ExtKeyUsage) != 1 || ca.cert.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth {
+		t.Errorf("CA extended key usage = %v, want server auth only", ca.cert.ExtKeyUsage)
+	}
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	issue := func(tmpl *x509.Certificate) *x509.Certificate {
+		tmpl.SerialNumber = randomSerial()
+		tmpl.NotBefore, tmpl.NotAfter = f.now.Add(-time.Hour), f.now.Add(time.Hour)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := x509.ParseCertificate(der)
+		return c
+	}
+	pool := caPool(t, m)
+
+	mail := issue(&x509.Certificate{EmailAddresses: []string{"ceo@bank.example"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}})
+	if _, err := mail.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: f.now,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}); err == nil {
+		t.Error("an email-signing certificate from the box CA verified")
+	}
+	code := issue(&x509.Certificate{DNSNames: []string{"box1.local"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}})
+	if _, err := code.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: f.now,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}}); err == nil {
+		t.Error("a code-signing certificate from the box CA verified")
+	}
+	u, _ := url.Parse("https://www.bank.example/")
+	uri := issue(&x509.Certificate{URIs: []*url.URL{u}, DNSNames: []string{"box1.local"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
+	if _, err := uri.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: f.now}); err == nil {
+		t.Error("a certificate with a URI name from the box CA verified")
 	}
 }
 

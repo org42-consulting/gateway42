@@ -182,15 +182,24 @@ func (m *Manager) createCA() (caPair, error) {
 			CommonName:   "Gateway42 box CA (" + host + ")",
 			Organization: []string{"Gateway42"},
 		},
-		NotBefore:                   now.Add(-time1h),
-		NotAfter:                    now.Add(caValidity),
-		IsCA:                        true,
-		BasicConstraintsValid:       true,
-		MaxPathLenZero:              true,
-		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		NotBefore:             now.Add(-time1h),
+		NotAfter:              now.Add(caValidity),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		MaxPathLenZero:        true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		// Server authentication only: clients check extended key usage up
+		// the chain, so nothing this CA signs is trusted for email, code
+		// signing or client certificates.
+		ExtKeyUsage:                 []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		PermittedDNSDomainsCritical: true,
 		PermittedDNSDomains:         permittedSuffixes,
 		PermittedIPRanges:           permittedRanges,
+		// Name constraints only bind the name types they list. Listing an
+		// impossible domain for email and URI names means no certificate
+		// with such a name verifies under this CA.
+		PermittedEmailAddresses: []string{"invalid"},
+		PermittedURIDomains:     []string{"invalid"},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
