@@ -1156,8 +1156,13 @@ linked by both layouts (`base.html` and the standalone `login.html`). Templates 
 blocks or `style` attributes, and `internal/web/static_css_test.go` keeps it that way. Two cascade rules to keep in
 mind when editing it:
 
-- **The `<link>` must stay above Tailwind's.** The Play CDN appends its own stylesheet at the end of
-  `<head>`, after ours, so its preflight wins ties with equally specific selectors. Scope a rule
+- **Nothing loads from another host.** A box may run on a customer network without internet, so
+  fonts (`static/fonts.css`, Poppins) and Tailwind (`static/tailwind.css`, compiled ahead of time)
+  are served by the gateway itself; `internal/web/offline_assets_test.go` fails on any CDN link.
+  After adding a Tailwind class to a template, run `scripts/build-assets.sh` (needs Node and
+  internet, on a developer machine) and commit the regenerated `static/tailwind.css`.
+- **The `<link>` must stay above Tailwind's.** `tailwind.css` loads last, after ours, as the Play CDN
+  used to append it, so its preflight wins ties with equally specific selectors. Scope a rule
   (`.help-section code`, not `code`) rather than relying on order.
 - **The login page shares the file.** Its differences are scoped under `body.login-page`, including
   undoing base rules it never had (the card hover glow, `.btn` line-height).

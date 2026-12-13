@@ -1,7 +1,6 @@
 {{define "login.html"}}<!doctype html>
 <html data-theme="dark">
 <head>
-    <script src="https://cdn.tailwindcss.com"></script>
     <!-- Theme before first paint (org42.net's head script): saved choice, else the system setting. hero-net.js reads the same data-theme for its synapse colour. -->
     <script>
     (function(){var t=localStorage.getItem('theme');var d=t==='dark'||(t===null&&window.matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');})();
@@ -9,10 +8,10 @@
     <meta name="theme-color" content="#0F2A3F">
     <title>Gateway42 — Login</title>
     <link rel="icon" type="image/png" href="/images/favicon.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
+    <link rel="stylesheet" href="/static/fonts.css">
     <link rel="stylesheet" href="/static/org42.css">
     <link rel="stylesheet" href="/static/gateway42.css">
+    <link rel="stylesheet" href="/static/tailwind.css">
 </head>
 <body class="login-page">
     <!-- The org42.net hero animation (static/js/hero-net.js): a canvas behind the whole page. The script sizes it to its parent, so it stays a child of body. -->

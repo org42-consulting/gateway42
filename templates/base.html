@@ -1,7 +1,6 @@
 {{define "base.html"}}<!doctype html>
 <html data-theme="dark">
 <head>
-    <script src="https://cdn.tailwindcss.com"></script>
     <!-- Theme before first paint (org42.net's head script): saved choice, else the
          system setting. data-theme="dark" above is the fallback without script. -->
     <script>
@@ -12,13 +11,15 @@
     <link rel="icon" type="image/png" href="/images/favicon.png">
     <!-- Read by fetch() callers that POST without a form to build. -->
     <meta name="csrf-token" content="{{$.CSRFToken}}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" />
-    <!-- Keep these links above the point where Tailwind's Play CDN appends its own
-         stylesheet (the end of head): the cascade depends on that order.
-         org42.css is the org42.net stylesheet verbatim; gateway42.css builds on it. -->
+    <!-- Everything is served by the gateway itself: the box may run on a network
+         without internet. org42.css is the org42.net stylesheet verbatim;
+         gateway42.css builds on it; tailwind.css (preflight + used utilities)
+         comes last, where the Play CDN used to append it: the cascade depends
+         on that order. -->
+    <link rel="stylesheet" href="/static/fonts.css">
     <link rel="stylesheet" href="/static/org42.css">
     <link rel="stylesheet" href="/static/gateway42.css">
+    <link rel="stylesheet" href="/static/tailwind.css">
 </head>
 
 <body>
