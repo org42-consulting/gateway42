@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
 	"gateway42/internal/auth"
+	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/store"
 	"gateway42/internal/wire"
@@ -235,11 +237,117 @@ func modelInputs(m map[string]interface{}) []string {
 // which is the address clients on the same network use too. Scheme comes from
 // the connection or a proxy's X-Forwarded-Proto.
 func (ws *Server) publicBaseURL(r *http.Request) string {
+	return publicScheme(r, ws.cfg) + "://" + r.Host
+}
+
+// publicScheme is http or https for a request. The connection is authoritative,
+// then the gateway's own TLS config, then a proxy's X-Forwarded-Proto.
+func publicScheme(r *http.Request, cfg config.Config) string {
+	if r.TLS != nil || cfg.TLS() || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return "https"
+	}
+	return "http"
+}
+
+// connectURL is one address on the Clients page's connect card.
+type connectURL struct {
+	// Base is scheme://host:port, no path. The /v1 path is appended by the
+	// template, which needs the path for what it shows and not for what it
+	// copies.
+	Base string
+	Note string // the interface's name, "" when the machine is offline
+}
+
+// listIfaces and ifaceAddrs are the two interface sources connectURLs reads,
+// variables so tests can stub them: net.Interfaces is a package function and
+// cannot be reassigned, so the indirection lives here.
+var (
+	listIfaces = net.Interfaces
+	ifaceAddrs = func(ifi *net.Interface) ([]net.Addr, error) { return ifi.Addrs() }
+)
+
+// livenessProbe asks the OS whether this machine can reach an address, used
+// only to decide whether to carry the interface name as a note. A UDP connect
+// sends no packet; 8.8.8.8:1 is never opened or answered.
+var livenessProbe = func() bool {
+	c, err := net.DialTimeout("udp", "8.8.8.8:1", 250*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+// connectURLs derives the client-facing address from the machine's own network
+// interfaces. The Host header is the admin's view and can be "localhost" when
+// the dashboard is opened on the gateway machine; the interface address is what
+// other machines on the network actually reach.
+//
+// Loopback and down interfaces are skipped, IPv6 too (the gateway and its LAN
+// clients are one v4 family in practice, and v6 addresses would clutter the
+// list with link-local noise), and a bridged duplicate is collapsed. The liveness
+// probe only decides whether to carry the interface name as a note: it cannot
+// distinguish "offline" from "firewalled", and hiding a reachable address is
+// worse than showing one that might not answer. An empty list means the machine
+// has no usable interface address at all; the template then omits the card.
+func (ws *Server) connectURLs() []connectURL {
 	scheme := "http"
-	if r.TLS != nil || ws.cfg.TLS() || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if ws.cfg.TLS() {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	ifaces, err := listIfaces()
+	if err != nil {
+		return nil
+	}
+	online := livenessProbe()
+	var urls []connectURL
+	for _, ifi := range ifaces {
+		// Loopback and not-up (downed cables, disconnected Wi-Fi, virtual
+		// bridges) have no place on a page clients copy addresses from.
+		if ifi.Flags&(net.FlagUp|net.FlagLoopback) != net.FlagUp {
+			continue
+		}
+		addrs, err := ifaceAddrs(&ifi)
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.To4() == nil {
+				continue // IPv4 only, and no link-local: the gateway and its clients are on one routed LAN
+			}
+			u := scheme + "://" + ip.String()
+			if ws.cfg.Port != "" {
+				u += ":" + ws.cfg.Port
+			}
+			if containsBase(urls, u) {
+				continue
+			}
+			note := ""
+			if online {
+				note = ifi.Name
+			}
+			urls = append(urls, connectURL{Base: u, Note: note})
+		}
+	}
+	return urls
+}
+
+// containsBase reports whether urls already holds u (interfaces can share an
+// address through a bridge).
+func containsBase(urls []connectURL, u string) bool {
+	for _, c := range urls {
+		if c.Base == u {
+			return true
+		}
+	}
+	return false
 }
 
 var unsafeFileChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

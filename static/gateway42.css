@@ -734,6 +734,33 @@ label.inline {
     margin-bottom: 16px;
 }
 
+/* ── Clients page: connection card ── */
+.connect-list {
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.connect-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.connect-list code {
+    font-size: .875rem;
+    user-select: all;
+}
+
+.connect-note {
+    font-size: .78125rem;
+    color: var(--md-on-surface-variant);
+}
+
 /* ── Model tags ── */
 .model-tag {
     font-size: .78125rem;

@@ -1,6 +1,7 @@
 {{/* Clients: the API clients registered with the gateway, their status, rate
-     limit, token quota and MCP permission, and the form that registers a
-     new one. Moved here from the dashboard. */}}
+     limit, token quota and MCP permission, the connection information for
+     clients on the network, and the form that registers a new one. Moved here
+     from the dashboard. */}}
 {{define "content"}}
 
 {{range .Flashes}}
@@ -15,6 +16,41 @@
         <a href="#register-client" class="btn btn-outline">Register client</a>
     </div>
 </section>
+
+<!-- How clients connect: the gateway's own address on this machine's network,
+     derived server-side from its interfaces, so it is the address other machines
+     reach — not the localhost of a dashboard opened on the gateway itself. -->
+{{if .ConnectURLs}}{{$base := (index .ConnectURLs 0).Base}}
+<div class="card connect-card">
+    <h2>How clients connect</h2>
+    <p class="section-desc">Point any OpenAI-compatible client at this address, using a client API key as the Bearer token.</p>
+    <ul class="connect-list">
+        {{range .ConnectURLs}}
+        <li>
+            <code>{{.Base}}/v1</code>
+            {{if .Note}}<span class="connect-note" title="Network interface">{{.Note}}</span>{{end}}
+            <button type="button" class="btn btn-outline btn-small connect-copy" data-copy="{{.Base}}/v1">Copy</button>
+        </li>
+        {{end}}
+    </ul>
+    <p class="section-desc">Claude Code and the Anthropic SDKs: set <code>ANTHROPIC_BASE_URL</code> to <code>{{$base}}</code> and <code>ANTHROPIC_AUTH_TOKEN</code> to the client's API key. Full details on the <a href="/admin/help">Help</a> page.</p>
+</div>
+<script>
+// Copy buttons for the connect URLs. The engines page keeps its copy handler
+// local to the Service tab; this page has no shared script, so it gets its own.
+(function () {
+    document.querySelectorAll('.connect-copy').forEach(function (b) {
+        b.addEventListener('click', function () {
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(b.dataset.copy).then(function () {
+                b.textContent = 'Copied';
+                setTimeout(function () { b.textContent = 'Copy'; }, 1500);
+            });
+        });
+    });
+})();
+</script>
+{{end}}
 
 <!-- Row icons, drawn once and referenced with <use>: 24-unit grid, stroked like the sidebar's (see .btn-icon svg). -->
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
