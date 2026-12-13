@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"gateway42/internal/auth"
-	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/store"
 	"gateway42/internal/wire"
@@ -237,13 +236,13 @@ func modelInputs(m map[string]interface{}) []string {
 // which is the address clients on the same network use too. Scheme comes from
 // the connection or a proxy's X-Forwarded-Proto.
 func (ws *Server) publicBaseURL(r *http.Request) string {
-	return publicScheme(r, ws.cfg) + "://" + r.Host
+	return publicScheme(r) + "://" + r.Host
 }
 
 // publicScheme is http or https for a request. The connection is authoritative,
-// then the gateway's own TLS config, then a proxy's X-Forwarded-Proto.
-func publicScheme(r *http.Request, cfg config.Config) string {
-	if r.TLS != nil || cfg.TLS() || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+// then a proxy's X-Forwarded-Proto.
+func publicScheme(r *http.Request) string {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		return "https"
 	}
 	return "http"
@@ -292,9 +291,6 @@ var livenessProbe = func() bool {
 // has no usable interface address at all; the template then omits the card.
 func (ws *Server) connectURLs() []connectURL {
 	scheme := "http"
-	if ws.cfg.TLS() {
-		scheme = "https"
-	}
 	ifaces, err := listIfaces()
 	if err != nil {
 		return nil

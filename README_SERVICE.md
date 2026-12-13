@@ -80,15 +80,7 @@ launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.gateway42.service.plis
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gateway42.service.plist
 ```
 
-See the main [README.md](README.md#configuration) for all available variables, including `ADMIN_PASSWORD`, `TLS_CERT`/`TLS_KEY` for HTTPS, and others.
-
-## HTTPS
-
-To expose gateway42 over HTTPS with a trusted Let's Encrypt certificate, see the dedicated guide:
-
-**[HTTPS_SETUP.md](HTTPS_SETUP.md)**
-
-It covers certificate issuance via Cloudflare DNS (no open ports required), Caddy as a TLS reverse proxy, auto-renewal, and optional port 443 setup.
+See the main [README.md](README.md#configuration) for all available variables, including `ADMIN_PASSWORD`, and others.
 
 ---
 

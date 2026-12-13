@@ -51,8 +51,6 @@ type Config struct {
 	LogLevel            string
 	LogFile             string
 	Port                string
-	TLSCert             string
-	TLSKey              string
 	UpstreamConcurrency int
 
 	// LogRetentionDays bounds how long rows stay in the logs and request_logs
@@ -86,10 +84,7 @@ type Config struct {
 	TrustedProxies []string
 }
 
-// TLS reports whether the server is configured to serve HTTPS.
-func (c Config) TLS() bool { return c.TLSCert != "" && c.TLSKey != "" }
-
-// getEnv retrieves an environment variable or returns a fallback value
+	// getEnv retrieves an environment variable or returns a fallback value
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -136,8 +131,6 @@ func Load() Config {
 		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
 		LogFile:             getEnv("LOG_FILE", "./logs/gateway.log"),
 		Port:                getEnv("PORT", "7000"),
-		TLSCert:             getEnv("TLS_CERT", ""),
-		TLSKey:              getEnv("TLS_KEY", ""),
 		UpstreamConcurrency: getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
 		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),

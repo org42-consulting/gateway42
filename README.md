@@ -756,7 +756,6 @@ exported from that page.
 | New users | Created **DISABLED**. A key cannot be used until an admin activates the account, so a key leaked in transit is not live by default. |
 | Admin forms | CSRF token required on every state-changing POST; session cookie is `SameSite=Lax` and AES-encrypted as well as signed, so its contents (CSRF token, flash messages) are not readable client-side. |
 | Engine credentials | Upstream API keys are stored in the database and never rendered back into the settings form. Editing an engine with the key field left blank keeps the stored key. |
-| Transport | HTTPS when `TLS_CERT` and `TLS_KEY` are both set. |
 | Input bounds | Request bodies capped at `GW42_MAX_REQUEST_BYTES`; each logged prompt and response truncated to `MAX_MESSAGE_LENGTH` and, only when `GW42_MAX_INPUT_LENGTH` is set, the text of each message sent to an engine truncated to it, both on a rune boundary so truncation cannot split a multi-byte character. |
 | Log retention | Prompts and responses are deleted after `GW42_LOG_RETENTION_DAYS`, so stored user content has a bounded lifetime. |
 | Panics | Recovered per request and returned as `500`; one bad request cannot take down the gateway. |
@@ -774,19 +773,6 @@ Two things to be aware of:
 - **The `/v1` surface carries no CSRF protection and needs none.** It is token-authenticated and
   stateless, so there is no ambient browser credential to abuse. The admin UI is cookie-authenticated
   and is protected. Do not put a `/v1` route behind the session cookie, or the two models collide.
-
-### Enabling HTTPS
-
-Set both variables and restart:
-
-```bash
-export TLS_CERT=/path/to/fullchain.pem
-export TLS_KEY=/path/to/key.pem
-./gateway42
-```
-
-With only one set, the server stays on HTTP. Certificate and key files are excluded from version
-control — keep them out of the repository.
 
 
 ## Storage and data handling
@@ -976,7 +962,7 @@ All configuration is via environment variables. No variables are strictly requir
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `ADMIN_PASSWORD` | `admin123` | Password for the admin login page. **Change after first login.** |
-| `PORT` | `7000` | Port the HTTP/HTTPS server listens on. |
+| `PORT` | `7000` | Port the HTTP server listens on. |
 | `GW42_DB_PATH` | `./db/gateway.db` | Path to the SQLite database file. Avoid network-mounted filesystems. |
 | `DEFAULT_RATE_LIMIT` | `10` | Default requests-per-minute for newly registered users. |
 | `SESSION_TIMEOUT` | `3600` | Admin session lifetime in seconds. |
@@ -991,8 +977,6 @@ All configuration is via environment variables. No variables are strictly requir
 | `GW42_MAX_REQUEST_BYTES` | `33554432` | Maximum API request body (32 MiB, the Anthropic API's own limit). Claude Desktop, Cowork and Claude Code resend the whole session, screenshots included, on every turn, so this bounds the usable conversation, not a single message. Larger bodies get `413`. |
 | `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARN` (or `WARNING`), `ERROR`. An unrecognised value falls back to `INFO` with a warning. |
 | `LOG_FILE` | `./logs/gateway.log` | Application log file, written in addition to stderr; the directory is created if needed. Set it empty to log to stderr only. When stderr is already redirected to this same file (as `install.sh` does under launchd) it is written once, not twice. |
-| `TLS_CERT` | _(empty)_ | Path to TLS certificate file. When set with `TLS_KEY`, enables HTTPS. |
-| `TLS_KEY` | _(empty)_ | Path to TLS private key file. When set with `TLS_CERT`, enables HTTPS. |
 | `GW42_UPSTREAM_CONCURRENCY` | `8` | Maximum simultaneous in-flight requests per engine. Requests beyond this are rejected with `503` and a `Retry-After` header rather than queued. |
 | `GW42_METRICS_TOKEN` | _(empty)_ | Bearer token a Prometheus scraper can use for `/metrics`. Unset means only an admin session can read it. |
 | `GW42_LOG_RETENTION_DAYS` | `30` | Age after which interaction and request-log rows are deleted. A sweep runs at startup and hourly thereafter. Set to `0` to keep everything — note that interaction logs hold full prompts and responses, so an unbounded table grows with traffic and retains user content indefinitely. |

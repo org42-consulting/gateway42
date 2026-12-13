@@ -105,7 +105,7 @@ if service_loaded; then
 fi
 
 # 5. Write plist (absolute paths — launchd does not expand ~ or $HOME). Only
-#    when there is none: it holds the user's settings, such as TLS_CERT.
+#    when there is none: it holds the user's settings.
 if [[ -f "${PLIST_PATH}" ]]; then
     ok "Existing settings kept: ${PLIST_PATH}"
 else
@@ -165,8 +165,6 @@ fi
 
 PORT_SET="$(plist_env PORT 7000)"
 LOG_SET="$(plist_env LOG_FILE "${LOG_DIR}/gateway.log")"
-SCHEME=http
-[[ -n "$(plist_env TLS_CERT "")" && -n "$(plist_env TLS_KEY "")" ]] && SCHEME=https
 info "  DB    → $(plist_env GW42_DB_PATH "${DB_DIR}/gateway.db")"
 info "  Logs  → ${LOG_SET}"
 
@@ -178,7 +176,7 @@ ok "Service loaded"
 echo ""
 echo "────────────────────────────────────────"
 echo " gateway42 is running on port ${PORT_SET}"
-echo " Admin panel: ${SCHEME}://localhost:${PORT_SET}"
+echo " Admin panel: http://localhost:${PORT_SET}"
 echo ""
 echo " Manage the service:"
 echo "   Status:  launchctl print ${DOMAIN}/${LABEL}"

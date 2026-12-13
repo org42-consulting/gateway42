@@ -104,21 +104,6 @@ func TestConnectURLsDeduplicatesBridgedAddress(t *testing.T) {
 	}
 }
 
-func TestConnectURLsHTTPSWhenConfigured(t *testing.T) {
-	withTestDB(t)
-	cfg.TLSCert = "tls/cert.pem"
-	cfg.TLSKey = "tls/key.pem"
-	defer func() { cfg.TLSCert, cfg.TLSKey = "", "" }()
-	ws := testServer()
-	stubIfaces(t, []net.Interface{upInterface(1, "en0")}, map[int][]string{1: {"192.168.1.50"}})
-	withProbe(t, true)
-
-	urls := ws.connectURLs()
-	if len(urls) != 1 || !strings.HasPrefix(urls[0].Base, "https://") {
-		t.Errorf("URLs = %+v, want an https scheme", urls)
-	}
-}
-
 // TestConnectURLsSkipsIPv6AndLinkLocal keeps the card to one family and no
 // 169.254 noise: a machine whose only up address is a link-local one shows
 // nothing rather than an address that reaches nobody.

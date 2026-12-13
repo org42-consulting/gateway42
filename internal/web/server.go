@@ -129,7 +129,6 @@ func newSessionStore(cfg config.Config) *sessions.CookieStore {
 	store.Options = &sessions.Options{
 		MaxAge:   cfg.SessionTTL,
 		HttpOnly: true,
-		Secure:   cfg.TLSCert != "" && cfg.TLSKey != "",
 		Path:     "/",
 		// Lax, set explicitly: the zero value of http.SameSite omits the
 		// attribute entirely, which leaves the behaviour up to each browser's

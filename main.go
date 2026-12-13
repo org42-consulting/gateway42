@@ -309,13 +309,8 @@ func main() {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		if cfg.TLS() {
-			slog.Info("Gateway42 listening (HTTPS)", "addr", addr, "cert", cfg.TLSCert)
-			serverErr <- srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
-		} else {
-			slog.Info("Gateway42 listening (HTTP)", "addr", addr)
-			serverErr <- srv.ListenAndServe()
-		}
+		slog.Info("Gateway42 listening (HTTP)", "addr", addr)
+		serverErr <- srv.ListenAndServe()
 	}()
 
 	select {
