@@ -3,7 +3,7 @@
 {{/* The public trust page: how a device comes to trust this box's HTTPS
      certificate. Reachable without login and over plain HTTP, because a
      device that does not trust the box yet cannot open its HTTPS pages
-     without a warning. Standalone and self-contained (no CDN, no web fonts):
+     without a warning. Standalone and self-contained (no CDN; fonts are self-hosted):
      the box may run on a network without internet. */}}
 <head>
     <meta charset="utf-8">
@@ -13,6 +13,7 @@
     </script>
     <title>Gateway42 — Trust this box</title>
     <link rel="icon" type="image/png" href="/images/favicon.png">
+    <link rel="stylesheet" href="/static/fonts.css">
     <link rel="stylesheet" href="/static/org42.css">
     <link rel="stylesheet" href="/static/gateway42.css">
 </head>
