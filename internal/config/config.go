@@ -47,12 +47,19 @@ type Config struct {
 	// figure, and the old 8 × MaxMsgLen (2 MiB) answered 413 well inside the
 	// model's context window. The default matches the Anthropic API's own
 	// 32 MB request limit, the size these clients are built to stay under.
-	MaxRequestBytes     int
-	LogLevel            string
-	LogFile             string
-	Port                string
-	TLSCert             string
-	TLSKey              string
+	MaxRequestBytes int
+	LogLevel        string
+	LogFile         string
+	Port            string
+	TLSCert         string
+	TLSKey          string
+	// TLSLoopback keeps a plain-HTTP listener on 127.0.0.1:PORT when TLS is
+	// configured (GW42_TLS_LOOPBACK, default on): the LAN surface becomes
+	// HTTPS-only, while local tooling — the oMLX engine on the same machine,
+	// health checks, a curl — keeps working over plain HTTP without a cert.
+	// oMLX applies the same rule (its HTTP listener shrinks to loopback once
+	// TLS is enabled); off serves everything over HTTPS and nothing over HTTP.
+	TLSLoopback         bool
 	UpstreamConcurrency int
 
 	// LogRetentionDays bounds how long rows stay in the logs and request_logs
@@ -138,6 +145,7 @@ func Load() Config {
 		Port:                getEnv("PORT", "7000"),
 		TLSCert:             getEnv("TLS_CERT", ""),
 		TLSKey:              getEnv("TLS_KEY", ""),
+		TLSLoopback:         getEnv("GW42_TLS_LOOPBACK", "true") != "false",
 		UpstreamConcurrency: getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
 		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),
