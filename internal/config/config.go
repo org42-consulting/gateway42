@@ -7,7 +7,6 @@ package config
 
 import (
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -52,19 +51,15 @@ type Config struct {
 	LogLevel        string
 	LogFile         string
 	Port            string
-	// TLSEnabled serves HTTPS and plain HTTP on the same port (GW42_TLS,
-	// default on; "off" serves plain HTTP only). The certificate comes from
-	// TLSCert/TLSKey when both are set, otherwise from the box's own CA or an
-	// organisation certificate managed in the dashboard (see internal/boxtls).
-	TLSEnabled bool
-	// TLSCert and TLSKey (TLS_CERT, TLS_KEY) name an operator-managed
-	// certificate that overrides the dashboard's choice.
-	TLSCert string
-	TLSKey  string
-	// TLSDir (GW42_TLS_DIR) holds the box CA and the managed certificates.
-	// Defaults to "tls" beside the database directory: ~/.gateway42/tls for
-	// an install.sh service.
-	TLSDir              string
+	TLSCert         string
+	TLSKey          string
+	// TLSLoopback keeps a plain-HTTP listener on 127.0.0.1:PORT when TLS is
+	// configured (GW42_TLS_LOOPBACK, default on): the LAN surface becomes
+	// HTTPS-only, while local tooling — the oMLX engine on the same machine,
+	// health checks, a curl — keeps working over plain HTTP without a cert.
+	// oMLX applies the same rule (its HTTP listener shrinks to loopback once
+	// TLS is enabled); off serves everything over HTTPS and nothing over HTTP.
+	TLSLoopback         bool
 	UpstreamConcurrency int
 
 	// LogRetentionDays bounds how long rows stay in the logs and request_logs
@@ -98,14 +93,8 @@ type Config struct {
 	TrustedProxies []string
 }
 
-// TLS reports whether the server serves HTTPS (alongside plain HTTP).
-func (c Config) TLS() bool { return c.TLSEnabled }
-
-// defaultTLSDir is "tls" beside the database's directory: db/gateway.db
-// gives tls, ~/.gateway42/db/gateway.db gives ~/.gateway42/tls.
-func defaultTLSDir(dbPath string) string {
-	return filepath.Join(filepath.Dir(filepath.Dir(dbPath)), "tls")
-}
+// TLS reports whether the server is configured to serve HTTPS.
+func (c Config) TLS() bool { return c.TLSCert != "" && c.TLSKey != "" }
 
 // getEnv retrieves an environment variable or returns a fallback value
 func getEnv(key, fallback string) string {
@@ -139,7 +128,7 @@ func Load() Config {
 			}
 		}
 	}
-	cfg := Config{
+	return Config{
 		DBPath:              getEnv("GW42_DB_PATH", "./db/gateway.db"),
 		AdminPassword:       getEnv("ADMIN_PASSWORD", ""),
 		DefaultRL:           getEnvInt("DEFAULT_RATE_LIMIT", 10),
@@ -156,7 +145,7 @@ func Load() Config {
 		Port:                getEnv("PORT", "7000"),
 		TLSCert:             getEnv("TLS_CERT", ""),
 		TLSKey:              getEnv("TLS_KEY", ""),
-		TLSEnabled:          !strings.EqualFold(getEnv("GW42_TLS", "on"), "off"),
+		TLSLoopback:         getEnv("GW42_TLS_LOOPBACK", "true") != "false",
 		UpstreamConcurrency: getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
 		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),
@@ -164,6 +153,4 @@ func Load() Config {
 		KeyEncryptionKey:    getEnv("GW42_KEY_ENCRYPTION_KEY", ""),
 		TrustedProxies:      trustedProxies,
 	}
-	cfg.TLSDir = getEnv("GW42_TLS_DIR", defaultTLSDir(cfg.DBPath))
-	return cfg
 }

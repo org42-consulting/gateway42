@@ -9,7 +9,6 @@ require (
 	golang.org/x/crypto v0.31.0
 	golang.org/x/time v0.15.0
 	modernc.org/sqlite v1.34.5
-	rsc.io/qr v0.2.0
 )
 
 require (

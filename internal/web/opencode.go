@@ -240,12 +240,10 @@ func (ws *Server) publicBaseURL(r *http.Request) string {
 	return publicScheme(r, ws.cfg) + "://" + r.Host
 }
 
-// publicScheme is http or https for a request: the scheme the client
-// actually used, or a proxy's X-Forwarded-Proto. Not the gateway's TLS
-// setting: HTTPS and plain HTTP share the port, so a page opened over
-// http:// must build http:// links.
-func publicScheme(r *http.Request, _ config.Config) string {
-	if requestIsHTTPS(r) {
+// publicScheme is http or https for a request. The connection is authoritative,
+// then the gateway's own TLS config, then a proxy's X-Forwarded-Proto.
+func publicScheme(r *http.Request, cfg config.Config) string {
+	if r.TLS != nil || cfg.TLS() || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		return "https"
 	}
 	return "http"

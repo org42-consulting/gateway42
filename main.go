@@ -11,10 +11,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"errors"
+	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,11 +25,9 @@ import (
 
 	"gateway42/internal/api"
 	"gateway42/internal/auth"
-	"gateway42/internal/boxtls"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
-	"gateway42/internal/listen"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
 	"gateway42/internal/store"
@@ -194,8 +193,7 @@ func setupRouter(apiSrv *api.Server, webSrv *web.Server, metricsToken string) *m
 // label counts fixed at compile time, so the exposure is small and the process
 // still survives; keep it that way.
 //
-// Next, the plain-HTTP policy: a redirect to HTTPS must happen before auth
-// can answer 401 over plain HTTP. Below that: cors, then auth (so logging can read the user from context),
+// Below those: cors, then auth (so logging can read the user from context),
 // then rate limiting (which needs the same user from context to know whose
 // bucket to draw from), then CSRF (which must reject before any handler
 // mutates state), then logging.
@@ -203,7 +201,6 @@ func middlewareChain(apiSrv *api.Server, webSrv *web.Server) []mux.MiddlewareFun
 	return []mux.MiddlewareFunc{
 		metrics.Middleware,
 		httpx.Recovery(func(r *http.Request) { metrics.Panics.WithLabelValues(metrics.PathBucket(r.URL.Path)).Inc() }),
-		webSrv.PlainHTTPPolicy,
 		api.CORS,
 		apiSrv.Auth,
 		apiSrv.RateLimit,
@@ -275,26 +272,6 @@ func main() {
 	st.OnUserLimitsChanged = apiSrv.DropUserLimiter
 	st.OnReset = apiSrv.ResetLimiters
 
-	// HTTPS. Loaded before anything listens, so a TLS_CERT/TLS_KEY pair that
-	// does not load (or a box CA that cannot be written) exits here with a
-	// readable error instead of a crash loop after "listening".
-	var tlsMgr *boxtls.Manager
-	if cfg.TLS() {
-		tlsMgr = boxtls.New(boxtls.Options{
-			Dir:      cfg.TLSDir,
-			EnvCert:  cfg.TLSCert,
-			EnvKey:   cfg.TLSKey,
-			Settings: st,
-		})
-		if err := tlsMgr.Load(); err != nil {
-			slog.Error("HTTPS certificate unavailable", "err", err, "dir", cfg.TLSDir)
-			os.Exit(1)
-		}
-		ts := tlsMgr.Status()
-		slog.Info("HTTPS certificate loaded", "source", ts.Source, "names", ts.DNSNames, "ips", ts.IPs,
-			"valid_until", ts.NotAfter.Format(time.DateOnly), "fingerprint", ts.Fingerprint)
-	}
-
 	// The admin console: its session store and templates.
 	webSrv := web.New(web.Options{
 		Config:    cfg,
@@ -305,7 +282,6 @@ func main() {
 		Static:    staticFS,
 		Images:    imageFS,
 		DevDir:    os.Getenv("GW42_DEV_DIR"),
-		TLS:       tlsMgr,
 	})
 
 	// Background tasks
@@ -320,6 +296,17 @@ func main() {
 	// Router
 	router := setupRouter(apiSrv, webSrv, cfg.MetricsToken)
 
+	// The certificate pair is loaded once here, before anything listens, so a
+	// typo'd path or a mismatched pair exits with a readable error instead of
+	// surfacing as a crash loop after "listening". oMLX validates the same way
+	// (load_cert_chain at config-validation time); this is the Go equivalent.
+	if cfg.TLS() {
+		if _, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey); err != nil {
+			slog.Error("TLS certificate could not be loaded", "cert", cfg.TLSCert, "key", cfg.TLSKey, "err", err)
+			os.Exit(1)
+		}
+	}
+
 	srv := &http.Server{
 		Addr:              "0.0.0.0:" + cfg.Port,
 		Handler:           router,
@@ -328,34 +315,15 @@ func main() {
 		MaxHeaderBytes:    1 << 20, // 1 MiB
 		// No WriteTimeout: SSE streaming responses can legitimately exceed any fixed bound.
 	}
-	if tlsMgr != nil {
-		// Set for net/http's benefit: with TLSConfig advertising h2, Serve
-		// enables HTTP/2 on the TLS connections the dual listener hands it.
-		srv.TLSConfig = tlsMgr.TLSConfig()
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	ln, err := net.Listen("tcp", srv.Addr)
-	if err != nil {
-		slog.Error("cannot listen", "addr", srv.Addr, "err", err)
-		os.Exit(1)
-	}
-	if tlsMgr != nil {
-		// HTTPS and plain HTTP on one port: the listener tells them apart by
-		// the first byte (see internal/listen).
-		ln = listen.Dual(ln, srv.TLSConfig)
-		go tlsMgr.Maintain(ctx)
-	}
-	listen.LogPlain(srv.Addr, tlsMgr != nil)
-
-	serverErr := make(chan error, 1)
-	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- err
-		}
-	}()
+	// Built once and shared by serve and the shutdown path below: Shutdown
+	// must reach the server that is actually listening, not a fresh copy.
+	loop := loopbackServer(cfg, router)
+	serverErr := make(chan error, 1+boolToInt(loop != nil))
+	go serve(srv, loop, cfg, serverErr)
 
 	select {
 	case err := <-serverErr:
@@ -370,6 +338,11 @@ func main() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("graceful shutdown failed", "err", err)
 		}
+		if loop != nil {
+			if err := loop.Shutdown(shutdownCtx); err != nil {
+				slog.Error("graceful shutdown failed (loopback)", "err", err)
+			}
+		}
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()
 		waitWriters()
@@ -382,4 +355,61 @@ func main() {
 		}
 		slog.Info("Shutdown complete")
 	}
+}
+
+// serve runs the gateway's listeners and reports the first fatal error. With
+// TLS configured the main listener is HTTPS on the LAN address; a second,
+// plain-HTTP listener stays on 127.0.0.1 (unless GW42_TLS_LOOPBACK=false),
+// so the LAN surface is encrypted while local tooling keeps working without
+// a certificate — oMLX's rule for the same situation (its HTTP listener
+// shrinks to loopback once TLS is on). One listener failing takes the
+// process down: a half-up gateway serves clients on one surface and not the
+// other, which is worse than neither.
+func serve(srv, loop *http.Server, cfg config.Config, out chan error) {
+	if cfg.TLS() {
+		slog.Info("Gateway42 listening (HTTPS)", "addr", srv.Addr, "cert", cfg.TLSCert)
+	} else {
+		slog.Info("Gateway42 listening (HTTP)", "addr", srv.Addr)
+	}
+	if loop != nil {
+		go func() {
+			slog.Info("Gateway42 listening (HTTP, loopback only)", "addr", loop.Addr)
+			if err := loop.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				out <- fmt.Errorf("loopback listener: %w", err)
+			}
+		}()
+	}
+	if cfg.TLS() {
+		if err := srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			out <- err
+		}
+		return
+	}
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		out <- err
+	}
+}
+
+// loopbackServer is the plain-HTTP companion of the HTTPS listener, or nil
+// when TLS is off (the main listener is already HTTP) or GW42_TLS_LOOPBACK
+// is false. It shares the router and the same server tuning; only the address
+// and the absence of TLS differ.
+func loopbackServer(cfg config.Config, router http.Handler) *http.Server {
+	if !cfg.TLS() || !cfg.TLSLoopback {
+		return nil
+	}
+	return &http.Server{
+		Addr:              "127.0.0.1:" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

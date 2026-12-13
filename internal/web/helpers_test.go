@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gateway42/internal/boxtls"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
@@ -45,10 +44,6 @@ var (
 	sessionStore *sessions.CookieStore
 	adminLogin   = &loginGuard{}
 
-	// tlsMgr is the certificate manager a test Server gets; nil means
-	// HTTPS off, as in most tests. withTLS sets it.
-	tlsMgr *boxtls.Manager
-
 	// tmpls holds the parsed pages, set by initTemplates.
 	tmpls map[string]*template.Template
 )
@@ -64,7 +59,6 @@ func testServer() *Server {
 		Static:    staticFS,
 		Images:    imageFS,
 		DevDir:    devDir,
-		TLS:       tlsMgr,
 	})
 	if sessionStore != nil {
 		ws.sessions = sessionStore
