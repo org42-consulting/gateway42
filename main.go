@@ -11,8 +11,10 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -294,9 +296,19 @@ func main() {
 	// Router
 	router := setupRouter(apiSrv, webSrv, cfg.MetricsToken)
 
-	addr := "0.0.0.0:" + cfg.Port
+	// The certificate pair is loaded once here, before anything listens, so a
+	// typo'd path or a mismatched pair exits with a readable error instead of
+	// surfacing as a crash loop after "listening". oMLX validates the same way
+	// (load_cert_chain at config-validation time); this is the Go equivalent.
+	if cfg.TLS() {
+		if _, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey); err != nil {
+			slog.Error("TLS certificate could not be loaded", "cert", cfg.TLSCert, "key", cfg.TLSKey, "err", err)
+			os.Exit(1)
+		}
+	}
+
 	srv := &http.Server{
-		Addr:              addr,
+		Addr:              "0.0.0.0:" + cfg.Port,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -307,16 +319,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	serverErr := make(chan error, 1)
-	go func() {
-		if cfg.TLS() {
-			slog.Info("Gateway42 listening (HTTPS)", "addr", addr, "cert", cfg.TLSCert)
-			serverErr <- srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
-		} else {
-			slog.Info("Gateway42 listening (HTTP)", "addr", addr)
-			serverErr <- srv.ListenAndServe()
-		}
-	}()
+	// Built once and shared by serve and the shutdown path below: Shutdown
+	// must reach the server that is actually listening, not a fresh copy.
+	loop := loopbackServer(cfg, router)
+	serverErr := make(chan error, 1+boolToInt(loop != nil))
+	go serve(srv, loop, cfg, serverErr)
 
 	select {
 	case err := <-serverErr:
@@ -331,6 +338,11 @@ func main() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("graceful shutdown failed", "err", err)
 		}
+		if loop != nil {
+			if err := loop.Shutdown(shutdownCtx); err != nil {
+				slog.Error("graceful shutdown failed (loopback)", "err", err)
+			}
+		}
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()
 		waitWriters()
@@ -343,4 +355,61 @@ func main() {
 		}
 		slog.Info("Shutdown complete")
 	}
+}
+
+// serve runs the gateway's listeners and reports the first fatal error. With
+// TLS configured the main listener is HTTPS on the LAN address; a second,
+// plain-HTTP listener stays on 127.0.0.1 (unless GW42_TLS_LOOPBACK=false),
+// so the LAN surface is encrypted while local tooling keeps working without
+// a certificate — oMLX's rule for the same situation (its HTTP listener
+// shrinks to loopback once TLS is on). One listener failing takes the
+// process down: a half-up gateway serves clients on one surface and not the
+// other, which is worse than neither.
+func serve(srv, loop *http.Server, cfg config.Config, out chan error) {
+	if cfg.TLS() {
+		slog.Info("Gateway42 listening (HTTPS)", "addr", srv.Addr, "cert", cfg.TLSCert)
+	} else {
+		slog.Info("Gateway42 listening (HTTP)", "addr", srv.Addr)
+	}
+	if loop != nil {
+		go func() {
+			slog.Info("Gateway42 listening (HTTP, loopback only)", "addr", loop.Addr)
+			if err := loop.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				out <- fmt.Errorf("loopback listener: %w", err)
+			}
+		}()
+	}
+	if cfg.TLS() {
+		if err := srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			out <- err
+		}
+		return
+	}
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		out <- err
+	}
+}
+
+// loopbackServer is the plain-HTTP companion of the HTTPS listener, or nil
+// when TLS is off (the main listener is already HTTP) or GW42_TLS_LOOPBACK
+// is false. It shares the router and the same server tuning; only the address
+// and the absence of TLS differ.
+func loopbackServer(cfg config.Config, router http.Handler) *http.Server {
+	if !cfg.TLS() || !cfg.TLSLoopback {
+		return nil
+	}
+	return &http.Server{
+		Addr:              "127.0.0.1:" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
