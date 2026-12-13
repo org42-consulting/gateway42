@@ -797,7 +797,12 @@ The certificate comes from one of three places, chosen in **Settings → HTTPS**
   installs the signed certificate, or takes a certificate and key made elsewhere. No per-device
   steps.
 - **`TLS_CERT` and `TLS_KEY`.** An operator-managed pair that overrides the dashboard. Replaced
-  files are picked up within the hour.
+  files are picked up within the hour. An install that set them keeps using them after an
+  upgrade; [HTTPS_SETUP.md](HTTPS_SETUP.md#moving-an-existing-install-to-the-box-certificate)
+  describes the move to the box certificate.
+
+Every device that uses HTTPS has to trust the box CA once, **including the gateway's own Mac**:
+until then its browser warns on `https://localhost:7000` (plain `http://` works).
 
 Certificates are swapped without a restart. Chains may be in any order: the gateway serves the
 certificate that matches the key first, followed by its intermediates. A certificate that cannot

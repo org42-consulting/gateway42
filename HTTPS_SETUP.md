@@ -48,6 +48,16 @@ steps for the device it is viewed on and offers:
 Check the **fingerprint** the device shows against the one in Settings → HTTPS before you
 install.
 
+**The box itself is a device too.** A browser on the gateway's own Mac warns on
+`https://localhost:7000` until that Mac trusts the box CA as well. Use the trust page there
+like on any other Mac, or trust the CA from Terminal (macOS asks for your password):
+
+```bash
+security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db ~/.gateway42/tls/box-ca.pem
+```
+
+`http://localhost:7000` works without this step.
+
 **Managed devices**: distribute the same profile or certificate with your MDM or Group Policy.
 
 **Developer tools** that ignore the system store:
@@ -86,6 +96,60 @@ Keep the validity at **825 days or less**: Apple devices refuse longer server ce
 Settings shows a warning otherwise. When the organisation certificate expires or stops loading,
 the box falls back to its own certificate and Settings says why; *Use the box certificate
 instead* switches back on purpose.
+
+## Moving an existing install to the box certificate
+
+An install that set `TLS_CERT` and `TLS_KEY` (for example a mkcert certificate, or one from the
+old `setup-https.sh`) keeps using that certificate after an upgrade: those variables override
+the dashboard. To switch to the box certificate:
+
+1. Back up the service settings, so the switch can be undone:
+
+   ```bash
+   mkdir -p ~/.gateway42/backup
+   cp -p ~/Library/LaunchAgents/com.gateway42.service.plist ~/.gateway42/backup/
+   ```
+
+2. Remove the two variables and reinstall:
+
+   ```bash
+   plutil -remove EnvironmentVariables.TLS_CERT ~/Library/LaunchAgents/com.gateway42.service.plist
+   plutil -remove EnvironmentVariables.TLS_KEY  ~/Library/LaunchAgents/com.gateway42.service.plist
+   ./install.sh
+   ```
+
+   The log then shows `HTTPS certificate loaded source=box` with the names and addresses the
+   certificate covers.
+
+3. **Trust the box on every device that uses HTTPS**, including the gateway's own Mac (see
+   [Trust the box on a device](#trust-the-box-on-a-device)). Devices that trusted the old
+   certificate do not trust the box CA yet: until they do, browsers warn and apps refuse to
+   connect. Plain HTTP keeps working in the meantime.
+
+4. **Point clients at a name the box certificate covers**: `localhost`, the box's `.local` name,
+   or its private address. A name in a public domain (`gateway.example.com`) is never covered:
+   the box CA is not allowed to vouch for it. Use one of the covered names instead, or keep that
+   name with a [certificate from your organisation](#certificate-from-your-organisation).
+
+To undo the switch, copy the backed-up plist back to `~/Library/LaunchAgents/` and run
+`./install.sh` again.
+
+## When a device warns about the certificate
+
+| What you see | Cause | Fix |
+|---|---|---|
+| Browser warning, or *"the certificate for this server is invalid"* in an app, on every name | The device does not trust the box CA (yet), for example right after moving to the box certificate | Trust the box on that device, including the gateway's own Mac |
+| Warning on one name only, other names work | That name is not in the certificate | Use a covered name, or add it under *Extra names* (`.local`, `.lan`, `.internal`, `.home.arpa` only) |
+| iPhone or iPad apps refuse, Safari works | The profile is installed but full trust is off | Settings → General → About → Certificate Trust Settings → switch on Gateway42 box CA |
+| Worked before, fails after **Create a new box CA** | Devices trust the old CA | Trust the box again on every device |
+
+The certificate a device receives can be checked from any machine with OpenSSL:
+
+```bash
+echo | openssl s_client -connect <box>:7000 -CAfile gateway42-ca.pem 2>/dev/null | grep "Verify return"
+```
+
+`Verify return code: 0 (ok)` means the box is fine and the device itself is missing the trust.
 
 ## Plain HTTP
 

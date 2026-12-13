@@ -89,6 +89,17 @@ certificate from the box's own certificate authority. Devices trust it once via
 `http://<this-mac>:7000/trust`; an organisation can install its own certificate in
 Settings → HTTPS instead.
 
+This Mac is a device too: its browser warns on `https://localhost:7000` until it trusts the box
+CA. Open `http://localhost:7000/trust`, or run:
+
+```bash
+security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db ~/.gateway42/tls/box-ca.pem
+```
+
+An older install that set `TLS_CERT`/`TLS_KEY` in the plist keeps that certificate after an
+upgrade. To move it to the box certificate, see
+[Moving an existing install](HTTPS_SETUP.md#moving-an-existing-install-to-the-box-certificate).
+
 See **[HTTPS_SETUP.md](HTTPS_SETUP.md)** for the details.
 
 ---
@@ -105,6 +116,10 @@ plutil -lint ~/Library/LaunchAgents/com.gateway42.service.plist
 xattr -d com.apple.quarantine /usr/local/bin/gateway42
 ```
 `install.sh` does this automatically, but if you copied the binary manually you may need to run it yourself.
+
+**Browser or app warns about the certificate:**
+The device does not trust the box CA yet, or uses a name the certificate does not cover. See
+[When a device warns about the certificate](HTTPS_SETUP.md#when-a-device-warns-about-the-certificate).
 
 **View raw launchd exit reason:**
 ```bash
