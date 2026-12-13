@@ -3233,3 +3233,51 @@ label.search-label {
     font-family: var(--font-mono);
     font-size: .6875rem;
 }
+
+/* ── HTTPS: Settings card and the public trust page ── */
+.https-status {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    margin: 12px 0 16px;
+    font-size: .875rem;
+}
+.https-status dt { color: var(--md-on-surface-variant); }
+.https-status dd { margin: 0; overflow-wrap: anywhere; }
+.https-fp, .trust-fp {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.https-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 12px 0;
+}
+.https-row .section-desc { flex-basis: 100%; margin: 0; }
+.https-check { display: flex; align-items: center; gap: 8px; margin: 0; }
+.https-sub { margin: 24px 0 8px; font-size: 1rem; }
+.https-trust { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.trust-qr { width: 148px; height: 148px; flex: none; border-radius: 6px; }
+.https-form { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; align-items: flex-start; }
+.https-form textarea, .https-step textarea { width: 100%; }
+.https-pem { font-family: var(--font-mono); font-size: .75rem; }
+.https-step { padding: 12px 0; border-top: 1px solid color-mix(in srgb, var(--md-on-surface-variant) 25%, transparent); }
+.https-danger { margin-top: 24px; }
+
+.trust-page { min-height: 100vh; background-attachment: fixed; }
+.trust-main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; display: flex; flex-direction: column; gap: 16px; }
+.trust-title { font-size: 2rem; font-weight: 300; margin: 0; }
+.trust-lede { margin: 0; color: var(--md-on-surface-variant); }
+.trust-card h2 { font-size: 1.125rem; margin: 0 0 8px; display: inline; }
+.trust-card summary { cursor: pointer; list-style-position: outside; }
+.trust-card[open] summary { margin-bottom: 12px; }
+.trust-card ol { margin: 12px 0 0 20px; display: flex; flex-direction: column; gap: 6px; }
+.trust-os { display: flex; flex-direction: column; gap: 12px; }
+.trust-fp { display: block; margin: 8px 0; }
+.trust-cmd { display: block; font-family: var(--font-mono); font-size: .75rem; overflow-wrap: anywhere; user-select: all; margin: 4px 0 8px; }
+.trust-scope { margin-top: 8px; }
+.trust-next { font-weight: 500; }

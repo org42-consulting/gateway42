@@ -775,34 +775,41 @@ Two things to be aware of:
   stateless, so there is no ambient browser credential to abuse. The admin UI is cookie-authenticated
   and is protected. Do not put a `/v1` route behind the session cookie, or the two models collide.
 
-### Enabling HTTPS
+### HTTPS
 
-Set both variables and restart:
+HTTPS is on by default, and plain HTTP keeps working: both answer on the same port (`PORT`,
+default 7000). The gateway tells them apart by the first byte a client sends, so
+`https://box:7000` and `http://box:7000` are the same service. Set `GW42_TLS=off` to serve plain
+HTTP only.
 
-```bash
-export TLS_CERT=/path/to/fullchain.pem
-export TLS_KEY=/path/to/key.pem
-./gateway42
-```
+The certificate comes from one of three places, chosen in **Settings → HTTPS**:
 
-With only one set, the server stays on HTTP. Certificate and key files are excluded from version
-control — keep them out of the repository.
+- **The box certificate (default).** On first start the gateway creates its own certificate
+  authority in `GW42_TLS_DIR` and issues a server certificate for `localhost`, its mDNS name and
+  its private addresses. It renews that certificate automatically, also when the box's address
+  changes. Devices trust the box once through the public page **`http://<box>:7000/trust`**
+  (QR code in Settings → HTTPS): a one-tap profile for iPhone, iPad and Mac, a certificate for
+  Windows, Android and Linux, and instructions per platform. Nothing needs internet access. The
+  CA is name-constrained to `.local`, `.lan`, `.internal`, `.home.arpa`, `localhost` and private
+  address ranges, so even a stolen CA key cannot impersonate a public website.
+- **An organisation certificate.** For customers with their own CA, whose root their managed
+  devices already trust: the dashboard creates a signing request (the key stays on the box) and
+  installs the signed certificate, or takes a certificate and key made elsewhere. No per-device
+  steps.
+- **`TLS_CERT` and `TLS_KEY`.** An operator-managed pair that overrides the dashboard. Replaced
+  files are picked up within the hour.
 
-On macOS, `./setup-https.sh` does this for the installed service, with a certificate for the local
-network. See [HTTPS_SETUP.md](HTTPS_SETUP.md).
+Certificates are swapped without a restart. Chains may be in any order: the gateway serves the
+certificate that matches the key first, followed by its intermediates. A certificate that cannot
+be loaded is reported at startup instead of surfacing mid-serve; an organisation certificate that
+stops loading falls back to the box certificate, with the reason shown in Settings.
 
-**The listener layout when TLS is on.** The main listener (`PORT`, default 7000) serves HTTPS on
-all interfaces, and a plain-HTTP companion stays on `127.0.0.1:PORT` — the LAN surface becomes
-HTTPS-only while local tooling (an oMLX engine on the same machine, health checks, a `curl`) keeps
-working without a certificate. This is the rule oMLX applies to itself: its HTTP listener shrinks
-to loopback the moment TLS is enabled. Set `GW42_TLS_LOOPBACK=false` to drop the companion and
-serve only HTTPS.
+**Plain HTTP on the network** can be switched off in Settings → HTTPS. Other devices are then
+redirected to HTTPS (308, which keeps the method), except for the trust page; requests from the
+gateway machine itself always pass. The admin session cookie is marked `Secure` only on HTTPS
+requests, so logging in works on either scheme.
 
-The certificate pair is loaded once at startup, before anything listens: a typo'd path or a
-mismatched pair exits with a readable error instead of surfacing mid-serve. For a certificate
-clients on the LAN must trust, the practical options are a local CA (e.g. mkcert — install its root
-once per machine, then issue per-device certificates under it) or a real CA for a domain (see
-[HTTPS_SETUP.md](HTTPS_SETUP.md) for the Let's Encrypt + reverse-proxy setup).
+See [HTTPS_SETUP.md](HTTPS_SETUP.md) for the details per device and for organisations.
 
 
 ## Storage and data handling
@@ -1007,9 +1014,10 @@ All configuration is via environment variables. No variables are strictly requir
 | `GW42_MAX_REQUEST_BYTES` | `33554432` | Maximum API request body (32 MiB, the Anthropic API's own limit). Claude Desktop, Cowork and Claude Code resend the whole session, screenshots included, on every turn, so this bounds the usable conversation, not a single message. Larger bodies get `413`. |
 | `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARN` (or `WARNING`), `ERROR`. An unrecognised value falls back to `INFO` with a warning. |
 | `LOG_FILE` | `./logs/gateway.log` | Application log file, written in addition to stderr; the directory is created if needed. Set it empty to log to stderr only. When stderr is already redirected to this same file (as `install.sh` does under launchd) it is written once, not twice. |
-| `TLS_CERT` | _(empty)_ | Path to TLS certificate file. When set with `TLS_KEY`, enables HTTPS: the main listener serves HTTPS and a plain-HTTP companion stays on loopback (see [Enabling HTTPS](#enabling-https)). |
-| `TLS_KEY` | _(empty)_ | Path to TLS private key file. When set with `TLS_CERT`, enables HTTPS. |
-| `GW42_TLS_LOOPBACK` | `true` | Keeps a plain-HTTP listener on `127.0.0.1:PORT` when TLS is on, so local tooling works without a certificate. `false` serves only HTTPS. Ignored without `TLS_CERT`/`TLS_KEY`. |
+| `GW42_TLS` | `on` | HTTPS and plain HTTP on the same port. `off` serves plain HTTP only. See [HTTPS](#https). |
+| `GW42_TLS_DIR` | `tls` beside the database directory | Holds the box CA and the certificates managed in Settings → HTTPS (`~/.gateway42/tls` for an `install.sh` service). Keys are written `0600`. |
+| `TLS_CERT` | _(empty)_ | Certificate (chain) file. With `TLS_KEY`, overrides the certificate chosen in the dashboard. |
+| `TLS_KEY` | _(empty)_ | Private key file for `TLS_CERT`. |
 | `GW42_UPSTREAM_CONCURRENCY` | `8` | Maximum simultaneous in-flight requests per engine. Requests beyond this are rejected with `503` and a `Retry-After` header rather than queued. |
 | `GW42_METRICS_TOKEN` | _(empty)_ | Bearer token a Prometheus scraper can use for `/metrics`. Unset means only an admin session can read it. |
 | `GW42_LOG_RETENTION_DAYS` | `30` | Age after which interaction and request-log rows are deleted. A sweep runs at startup and hourly thereafter. Set to `0` to keep everything — note that interaction logs hold full prompts and responses, so an unbounded table grows with traffic and retains user content indefinitely. |

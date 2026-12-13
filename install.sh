@@ -165,8 +165,10 @@ fi
 
 PORT_SET="$(plist_env PORT 7000)"
 LOG_SET="$(plist_env LOG_FILE "${LOG_DIR}/gateway.log")"
-SCHEME=http
-[[ -n "$(plist_env TLS_CERT "")" && -n "$(plist_env TLS_KEY "")" ]] && SCHEME=https
+# HTTPS is on unless the plist switches it off; plain HTTP answers on the
+# same port either way.
+SCHEME=https
+[[ "$(plist_env GW42_TLS on)" == "off" ]] && SCHEME=http
 info "  DB    → $(plist_env GW42_DB_PATH "${DB_DIR}/gateway.db")"
 info "  Logs  → ${LOG_SET}"
 

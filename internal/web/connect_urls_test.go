@@ -106,9 +106,8 @@ func TestConnectURLsDeduplicatesBridgedAddress(t *testing.T) {
 
 func TestConnectURLsHTTPSWhenConfigured(t *testing.T) {
 	withTestDB(t)
-	cfg.TLSCert = "tls/cert.pem"
-	cfg.TLSKey = "tls/key.pem"
-	defer func() { cfg.TLSCert, cfg.TLSKey = "", "" }()
+	cfg.TLSEnabled = true
+	defer func() { cfg.TLSEnabled = false }()
 	ws := testServer()
 	stubIfaces(t, []net.Interface{upInterface(1, "en0")}, map[int][]string{1: {"192.168.1.50"}})
 	withProbe(t, true)

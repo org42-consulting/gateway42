@@ -1,88 +1,109 @@
-# HTTPS on the local network
+# HTTPS for a Gateway42 box
 
-Gateway42. serves HTTPS itself, with a certificate from a private certificate authority
-created on the gateway Mac by [mkcert](https://github.com/FiloSottile/mkcert). Clients use:
+A Gateway42 box serves **HTTPS and plain HTTP on the same port** (7000 by default), on the
+customer's own network, with or without an internet connection:
 
 ```
-https://<LocalHostName>.local:8443/v1
+https://<box>:7000/v1     encrypted
+http://<box>:7000/v1      plain, still available
 ```
 
-Nothing here depends on public DNS or a public certificate, and nothing has to be reachable
-from the internet.
+Nothing has to be installed on the box. On first start it creates its own certificate authority
+(the *box CA*) and a server certificate, and renews that certificate by itself, also when the box
+gets a different address.
 
-## Setup
+## Why devices have to trust the box once
 
-On the Mac that runs the gateway (Homebrew is needed to install mkcert):
+Publicly trusted certificates need an internet connection: to be issued, and to be renewed at
+least every 200 days (100 days from March 2027, 47 days from 2029). A box that may run offline
+cannot depend on that. So the box vouches for itself, and each device trusts the box CA once.
+Organisations with their own CA skip that step entirely: see
+[Certificate from your organisation](#certificate-from-your-organisation).
+
+The box CA is **name-constrained**: it can only vouch for `localhost`, names ending in `.local`,
+`.lan`, `.internal` or `.home.arpa`, and private addresses (`10/8`, `172.16/12`, `192.168/16`,
+`100.64/10`, `127/8`, IPv6 `fc00::/7`). Devices that trust it do not trust it for anything else,
+so even a stolen CA key cannot be used to impersonate a public website.
+
+## Trust the box on a device
+
+Open the **trust page** on the device, over plain HTTP:
+
+```
+http://<box>:7000/trust
+```
+
+Settings → HTTPS in the dashboard shows the address and a QR code for phones. The page opens the
+steps for the device it is viewed on and offers:
+
+| Device | Download | Then |
+|---|---|---|
+| iPhone, iPad | Profile (`gateway42.mobileconfig`) | Settings → General → VPN & Device Management → install; then **Settings → General → About → Certificate Trust Settings → switch on Gateway42 box CA**. Apps refuse the box until that switch is on. |
+| Mac | Profile | Open it, then System Settings → General → Device Management → install (asks for your password). |
+| Windows | Certificate (`gateway42-ca.crt`) | Install Certificate → Local Machine → Trusted Root Certification Authorities, or `certutil -addstore -f ROOT gateway42-ca.crt`. |
+| Android | Certificate | Settings → Security → Encryption & credentials → Install a certificate → CA certificate. Many apps ignore user certificates; browsers accept them. |
+| Linux | Certificate (`gateway42-ca.pem`) | `sudo cp gateway42-ca.pem /usr/local/share/ca-certificates/gateway42.crt && sudo update-ca-certificates` |
+| Firefox | Certificate | Settings → Privacy & Security → Certificates → Import. |
+
+Check the **fingerprint** the device shows against the one in Settings → HTTPS before you
+install.
+
+**Managed devices**: distribute the same profile or certificate with your MDM or Group Policy.
+
+**Developer tools** that ignore the system store:
 
 ```bash
-./install.sh        # build and install the service
-./setup-https.sh    # certificate, HTTPS on port 8443, health check
+export NODE_EXTRA_CA_CERTS=/path/to/gateway42-ca.pem   # Node.js
+export SSL_CERT_FILE=/path/to/gateway42-ca.pem         # Python (OpenAI and Anthropic SDKs)
+export REQUESTS_CA_BUNDLE=/path/to/gateway42-ca.pem    # Python requests
 ```
 
-macOS may ask for your password. The script ends by printing the base URL and the path of the
-root certificate. `scutil --get LocalHostName` shows the name it uses.
+## Names and addresses
 
-The gateway now answers **only** HTTPS: change any client that still uses
-`http://…:7000`.
+The box certificate covers `localhost`, the box's mDNS name (for example `ai-box.local`) and its
+private addresses, and is reissued automatically when they change. Devices keep trusting it,
+because the CA stays the same.
 
-## Trust the certificate on other devices
+If the network's DNS gives the box another name, add it under Settings → HTTPS → *Extra names*.
+It must end in `.local`, `.lan`, `.internal` or `.home.arpa`; for other names, use a certificate
+from your organisation.
 
-Copy `~/.gateway42/tls/rootCA.pem` from the gateway Mac to each device, once.
+## Certificate from your organisation
 
-| Device | Steps |
-|---|---|
-| macOS | Open the file to add it to Keychain Access, open the certificate and set **Trust → Always Trust**. |
-| iOS / iPadOS | AirDrop or mail the file, install the profile in **Settings**, then switch it on under **General → About → Certificate Trust Settings**. |
-| Windows | In an administrator prompt: `certutil -addstore -f ROOT rootCA.pem` |
-| Linux (Debian, Ubuntu) | `sudo cp rootCA.pem /usr/local/share/ca-certificates/gateway42.crt && sudo update-ca-certificates` |
+If the organisation runs its own certificate authority (Active Directory Certificate Services, or
+any other), its managed devices already trust it, and no device needs a step.
 
-Firefox keeps its own list: import the file under **Settings → Certificates**. Most Android
-apps ignore certificates that a user installs.
+1. Settings → HTTPS → **Create signing request**. List the names and addresses clients will use.
+   The private key is created on the box and never leaves it.
+2. Send the request (`gateway42.csr`) to IT. A *Web Server* template is right; RSA 3072 keys are
+   accepted by every enterprise CA.
+3. Paste or choose the certificate IT returns and **Install certificate**. A chain is fine, in
+   any order.
 
-## Point client programs at it
+A certificate and key made elsewhere can be installed the same way: paste both.
 
-Some runtimes ignore the system's trusted certificates.
+Keep the validity at **825 days or less**: Apple devices refuse longer server certificates.
+Settings shows a warning otherwise. When the organisation certificate expires or stops loading,
+the box falls back to its own certificate and Settings says why; *Use the box certificate
+instead* switches back on purpose.
 
-```bash
-export NODE_EXTRA_CA_CERTS=/path/to/rootCA.pem   # Node.js
-export SSL_CERT_FILE=/path/to/rootCA.pem         # Python (OpenAI and Anthropic SDKs)
-export REQUESTS_CA_BUNDLE=/path/to/rootCA.pem    # Python requests
-curl --cacert /path/to/rootCA.pem https://<LocalHostName>.local:8443/health
-```
+## Plain HTTP
 
-The two Python variables replace the default certificate list for that process, so a program
-that also calls public HTTPS sites needs a bundle containing both.
+Plain HTTP stays available on the same port. To stop serving it to other devices, clear
+**Allow plain HTTP from other devices** in Settings → HTTPS. Other devices are then redirected
+to HTTPS; the trust page stays reachable over plain HTTP, and requests from the box itself (the
+inference engine, health checks) are always served.
 
-## Renewal
+## For operators
 
-Certificates last a little over two years. Run `./setup-https.sh` again to issue a new one;
-devices that already trust the root need no change. Check the expiry date with:
+| Variable | Default | |
+|---|---|---|
+| `GW42_TLS` | `on` | `off` serves plain HTTP only. |
+| `GW42_TLS_DIR` | `tls` beside the database directory | Box CA and managed certificates; `~/.gateway42/tls` for an `install.sh` service. |
+| `TLS_CERT`, `TLS_KEY` | | A certificate managed outside the dashboard. Overrides it; replaced files are picked up within the hour. |
 
-```bash
-openssl x509 -in ~/.gateway42/tls/cert.pem -noout -enddate
-```
+The box CA's private key is `box-ca-key.pem` in `GW42_TLS_DIR`. Back it up with the box's data
+and never copy it anywhere else. If it may have leaked, Settings → HTTPS → **Create a new box
+CA**; every device then has to trust the box again.
 
-## Troubleshooting
-
-- **Works on the Mac but not from other devices:** allow gateway42 under **System Settings →
-  Network → Firewall → Options**. macOS may ask again after the gateway is rebuilt.
-- **A `.local` name does not resolve** (common inside containers): use the Mac's IP address,
-  `https://<ip>:8443`. The certificate covers the address the Mac had when the script ran, so
-  run it again if that changed.
-- **The gateway does not answer:** `tail -50 ~/Library/Logs/gateway42/gateway.log`
-
-## Safety
-
-- `rootCA-key.pem`, in the directory `mkcert -CAROOT` prints, must never leave the gateway
-  Mac. Whoever holds it can impersonate any website to a device that trusts your root.
-- Do not forward port 8443 on your router. The gateway is meant for the local network only.
-
-## Going back to HTTP
-
-In `~/Library/LaunchAgents/com.gateway42.service.plist`, remove `TLS_CERT` and `TLS_KEY` and set
-`PORT`, then reload:
-
-```bash
-launchctl bootout gui/$(id -u)/com.gateway42.service
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gateway42.service.plist
-```
+Do not forward the gateway's port on the router: the box is meant for the local network.

@@ -84,10 +84,12 @@ See the main [README.md](README.md#configuration) for all available variables, i
 
 ## HTTPS
 
-To serve the gateway over HTTPS to devices on your local network, run `./setup-https.sh` after
-`./install.sh`. It uses a private certificate authority and moves the service to port `8443`.
+The installed service answers HTTPS and plain HTTP on port 7000 out of the box, with a
+certificate from the box's own certificate authority. Devices trust it once via
+`http://<this-mac>:7000/trust`; an organisation can install its own certificate in
+Settings → HTTPS instead.
 
-See **[HTTPS_SETUP.md](HTTPS_SETUP.md)** for trusting the certificate on other devices.
+See **[HTTPS_SETUP.md](HTTPS_SETUP.md)** for the details.
 
 ---
 
