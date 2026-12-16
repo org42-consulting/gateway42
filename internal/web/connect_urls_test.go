@@ -64,7 +64,7 @@ func TestConnectURLsDerivesFromInterfaces(t *testing.T) {
 }
 
 func TestConnectURLsOmitsPortWhenDefault(t *testing.T) {
-	// The listen port arrives as the PORT string; the default is "7000" in
+	// The listen port arrives as the PORT string; the default is "4200" in
 	// config, so the empty test cfg must not render "://192.168.1.50:" — the
 	// card shows what clients paste, and a trailing colon is not that.
 	withTestDB(t)

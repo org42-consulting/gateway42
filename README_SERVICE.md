@@ -16,7 +16,7 @@ That's it. The script handles everything:
 - Writes a LaunchAgent plist to `~/Library/LaunchAgents/com.gateway42.service.plist`, or keeps the one that is there
 - Loads and starts the service
 
-After install, gateway42 is available at **http://localhost:7000**.
+After install, gateway42 is available at **http://localhost:4200**.
 
 To update, pull the new source and run `./install.sh` again. Your settings in the plist are kept. To go back to the default settings, delete the plist before running it.
 
@@ -61,9 +61,20 @@ rm -rf ~/.gateway42 ~/Library/Logs/gateway42
 | Plist | `~/Library/LaunchAgents/com.gateway42.service.plist` |
 | Database | `~/.gateway42/db/gateway.db` |
 | Logs | `~/Library/Logs/gateway42/gateway.log` |
-| Port | `7000` (HTTP) |
+| Port | `4200` (HTTP) |
 
 The service is configured with `KeepAlive: SuccessfulExit = false` — it restarts automatically on crash but stops cleanly when you use `launchctl stop`.
+
+### Upgrading from port 7000
+
+The default port used to be `7000`, which macOS's AirPlay Receiver also uses. `install.sh` keeps existing settings, so an installed gateway stays on `7000` until you change it:
+
+```bash
+plutil -replace EnvironmentVariables.PORT -string 4200 ~/Library/LaunchAgents/com.gateway42.service.plist
+./install.sh
+```
+
+Then change the port in every client's base URL.
 
 ## Configuration
 

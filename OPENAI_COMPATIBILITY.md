@@ -260,7 +260,7 @@ end of the budget.
 
 ```bash
 # Chat completion (non-streaming)
-curl http://localhost:7000/v1/chat/completions \
+curl http://localhost:4200/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_API_KEY_HERE" \
   -d '{
@@ -269,7 +269,7 @@ curl http://localhost:7000/v1/chat/completions \
   }'
 
 # Chat completion (streaming)
-curl http://localhost:7000/v1/chat/completions \
+curl http://localhost:4200/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_API_KEY_HERE" \
   -d '{
@@ -279,7 +279,7 @@ curl http://localhost:7000/v1/chat/completions \
   }'
 
 # List models
-curl http://localhost:7000/v1/models \
+curl http://localhost:4200/v1/models \
   -H "Authorization: Bearer YOUR_API_KEY_HERE"
 ```
 
@@ -289,7 +289,7 @@ curl http://localhost:7000/v1/models \
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="http://localhost:7000/v1",
+    base_url="http://localhost:4200/v1",
     api_key="your_api_key_here",
 )
 
