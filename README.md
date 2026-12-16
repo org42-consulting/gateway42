@@ -28,7 +28,7 @@ flowchart LR
         OPENAI["OpenAI-compatible\ne.g. vLLM, LM Studio"]
     end
 
-    GATEWAY["Gateway42\nPort 7000\nAuth · Logs · Rate Limit"]
+    GATEWAY["Gateway42\nPort 7042\nAuth · Logs · Rate Limit"]
 
     subgraph LAN["LAN / Team / Automation"]
         USERS["Human Users"]
@@ -128,7 +128,7 @@ go build -o gateway42 .
 ./gateway42
 
 # 2. Open the admin UI and configure your first engine
-open http://localhost:7000
+open http://localhost:7042
 ```
 
 > Default admin password is `admin123`. Change it after first login via the admin UI — logging in
@@ -270,7 +270,7 @@ Point a client at Gateway42. by changing the base URL and providing a Gateway42 
 ### Base URL
 
 ```
-http://<your-host>:7000/v1
+http://<your-host>:7042/v1
 ```
 
 ### Authentication
@@ -306,7 +306,7 @@ Requests with a missing, invalid, or deactivated key are rejected with `401 Unau
 ### Example — cURL
 
 ```bash
-curl http://<host>:7000/v1/chat/completions \
+curl http://<host>:7042/v1/chat/completions \
   -H "Authorization: Bearer <api_key>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -321,7 +321,7 @@ curl http://<host>:7000/v1/chat/completions \
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="http://<host>:7000/v1",
+    base_url="http://<host>:7042/v1",
     api_key="<api_key>",
 )
 
@@ -345,7 +345,7 @@ model and `overloaded_error` when the engine is busy.
 To run Claude Code through Gateway42.:
 
 ```bash
-export ANTHROPIC_BASE_URL=http://<host>:7000
+export ANTHROPIC_BASE_URL=http://<host>:7042
 export ANTHROPIC_AUTH_TOKEN=<api_key>          # sent as Authorization: Bearer
 # Claude Code asks for Claude model names by default; map every tier to a gateway model.
 export ANTHROPIC_MODEL=<model-id-from-/v1/models>
@@ -697,7 +697,7 @@ scrape_configs:
     authorization:
       credentials: <GW42_METRICS_TOKEN>
     static_configs:
-      - targets: ["gateway-host:7000"]
+      - targets: ["gateway-host:7042"]
 ```
 
 `gw42_logs_dropped_total` is the one to alert on: a non-zero value means audit entries were
@@ -832,7 +832,7 @@ placing the database on a network filesystem; SQLite locking over NFS/SMB is unr
 
 ## Admin Dashboard
 
-Access at `http://<host>:7000`. Admin-only — not intended for end users.
+Access at `http://<host>:7042`. Admin-only — not intended for end users.
 
 ### Default Admin Credentials
 
@@ -962,7 +962,7 @@ All configuration is via environment variables. No variables are strictly requir
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `ADMIN_PASSWORD` | `admin123` | Password for the admin login page. **Change after first login.** |
-| `PORT` | `7000` | Port the HTTP server listens on. |
+| `PORT` | `7042` | Port the HTTP server listens on. |
 | `GW42_DB_PATH` | `./db/gateway.db` | Path to the SQLite database file. Avoid network-mounted filesystems. |
 | `DEFAULT_RATE_LIMIT` | `10` | Default requests-per-minute for newly registered users. |
 | `SESSION_TIMEOUT` | `3600` | Admin session lifetime in seconds. |
@@ -989,7 +989,7 @@ When you start the gateway yourself, export them first:
 
 ```bash
 export ADMIN_PASSWORD=your-admin-password
-export PORT=7000
+export PORT=7042
 ./gateway42
 ```
 

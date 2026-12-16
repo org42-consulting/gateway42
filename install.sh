@@ -129,7 +129,7 @@ cat > "${PLIST_PATH}" << PLIST
         <key>LOG_FILE</key>
         <string>${LOG_DIR}/gateway.log</string>
         <key>PORT</key>
-        <string>7000</string>
+        <string>7042</string>
         <key>LOG_LEVEL</key>
         <string>INFO</string>
     </dict>
@@ -163,7 +163,7 @@ PLIST
 ok "Plist written to ${PLIST_PATH}"
 fi
 
-PORT_SET="$(plist_env PORT 7000)"
+PORT_SET="$(plist_env PORT 7042)"
 LOG_SET="$(plist_env LOG_FILE "${LOG_DIR}/gateway.log")"
 info "  DB    → $(plist_env GW42_DB_PATH "${DB_DIR}/gateway.db")"
 info "  Logs  → ${LOG_SET}"
