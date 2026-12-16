@@ -134,7 +134,7 @@ open http://localhost:4200
 > Default admin password is `admin123`. Change it after first login via the admin UI — logging in
 > with the default locks the rest of the dashboard to the change-password form until you do.
 
-After logging in, go to **Settings** to add your first engine (oMLX or OpenAI-compatible) before making API calls.
+After logging in, go to **Engines & Models** and choose **Add engine** to add your first engine (oMLX or OpenAI-compatible) before making API calls.
 
 
 ## Installing Gateway42. as a service (launchd)
@@ -180,6 +180,9 @@ tail -f ~/Library/Logs/gateway42/gateway.log
 ```
 
 The service restarts automatically on crash. It stops cleanly on `stop`.
+
+It is a LaunchAgent, so it starts when the user who installed it logs in, not when the Mac boots. If the
+gateway does not come up, see [Troubleshooting](README_SERVICE.md#troubleshooting).
 
 
 ## Multi-engine support
@@ -258,7 +261,7 @@ When a request arrives at `/v1/chat/completions`, Gateway42. routes it to an eng
 
 A request for a model that no reachable engine reports gets `404` rather than being forwarded somewhere it will fail, and a request gets `503` only when every engine holding the model is at its concurrency cap. The Anthropic routes (`/v1/messages`) fail over the same way; a request to them without a `model` is rejected with `400` rather than guessed at. A request to `/v1/chat/completions` without a `model` goes to the first oMLX engine, or the first engine of any type when there is none.
 
-You can add, edit, and remove engines from the Settings page — no restart required.
+You can add, edit, and remove engines on the Engines & Models page — no restart required.
 
 
 ## API reference
@@ -760,8 +763,11 @@ exported from that page.
 | Log retention | Prompts and responses are deleted after `GW42_LOG_RETENTION_DAYS`, so stored user content has a bounded lifetime. |
 | Panics | Recovered per request and returned as `500`; one bad request cannot take down the gateway. |
 
-Two things to be aware of:
+Three things to be aware of:
 
+- **Traffic is not encrypted.** Gateway42. serves plain HTTP only, so API keys, the admin password,
+  prompts and responses cross the network readable. Use it on a network you trust, or put a reverse
+  proxy that terminates TLS in front of it and list that proxy in `TRUSTED_PROXIES`.
 - **`X-Forwarded-For` is trusted for logging only.** When present it is logged in preference to the
   socket address: the first entry when `TRUSTED_PROXIES` is unset, or — with the variable set — the
   first entry, walking from the closest hop toward the client, that is not a trusted proxy. That is
@@ -905,7 +911,8 @@ engine. You can:
 - **Add** a new oMLX or OpenAI-compatible engine — name it, provide the base URL (with its port) and the API key
 - **Edit** an engine's connection details or API key on its **Settings** tab — leave the key blank to keep the current one
 - **Remove** an engine you no longer need, also on **Settings**
-- **Test all** — probes every engine already added. It does not test values typed into the form; add the engine first. A refusal is reported with the engine's status and reason (e.g. `401 Unauthorized: Invalid API key`), so a wrong key and a wrong URL are told apart
+- **Test connection** — tries the values typed into the connection form without saving them
+- **Test all** — probes every engine already added, with its saved values. A refusal is reported with the engine's status and reason (e.g. `401 Unauthorized: Invalid API key`), so a wrong key and a wrong URL are told apart
 - **Manage oMLX models** — an oMLX engine has a **Models** tab, which lists, loads, unloads, configures and deletes models and downloads new ones from Hugging Face (see [oMLX](#omlx)). A download runs on the engine, so closing the page stops only the progress display; a downloaded model is routable as soon as it finishes
 
 <img width="1554" height="806" alt="Image" src="https://github.com/user-attachments/assets/d99401c0-f270-4da4-837f-9a7568643520" />
@@ -962,7 +969,7 @@ All configuration is via environment variables. No variables are strictly requir
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `ADMIN_PASSWORD` | `admin123` | Password for the admin login page. **Change after first login.** |
-| `PORT` | `4200` | Port the HTTP server listens on. |
+| `PORT` | `4200` | Port the HTTP server listens on. Avoid `7000` on a Mac: AirPlay Receiver uses it (see [Troubleshooting](README_SERVICE.md#troubleshooting)). |
 | `GW42_DB_PATH` | `./db/gateway.db` | Path to the SQLite database file. Avoid network-mounted filesystems. |
 | `DEFAULT_RATE_LIMIT` | `10` | Default requests-per-minute for newly registered users. |
 | `SESSION_TIMEOUT` | `3600` | Admin session lifetime in seconds. |
@@ -1032,6 +1039,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 
 | File | Covers |
 | ---- | ------ |
+| `config_test.go` (`internal/config`) | The default port, and that `install.sh` uses the same one. |
 | `types_test.go` | The wire contract of bodies the gateway authors — the error envelope keeping a null `code`, `size` omitted when unknown. |
 | `stream_test.go` | SSE passthrough unwrapping, terminal-chunk handling, audit text extraction. |
 | `prompt_cache_test.go` | Prompt caching for Claude clients: the billing header stripped, upstream prefixes byte-identical across turns, engine cache hits reported as `cache_read_input_tokens`. |
@@ -1097,6 +1105,8 @@ there is no shared package state, and each package's tests sit beside its code.
 | `internal/api` | The client-facing `/v1` API (`api.Server`): the OpenAI-compatible handlers, the Anthropic Messages API and its streaming block sequencer, backend MCP tools, embeddings, the passthrough paths, remote-image inlining, and the API's middlewares (CORS, API-key auth, per-user rate limiting, request logging). |
 | `internal/web` | The admin console (`web.Server`): page handlers, cookie sessions and flash messages, CSRF, the login throttle, oMLX model management pages, and the dashboard's summary, usage and quota panels. |
 | `internal/engine` | Engines (`engine.Registry`): the `Engine` interface and its adapter, HTTP clients, stream deadlines, the probe cache, model-name routing with failover order, the Ollama migration, and the oMLX client calls. |
+| `internal/omlx` | The client for oMLX's own API: live overview, models, usage, server settings and their snapshots, with short-lived caching. |
+| `internal/host` | The Mac that gateway42 shares with oMLX: CPU, GPU, memory, disk and thermal readings, the oMLX server log, and the launchd supervisor that runs oMLX. |
 | `internal/store` | SQLite (`store.Store`): schema and migrations, both connection pools, users and keys, settings, the batched async log writers, usage and quota queries, FTS5 and its consistency check, retention pruning and maintenance. |
 | `internal/auth` | Password hashing, API-key generation and hashing, key expiry, input validation. |
 | `internal/config` | Settings read from the environment. |
