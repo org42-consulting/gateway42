@@ -130,7 +130,7 @@ func Load() Config {
 		MaxRequestBytes:     getEnvInt("GW42_MAX_REQUEST_BYTES", DefaultMaxRequestBytes),
 		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
 		LogFile:             getEnv("LOG_FILE", "./logs/gateway.log"),
-		Port:                getEnv("PORT", "7042"),
+		Port:                getEnv("PORT", "4200"),
 		UpstreamConcurrency: getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
 		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),

@@ -10,8 +10,8 @@ import (
 // so the default has to stay clear of it.
 func TestDefaultPort(t *testing.T) {
 	t.Setenv("PORT", "")
-	if got := Load().Port; got != "7042" {
-		t.Errorf("default port = %q, want 7042", got)
+	if got := Load().Port; got != "4200" {
+		t.Errorf("default port = %q, want 4200", got)
 	}
 }
 

@@ -7,7 +7,7 @@ import (
 )
 
 // The Help page hands admins the URL to give clients, so it has to be the one
-// this gateway answers on: after setup-https.sh, http://…:7042 no longer does.
+// this gateway answers on: after setup-https.sh, http://…:4200 no longer does.
 func TestHelpPageShowsTheAddressInUse(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)
@@ -26,7 +26,7 @@ func TestHelpPageShowsTheAddressInUse(t *testing.T) {
 			t.Errorf("help page missing %q", want)
 		}
 	}
-	if strings.Contains(body, ":7042") {
-		t.Error("help page still names port 7042")
+	if strings.Contains(body, ":4200") {
+		t.Error("help page still names port 4200")
 	}
 }
