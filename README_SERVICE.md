@@ -2,6 +2,8 @@
 
 Gateway42 can run as a persistent macOS LaunchAgent that starts automatically at login and restarts on crash.
 
+It starts when the user who installed it logs in, not when the Mac boots. After a reboot the gateway is down until that user logs in.
+
 ## Install
 
 ```bash
@@ -101,6 +103,20 @@ See the main [README.md](README.md#configuration) for all available variables, i
 ```bash
 plutil -lint ~/Library/LaunchAgents/com.gateway42.service.plist
 ```
+
+**The log repeats `bind: address already in use`:**
+
+Another program has the gateway's port, so the gateway exits and launchd starts it again every 10 seconds. The `Gateway42 listening` line just before the error is written before the port is opened, so it does not mean the gateway is up. Find the program (with `sudo`, because it may belong to another user):
+
+```bash
+sudo lsof -nP -iTCP:4200 -sTCP:LISTEN
+```
+
+Stop that program, or give the gateway another `PORT` (see [Configuration](#configuration)). Once the port is free, the gateway comes up by itself within about 10 seconds.
+
+**Port 7000 answers `403 Forbidden` with `Server: AirTunes`:**
+
+That is macOS's AirPlay Receiver, not the gateway. [Move the gateway off port 7000](#upgrading-from-port-7000). Turning AirPlay Receiver off (System Settings → General → AirDrop & Handoff) only works if you do it in every account that is logged in, because the setting is per user and the port is shared by the whole Mac.
 
 **Binary blocked by Gatekeeper (extended attribute `@` on binary):**
 ```bash
