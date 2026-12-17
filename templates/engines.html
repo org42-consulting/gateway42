@@ -377,16 +377,16 @@
 {{define "icon-settings"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>{{end}}
 
 {{define "models-list"}}
-<div class="ml" data-any-loading="{{.AnyLoading}}" data-mem-used="{{.MemUsed}}" data-mem-ceiling="{{.MemCeiling}}" data-sec-per-gb="{{.SecPerGB}}">
+<div class="ml" data-any-loading="{{.AnyLoading}}">
     {{if .Err}}<p class="text-hint">{{.Err}}</p>{{else}}
     <div class="ml-head">
-        <span>Memory {{if .MemCeiling}}{{bytes .MemUsed}} / {{bytes .MemCeiling}} ({{pctOf .MemUsed .MemCeiling}}%){{else}}—{{end}}{{if .SecPerGB}} · load speed ≈ {{printf "%.1f" .SecPerGB}} s/GB{{end}}</span>
+        <span>Memory {{if .MemCeiling}}{{bytes .MemUsed}} / {{bytes .MemCeiling}} ({{pctOf .MemUsed .MemCeiling}}%){{else}}—{{end}}{{if .SecPerGiB}} · load speed ≈ {{printf "%.1f" .SecPerGiB}} s/GiB{{end}}</span>
         {{if or .HiddenCount .ShowHidden}}<a class="link" href="?engine={{.EngineID}}{{if not .ShowHidden}}&amp;hidden=1{{end}}">{{if .ShowHidden}}Hide hidden models{{else}}Show hidden ({{.HiddenCount}}){{end}}</a>{{end}}
     </div>
     {{if not .Rows}}<p class="text-hint">No models on this server yet. Download one below.</p>{{end}}
     <ul class="ml-rows">
         {{range .Rows}}
-        <li class="ml-row{{if .Hidden}} is-hidden-model{{end}}" data-model="{{.ID}}" data-size-bytes="{{.SizeBytes}}">
+        <li class="ml-row{{if .Hidden}} is-hidden-model{{end}}" data-model="{{.ID}}"{{with .LoadText}} data-load-text="{{.}}"{{end}}{{with .LoadWarn}} data-load-warn="{{.}}"{{end}}>
             <div class="ml-main">
                 <span class="ml-state{{if .Loaded}} is-loaded{{else if .Loading}} is-loading{{end}}" title="{{if .Loaded}}Loaded{{else if .Loading}}Loading{{else}}Not loaded{{end}}" aria-hidden="true">{{if .Loaded}}●{{else if .Loading}}◐{{else}}○{{end}}</span>
                 <span class="ov-model-id">{{.ID}}</span>
@@ -842,7 +842,6 @@
     const hidden = new URLSearchParams(location.search).get('hidden') === '1' ? '?hidden=1' : '';
     let poll = null;
 
-    function gb(b) { return (b / 1e9).toFixed(1) + ' GB'; }
     function say(text, bad) { flash.textContent = text || ''; flash.classList.toggle('is-error', !!bad); }
 
     // A failed read keeps the last list and tries again in 5 s, so a blip
@@ -905,14 +904,7 @@
         box.hidden = false;
     }
     function loadPreview(row) {
-        const ml = list.querySelector('.ml');
-        const need = +row.dataset.sizeBytes, used = +ml.dataset.memUsed, ceil = +ml.dataset.memCeiling;
-        const spg = +ml.dataset.secPerGb;
-        let text = 'Needs ≈ ' + gb(need);
-        if (ceil > 0) text += ', free ' + gb(Math.max(ceil - used, 0)) + ' of ' + gb(ceil);
-        if (spg > 0 && need > 0) text += ', ≈ ' + Math.round(spg * need / 1e9) + ' s to load';
-        const warn = ceil > 0 && need > ceil - used ? 'oMLX may unload idle, unpinned models to make room.' : '';
-        confirmBox(row, text + '.', warn, 'load', 'Load');
+        confirmBox(row, row.dataset.loadText, row.dataset.loadWarn, 'load', 'Load');
     }
 
     window.refreshModels = refresh;

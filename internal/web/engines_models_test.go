@@ -158,8 +158,7 @@ func TestModelsTabRenders(t *testing.T) {
 	// The list itself arrives as a fragment, so a slow oMLX never holds up the page.
 	frag := serveEngines(t, adminGet(t, "/admin/engines/1/models"))
 	body := frag.Body.String()
-	for _, want := range []string{"zeta", "alpha", "mlx-community/Qwen3-8B-4bit", "Show hidden (1)", `data-size-bytes="4000000000"`,
-		`data-mem-ceiling="54000000000"`} {
+	for _, want := range []string{"zeta", "alpha", "mlx-community/Qwen3-8B-4bit", "Show hidden (1)", "27.0 GB / 54.0 GB", "2.0 s/GiB"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Models list lacks %q", want)
 		}
@@ -487,6 +486,49 @@ func TestModelRowButtonsHaveIcons(t *testing.T) {
 		}
 		if !strings.Contains(btn[2], "<svg") || !strings.Contains(btn[2], `aria-hidden="true"`) || strings.Contains(btn[2], "<span>") {
 			t.Errorf("%s button content: %q", c.act, btn[2])
+		}
+	}
+}
+
+// What the Load button asks: the gateway words it, the page only shows it.
+func TestLoadPreviewText(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withModelsEngine(t, newModelsOMLX(t))
+	body := serveEngines(t, adminGet(t, "/admin/engines/1/models")).Body.String()
+	row := between(body, `data-model="zeta"`, `>`)
+	if want := `data-load-text="Needs about 4.0 GB; 27.0 GB is free. Loading takes about 7 s."`; !strings.Contains(row, want) {
+		t.Errorf("zeta's row lacks %s: %s", want, row)
+	}
+	if strings.Contains(row, "data-load-warn") {
+		t.Errorf("a warning on a model that fits: %s", row)
+	}
+	if row := between(body, `data-model="mlx-community/Qwen3-8B-4bit"`, `>`); strings.Contains(row, "data-load") {
+		t.Errorf("a load question on a loaded model: %s", row)
+	}
+}
+
+func TestLoadWords(t *testing.T) {
+	old, older := omlx.Victim{ID: "old-one", Bytes: 18e9}, omlx.Victim{ID: "older", Bytes: 4e9}
+	for name, c := range map[string]struct {
+		fit        omlx.Fit
+		text, warn string
+	}{
+		"all known":    {omlx.Fit{Need: 4e9, Free: 27e9, Seconds: 7.4, Enough: true}, "Needs about 4.0 GB; 27.0 GB is free. Loading takes about 7 s.", ""},
+		"no speed yet": {omlx.Fit{Need: 4e9, Free: 27e9, Enough: true}, "Needs about 4.0 GB; 27.0 GB is free.", ""},
+		"no ceiling":   {omlx.Fit{Need: 4e9, Free: -1, Seconds: 7.4, Enough: true}, "Needs about 4.0 GB. Loading takes about 7 s.", ""},
+		"no size":      {omlx.Fit{Free: 27e9, Enough: true}, "27.0 GB is free.", ""},
+		"nothing":      {omlx.Fit{Free: -1, Enough: true}, "oMLX does not say how much memory this needs.", ""},
+		"one goes": {omlx.Fit{Need: 4e9, Free: 0, Seconds: 150, Enough: true, Evict: []omlx.Victim{old}}, "Needs about 4.0 GB; nothing is free. Loading takes about 3 min.",
+			"It does not fit beside what is loaded. oMLX will probably unload old-one (18.0 GB) first: it was used longest ago."},
+		"two go": {omlx.Fit{Need: 4e9, Free: 1e9, Enough: true, Evict: []omlx.Victim{older, old}}, "Needs about 4.0 GB; 1.0 GB is free.",
+			"It does not fit beside what is loaded. oMLX will probably unload older (4.0 GB) and old-one (18.0 GB) first: they were used longest ago."},
+		"refused": {omlx.Fit{Need: 4e9, Free: 1e9}, "Needs about 4.0 GB; 1.0 GB is free.",
+			"It does not fit, even with every model that is not pinned unloaded. oMLX will probably refuse it."},
+	} {
+		if text, warn := loadText(c.fit), loadWarn(c.fit); text != c.text || warn != c.warn {
+			t.Errorf("%s:\n got %q / %q\nwant %q / %q", name, text, warn, c.text, c.warn)
 		}
 	}
 }

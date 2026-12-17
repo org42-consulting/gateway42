@@ -9,6 +9,7 @@ import (
 	"gateway42/internal/httpx"
 	"gateway42/internal/omlx"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -28,11 +29,11 @@ const loadTimeout = 10 * time.Minute
 // ModelRow is one model on the Models tab.
 type ModelRow struct {
 	ID, Size, Context, LastUsed, LoadErr, LoadingFor  string
-	SizeBytes                                         int64
 	Loaded, Loading, Pinned, Favorite, Hidden, Helper bool
+	LoadText, LoadWarn                                string // what the Load button asks first; "" once loaded
 }
 
-// ModelsView is the Models tab's list and the figures its load preview uses.
+// ModelsView is the Models tab's list.
 type ModelsView struct {
 	EngineID    int
 	Rows        []ModelRow
@@ -40,7 +41,7 @@ type ModelsView struct {
 	ShowHidden  bool
 	MemUsed     int64
 	MemCeiling  int64
-	SecPerGB    float64
+	SecPerGiB   float64
 	AnyLoading  bool
 	Err         string
 }
@@ -60,7 +61,7 @@ func contextLabel(n int) string {
 // loading, then by name, leaving hidden ones out unless showHidden.
 func buildModelsView(engineID int, ms omlx.ModelsStatus, showHidden bool, loadErrs map[string]string, now time.Time) ModelsView {
 	v := ModelsView{EngineID: engineID, ShowHidden: showHidden, MemUsed: ms.CurrentModelMemory,
-		MemCeiling: ms.FinalCeiling, SecPerGB: ms.LoadSecondsPerGb}
+		MemCeiling: ms.FinalCeiling, SecPerGiB: ms.LoadSecondsPerGb}
 	nowSec := float64(now.UnixNano()) / 1e9
 	for _, m := range ms.Models {
 		if m.IsHidden {
@@ -73,10 +74,14 @@ func buildModelsView(engineID int, ms omlx.ModelsStatus, showHidden bool, loadEr
 		if size == 0 {
 			size = max(m.ActualSize, m.ResidentEstimated)
 		}
-		row := ModelRow{ID: m.ID, SizeBytes: size, Size: engine.FormatBytes(size),
+		row := ModelRow{ID: m.ID, Size: engine.FormatBytes(size),
 			Context: contextLabel(cmp.Or(m.MaxContextWindow, m.ModelContextLength)),
 			Loaded:  m.Loaded, Loading: m.IsLoading, Pinned: m.Pinned, Favorite: m.IsFavorite,
 			Hidden: m.IsHidden, Helper: m.IsHelper, LoadErr: loadErrs[m.ID]}
+		if !m.Loaded && !m.IsLoading {
+			fit := omlx.PlanLoad(m, ms)
+			row.LoadText, row.LoadWarn = loadText(fit), loadWarn(fit)
+		}
 		if m.LastAccess > 0 {
 			row.LastUsed = "used " + humanDuration(nowSec-m.LastAccess)
 		}
@@ -101,6 +106,65 @@ func buildModelsView(engineID int, ms omlx.ModelsStatus, showHidden bool, loadEr
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.ToLower(a.ID), strings.ToLower(b.ID)))
 	})
 	return v
+}
+
+// loadText is what a load takes, leaving out what oMLX did not say.
+func loadText(f omlx.Fit) string {
+	free := "nothing"
+	if f.Free > 0 {
+		free = engine.FormatBytes(f.Free)
+	}
+	var parts []string
+	switch {
+	case f.Need > 0 && f.Free >= 0:
+		parts = append(parts, fmt.Sprintf("Needs about %s; %s is free.", engine.FormatBytes(f.Need), free))
+	case f.Need > 0:
+		parts = append(parts, fmt.Sprintf("Needs about %s.", engine.FormatBytes(f.Need)))
+	case f.Free >= 0:
+		parts = append(parts, strings.ToUpper(free[:1])+free[1:]+" is free.")
+	default:
+		return "oMLX does not say how much memory this needs."
+	}
+	if f.Seconds > 0 {
+		parts = append(parts, "Loading takes about "+roughTime(f.Seconds)+".")
+	}
+	return strings.Join(parts, " ")
+}
+
+// loadWarn is what a load costs the models already in memory, "" for nothing.
+func loadWarn(f omlx.Fit) string {
+	if !f.Enough {
+		return "It does not fit, even with every model that is not pinned unloaded. oMLX will probably refuse it."
+	}
+	if len(f.Evict) == 0 {
+		return ""
+	}
+	names := make([]string, len(f.Evict))
+	for i, v := range f.Evict {
+		names[i] = fmt.Sprintf("%s (%s)", v.ID, engine.FormatBytes(v.Bytes))
+	}
+	was := "it was"
+	if len(names) > 1 {
+		was = "they were"
+	}
+	return "It does not fit beside what is loaded. oMLX will probably unload " + listed(names) + " first: " + was + " used longest ago."
+}
+
+// listed joins names as a sentence does: "a, b and c".
+func listed(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}
+
+// roughTime is an estimate in seconds as "7 s", or "3 min" from two minutes.
+func roughTime(sec float64) string {
+	if sec < 120 {
+		return fmt.Sprintf("%.0f s", max(sec, 1))
+	}
+	return fmt.Sprintf("%.0f min", math.Round(sec/60))
 }
 
 // loadTracker runs model loads in the background, one at a time per engine
