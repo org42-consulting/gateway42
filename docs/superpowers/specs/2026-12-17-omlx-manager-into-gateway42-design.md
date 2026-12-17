@@ -1,6 +1,6 @@
 # omlx-manager into gateway42: one page to run the box
 
-Date: 2026-12-17 · Status: approved; phase 1 built
+Date: 2026-12-17 · Status: approved; phases 1 and 2 built
 Builds on `2026-12-03-omlx-control-plane-design.md` (its phases 1–5 shipped: live overview, models,
 oMLX usage, server config, host and service) and lifts that design's non-goal "no new alerting".
 
@@ -68,9 +68,9 @@ do?" in plain words, and the detail is one click away.
 - gateway42 runs as the user LaunchAgent `com.gateway42.service`, in the same `gui/<uid>` domain as
   the engines, so `launchctl` and `brew services` work without root.
 - oMLX runs under Homebrew's `sh.brew.omlx`; the installer starts it with `omlx start || brew services
-  start omlx`. `omlx start` is oMLX's own "managed background server" command, a possible **third
-  supervisor**: what it registers must be checked before gateway42 offers to install anything
-  (see oMLX gaps).
+  start omlx`. On a Homebrew install `omlx start` runs `brew services start omlx`, so it is **not a
+  third supervisor** (checked in oMLX 0.8.6rc2's source); only the oMLX.app (DMG) build manages its
+  own server.
 - mfluxible runs under **`nl.org42.mfluxible`** (`~/Library/LaunchAgents/nl.org42.mfluxible.plist`,
   `KeepAlive`, log `~/Library/Logs/mfluxible.log`), not omlx-manager's `com.mfluxible.serve`. Its
   image model is set in `~/.config/mfluxible/config.toml` (`model`, `quantize`, `host`, `port`).
@@ -117,7 +117,7 @@ image model can be switched between models already on the box, not downloaded fr
 ## Phases (each ships on its own)
 
 1. **The daily check**: monitor, alert rules and events, the dashboard, a System page with history.
-2. **oMLX gaps**: start-from-nothing, the cost of a stop, will-it-fit before a load, storage view,
+2. **oMLX gaps**: the cost of a stop, will-it-fit before a load, storage view,
    live activity, "why is it slow?", grouped log problems, error hints, the Splash panel.
 3. **mfluxible**: a small engine-kind layer, the mfluxible kind and its recognition, its pages and
    service, renders in the statistics, the installer change.
@@ -207,13 +207,13 @@ sender later is another `Sink`.
     Token quotas            (existing panel)
 
 - The headline is the worst open alert in plain words, else "Everything is running".
-- **Needs attention**: open alerts worst first (and, from phase 2, "why is it slow?" warnings), each
+- **Needs attention**: open alerts worst first (and, from phase 2, two of the "why is it slow?" findings), each
   with the evidence and the one action that helps, as a button or a link. Start buttons appear only for
   engines on this Mac.
 - **Since your last visit**: alert events that started or ended after the admin's previous dashboard
   view, plus gateway42 gaps. "Last visit" is stored per admin account. More than 20 events collapse to
   a count and a link to the System page's history.
-- Start runs without asking (except a first install, phase 2); stop and restart always confirm.
+- Start runs without asking; stop and restart always confirm.
 - The big numbers and engine cards come from the monitor's latest readings, so the page never waits
   on an engine. Tokens and renders "today" count from local midnight on the box. Renders are counted
   by path (`/v1/images/generations`) in `request_logs`, so they show from phase 1, before mfluxible
@@ -236,35 +236,41 @@ sender later is another `Sink`.
 
 ## Phase 2: the oMLX gaps
 
-- **Start from nothing.** Port omlx-manager's start plan (`ui/supervisor.go`): find the binary
-  (`~/.omlx/bin/omlx`, the DMG's `omlx-cli`, `PATH`), trust a launcher only if its `exec` target
-  exists, and when no supervisor is installed write `com.omlx.serve` after a confirm that names the
-  file, binary, address and `KeepAlive`. **First check what `omlx start` registers** and treat it as a
-  supervisor gateway42 knows; never offer an install while any supervisor (brew, the agent, or oMLX's
-  own) is present. Start waits for `/health` (90 s), as today.
+Built as planned in `../plans/2026-12-17-omlx-gaps-phase2.md`. What oMLX 0.8.6rc2's source showed
+changed six points; the text below is as built.
+
+- **Start from nothing: dropped** (user, 2026-12-17). The box installs the Homebrew formula, so Start
+  already works, also when oMLX is down or not registered. Writing a LaunchAgent could only happen on
+  a Mac without the formula, and would be the one action on these pages that installs software to run
+  at every login.
 - **Stop says what it costs**: requests in flight, the loaded models that leave memory, how long
   reloading them takes at the server's own seconds-per-GiB, and whether oMLX stays down at the next
   login (`brew services stop` unregisters; `bootout` leaves the plist). Port of `stopBlock`.
 - **bootout, then wait** until `launchctl print` no longer finds the service before any bootstrap
   (restart and start-after-stop), for every engine.
 - **Will it fit, before a load**: the model's size against the live ceiling, the load estimate
-  (`load_seconds_per_gb_estimate`), and when it will not fit the models most likely evicted (oldest
-  `last_access` first, pinned skipped, marked as an assumption).
+  (`load_seconds_per_gb_estimate`, which is seconds per GiB of resident size), and when it will not
+  fit the models most likely evicted (oldest `last_access` first, pinned skipped, marked as an
+  assumption).
 - **Storage view** on the Models tab: every model by size with last use, the total on disk, and what
-  could be freed (unloaded, not pinned, not a favourite, unused for 30 days or never). Port of
-  `ui/storage.go`.
+  could be freed (unloaded, not pinned, not a favourite, unused for 30 days). Last use comes from
+  oMLX's usage history (`/admin/api/usage`, kept 400 days), not from `last_access`: oMLX keeps that in
+  memory and clears it on every unload. Without 30 days of history nothing is suggested.
 - **Live activity** on the Overview's loaded-models card: per model prefilling, generating or idle,
   active and waiting, idle time; pressure against the soft and hard limits.
 - **Why is it slow?** Port `diagnose` onto the Overview: findings with evidence and a hint, worst
-  first; warnings feed Needs attention. "The session's best" becomes the best of the last 24 h from
-  `engine_samples`.
+  first; a model slower than usual and a busy CPU beside an idle GPU also show under Needs attention
+  (the others already have an alert or need no action). "The session's best" becomes the model's own
+  best hour of the day before, from `request_logs`: an average over all models drops whenever someone
+  switches to a larger one.
 - **Repeated problems** in the server log: port `logtail.Groups` (messages grouped by shape, most
   frequent first, with hints for the recognised ones) as a toggle on the log view.
 - **Error hints**: port the one-line hint matcher (out of memory, context length, model not found,
   key rejected, timeout, unreachable) for engine errors shown in flashes.
-- **Splash panel** on the oMLX Overview when Splash answers: served model and draft, speculative
-  decoding yield and acceptance, from Splash's own `/status`. The builder finds Splash's port on the
-  box. No separate Splash engine.
+- **Splash panel** on the oMLX Overview when oMLX serves a model through it: version, and per model
+  the memory and its budget, from `/admin/api/global-settings`. oMLX starts Splash on a random port
+  with a key it keeps in memory, so gateway42 cannot ask Splash itself; the draft, the yield and the
+  acceptance are reported nowhere it can read. No separate Splash engine.
 
 ## Phase 3: mfluxible
 
@@ -343,7 +349,8 @@ server log, mfluxible log. Level filter, text search (words ANDed, `-word` exclu
 | Usage: clear session counters | Maintenance (exists) |
 | Splash screen | Panel on oMLX Overview (2) |
 | Service: both supervisors, start, stop, restart | Host & logs (exists) |
-| Service: start from nothing, stop cost | (2) |
+| Service: stop cost | Engine header (2) |
+| Service: start from nothing | Dropped: the Homebrew service covers the box |
 | Sub-keys: create, rotate, delete, copy | Settings (exists) |
 | Activity | Overview (2) |
 | System: numbers, history, health checks | System page (1); checks on Overview (exist) |
@@ -408,4 +415,3 @@ sends nothing when the backup fails.
 - The exact dashboard markup within `docs/design/org42-dark.md`, and which existing tiles survive.
 - How the monitor's readings replace the registry's on-demand probes without changing routing.
 - Wording of each alert and hint (start from omlx-manager's).
-- Where Splash listens on the box, and what `omlx start` registers.

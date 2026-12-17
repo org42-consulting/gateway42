@@ -197,9 +197,13 @@ it oMLX's **main** API key. Inference uses oMLX's OpenAI-compatible API, relayed
 translation. On top of that the gateway uses oMLX's own API for:
 
 - **Models** on the Engines & Models page's **Models** tab (`/admin/engines/models`): every model the engine
-  has, favourites first, with its size, context window and state. Load (with a preview of whether it
-  fits under the memory ceiling and roughly how long it takes; the load keeps running if you leave the
-  page), unload, pin, favourite, hide, and delete its weights after a confirmation. Each model's
+  has, favourites first, with its size, context window and state. Load (with a preview first: the
+  memory it needs and what is free, how long loading takes, and, when it does not fit, which model
+  oMLX will probably unload for it; the load keeps running if you leave the page), unload, pin,
+  favourite, hide, and delete its weights after a confirmation. **Disk space** lists the same models
+  by the size of their folders, with the last time each was used and what deleting the unused ones
+  would free. A model counts as unused only when oMLX's usage history covers the last 30 days and the
+  model is not in it; loaded, pinned and favourite models are never suggested. Each model's
   **settings** open in place: the everyday ones (temperature, top P, top K, repetition penalty, max
   output tokens, context window, default model) as checked fields, every other key oMLX returns
   behind **Advanced**, with a filter; only changed values are sent, and *Reset to defaults* clears
@@ -213,11 +217,15 @@ translation. On top of that the gateway uses oMLX's own API for:
 - **Live load and memory** on the engine's **Overview** tab (`/admin/engines`):
   server state and version, active and waiting requests, generation/prefill tok/s and cache hit
   rate (averages since the server started), model memory against the ceiling with oMLX's soft and
-  hard pressure limits, each loaded model and what it is doing, the Mac's chip, RAM and GPU cores,
-  and a check of each oMLX route with its latency. It refreshes every 5 seconds by default. Reads
-  `/health`, `/api/status`, `/admin/api/activity`, `/v1/models/status` and
-  `/admin/api/device-info` (oMLX 0.7.x), each answer cached for 2 seconds; a route an older oMLX
-  lacks blanks only its own section. The same overview is available as JSON at
+  hard pressure limits, each loaded model and what it is doing (reading a prompt, generating and how
+  fast, or idle and for how long), the models oMLX serves through Splash, the Mac's chip, RAM and GPU
+  cores, and a check of each oMLX route with its latency. **Why is it slow?** names the likely causes,
+  worst first, each with its evidence and what to try: requests waiting, memory pressure, heat, a
+  model slower than its own best hour of the day before, a busy CPU beside an idle GPU, a prompt cache
+  that rarely helps. It refreshes every 5 seconds by default. Reads `/health`, `/api/status`,
+  `/admin/api/activity`, `/v1/models/status`, `/admin/api/device-info` and
+  `/admin/api/global-settings`, each answer cached for 2 seconds; a route or field an older oMLX lacks
+  blanks only its own section. The same overview is available as JSON at
   `/admin/engines/{id}/overview.json` (admin session required).
 - **Server config** on the **Settings** tab (`/admin/engines/config`): every setting oMLX accepts
   through `/admin/api/global-settings`, grouped by section and searchable, with settings that need
@@ -230,10 +238,13 @@ translation. On top of that the gateway uses oMLX's own API for:
   key before deleting the old one), *Reload model list* and *Clear live stats*.
 - **Service** on the **Host & logs** tab (`/admin/engines/service`), only for an engine on this Mac:
   which supervisor runs oMLX (`brew services` or a `com.omlx.serve` launchd agent, detected), its
-  pid, port, plist and log; **Start / Stop / Restart**, Restart and Stop confirmed in place, each
-  waiting up to a minute for oMLX to answer or go quiet; the models folder and how full its volume
-  is; and the tail of `~/.omlx/logs/server.log`, filtered by level and text, with anything
-  shaped like a key masked. gateway42 runs these as its own user, so it needs no extra rights.
+  pid, port, plist and log; **Start / Stop / Restart** in the engine's header, each waiting up to a
+  minute for oMLX to answer or go quiet. Restart and Stop ask first and say what they take away: the
+  requests that fail, the models that leave memory, how long loading them again takes, and whether
+  oMLX comes back by itself. Below that the models folder and how full its volume is, and the tail of
+  `~/.omlx/logs/server.log`, filtered by level and text, with anything shaped like a key masked.
+  **Repeated problems** shows each warning or error once, with how often it came, when, and what to do
+  about the ones gateway42 knows. gateway42 runs these as its own user, so it needs no extra rights.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
@@ -925,7 +936,8 @@ anyone has the console open. Those readings feed three places:
 
 - **The dashboard** opens with one sentence: *Everything is running*, or the worst open alert and since
   when. It says so only when every engine answered the last check. Below it: the Mac's memory and today's tokens and requests (images made, once the box has made
-  one), what needs attention with the one action that helps, what happened since your last visit (loads
+  one), what needs attention with the one action that helps (also a model that is slower than usual, or
+  a program that takes the CPU), what happened since your last visit (loads
   less than 30 minutes apart are one visit), and every engine. An oMLX engine on this Mac that is down gets a **Start** button. An open page refreshes
   every 30 seconds, and says so when gateway42 itself stops answering. The number beside *Dashboard* in the sidebar is the count of open alerts.
 - **The System page** (`/admin/system`) shows processor, graphics, memory, disk and thermal state now,
@@ -1103,6 +1115,10 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `alert_test.go` (`internal/alert`) | Every alert rule at and around its limit, and that a reading nobody could take leaves its alert as it was. |
 | `monitor_test.go`, `sleep_test.go`, `diff_test.go` (`internal/monitor`) | One event per alert from start to end, the gap after a sleep or a restart, a stop, start or restart from the console told from an outage, readings that hover at a limit, probes without an answer, and a database that cannot be written. |
 | `dailycheck_test.go`, `dashboard_check_test.go` | The dashboard's headline, actions and timeline; the 30-second refresh keeping the timeline the page opened with; the sidebar's count. |
+| `live_test.go`, `splash_test.go`, `fit_test.go`, `storage_test.go` (`internal/omlx`) | What each loaded model is doing, Splash, whether a model fits and which one would be unloaded for it, and which models count as unused, each also against an older oMLX that reports less. Aliases, profiles and draft models count as use; without 30 days of history nothing is suggested for deletion. |
+| `diagnose_test.go` (`internal/diagnose`), `slow_test.go` | Every "Why is it slow?" rule at its limit, that an unknown reading never fires one, that speed is compared per model, and the two findings the dashboard shows. |
+| `loggroup_test.go` (`internal/host`), `hints_test.go` | Log lines grouped by shape with keys masked first, and the line of advice beside an oMLX error. |
+| `engines_live_test.go`, `engines_storage_test.go`, `stopcost_test.go` | The Overview's live rows and Splash card, the Disk space view, and what the Stop and Restart confirmations say, including when oMLX does not answer. |
 | `system_test.go`, `svgchart_test.go`, `alert_settings_test.go` | The System page's readings, periods and filters; charts that break where nothing is known; the limits on the Settings page. |
 | `metrics_auth_test.go` | `/metrics` access by admin session and by `GW42_METRICS_TOKEN`, and that an unset token is not an open door. |
 | `engine_save_test.go` | Against a real SQLite file: a failed read of the engine list aborts an add or remove instead of saving a list that drops every other engine. |
@@ -1153,8 +1169,9 @@ there is no shared package state, and each package's tests sit beside its code.
 | `internal/api` | The client-facing `/v1` API (`api.Server`): the OpenAI-compatible handlers, the Anthropic Messages API and its streaming block sequencer, backend MCP tools, embeddings, the passthrough paths, remote-image inlining, and the API's middlewares (CORS, API-key auth, per-user rate limiting, request logging). |
 | `internal/web` | The admin console (`web.Server`): page handlers, cookie sessions and flash messages, CSRF, the login throttle, oMLX model management pages, the dashboard's daily check, usage and quota panels, and the System page with its charts. |
 | `internal/engine` | Engines (`engine.Registry`): the `Engine` interface and its adapter, HTTP clients, stream deadlines, the probe cache, model-name routing with failover order, the Ollama migration, and the oMLX client calls. |
-| `internal/omlx` | The client for oMLX's own API: live overview, models, usage, server settings and their snapshots, with short-lived caching. |
-| `internal/host` | The Mac that gateway42 shares with oMLX: CPU, GPU, memory, disk and thermal readings, the oMLX server log, and the launchd supervisor that runs oMLX. |
+| `internal/omlx` | The client for oMLX's own API: live overview, models, whether one fits and what it takes on disk, usage, server settings and their snapshots, with short-lived caching. |
+| `internal/diagnose` | The "Why is it slow?" rules: which readings explain slowness, with evidence and advice. No I/O. |
+| `internal/host` | The Mac that gateway42 shares with oMLX: CPU, GPU, memory, disk and thermal readings, the oMLX server log and its repeated problems, and the launchd supervisor that runs oMLX. |
 | `internal/monitor` | The background monitor: reads the engines and the Mac every 15 seconds, keeps the readings and the alert timeline in the store, and hands the pages the latest of both. |
 | `internal/alert` | The alert rules: thresholds and which readings cross them. No I/O. |
 | `internal/store` | SQLite (`store.Store`): schema and migrations, both connection pools, users and keys, settings, the batched async log writers, usage and quota queries, the monitor's readings and alerts, FTS5 and its consistency check, retention pruning and maintenance. |

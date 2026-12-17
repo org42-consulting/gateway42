@@ -135,11 +135,11 @@
     <table class="help-table">
         <thead><tr><th>Tab</th><th>Shows</th></tr></thead>
         <tbody>
-            <tr><td>Overview</td><td>Live load, memory and models.</td></tr>
+            <tr><td>Overview</td><td>Live load and memory, what each loaded model is doing, and for oMLX <em>Why is it slow?</em>: the likely causes with what to try.</td></tr>
             <tr><td>Models</td><td>oMLX only. Load, unload, configure, delete and download models.</td></tr>
             <tr><td>Usage</td><td>oMLX only. The engine's own request and token statistics.</td></tr>
             <tr><td>Settings</td><td>The connection, and removing the engine. For oMLX also its server settings, sub-keys, snapshots and maintenance.</td></tr>
-            <tr><td>Host &amp; logs</td><td>Only for oMLX on this Mac. The service that runs it, its models folder and the server log.</td></tr>
+            <tr><td>Host &amp; logs</td><td>Only for oMLX on this Mac. The service that runs it, its models folder and the server log. <em>Repeated problems</em> shows each warning or error once, with how often it came.</td></tr>
         </tbody>
     </table>
 
@@ -173,6 +173,7 @@
         <li><strong>Add engine</strong> (under the list) — name it, select the type, and provide the base URL (with its port) and the API key.</li>
         <li><strong>Settings → Connection</strong> — change its name, type, address or API key. <em>Test connection</em> tries what you typed without saving it. Leave the API key blank to keep the current one; it is never shown back.</li>
         <li><strong>Settings → Remove</strong> — delete an engine you no longer need.</li>
+        <li><strong>Start, Restart, Stop</strong> (top right, oMLX on this Mac) — Restart and Stop ask first. They say which requests fail, which models leave memory and how long loading them again takes. After Stop, oMLX stays down until someone starts it here.</li>
         <li><strong>Test all</strong> (under the list) — probe every engine already added. A refusal shows the engine's status and reason, e.g. <code>401 Unauthorized: Invalid API key</code>.</li>
     </ul>
 
@@ -197,8 +198,9 @@
         &#9680; loading, &#9675; not loaded), read live from oMLX.
     </p>
     <ul>
-        <li><strong>Load / Unload</strong> (oMLX engines) — loads the model into memory, or frees the memory it holds. Loading a large model can take a while; the page waits for it.</li>
-        <li><strong>Delete</strong> (the <code>&times;</code> on a model tag, oMLX engines) — removes that model's weights from that engine's disk. A confirmation dialog is shown first. Logs that referenced the model are not affected.</li>
+        <li><strong>Load / Unload</strong> (oMLX engines) — loads the model into memory, or frees the memory it holds. Before a load the page says how much memory the model needs, how much is free and how long it takes. If it does not fit, it names the model oMLX will probably unload. A load goes on when you leave the page.</li>
+        <li><strong>Disk space</strong> (oMLX engines) — every model by its size on disk and when it was last used, with what deleting the unused ones would free. <em>Unused</em> means not used in the last 30 days, by oMLX's own records. A model you just downloaded and have not tried yet counts as unused too.</li>
+        <li><strong>Delete</strong> (oMLX engines, under <code>&#8943;</code> or in Disk space) — removes that model's weights from that engine's disk, after a confirmation. This cannot be undone. Logs that referenced the model are not affected.</li>
         <li><strong>Settings → Remove</strong> — deletes the engine from Gateway42's configuration. It does not touch the engine itself or any models on it.</li>
     </ul>
 
