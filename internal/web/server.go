@@ -242,6 +242,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engine-settings", ws.handleEngineSettings).Methods("POST")
 	r.HandleFunc("/admin/engine-remove", ws.handleRemoveEngine).Methods("POST")
 	r.HandleFunc("/admin/omlx-search", ws.handleOMLXSearch).Methods("GET")
+	r.HandleFunc("/admin/alert-settings", ws.handleAlertSettings).Methods("POST")
 	r.HandleFunc("/admin/change-password", ws.handleChangePassword).Methods("POST")
 	r.HandleFunc("/admin/help", ws.handleAdminHelp).Methods("GET")
 	r.HandleFunc("/admin/logs", ws.handleAdminLogs).Methods("GET")

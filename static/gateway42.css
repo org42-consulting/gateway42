@@ -3700,3 +3700,31 @@ label.search-label {
 .chart-tip-when {
     color: var(--md-on-surface-variant);
 }
+
+/* ── Settings: the Alerts card ── */
+.alert-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    gap: 20px 24px;
+    margin-bottom: 24px;
+}
+
+.alert-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.alert-input input {
+    width: 110px;
+}
+
+.alert-input span,
+.alert-hint {
+    font-size: .8125rem;
+    color: var(--md-on-surface-variant);
+}
+
+.alert-hint {
+    margin: 6px 0 0;
+}

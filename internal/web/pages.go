@@ -57,6 +57,8 @@ type DashboardData struct {
 // SettingsData holds data for the settings page
 type SettingsData struct {
 	BaseData
+	Alerts     []AlertField // the Alerts card's thresholds
+	CheckEvery string       // how often the monitor looks: "15 s"
 }
 
 // ClientsData holds data for the Clients page: the registered clients and the

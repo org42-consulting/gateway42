@@ -38,6 +38,30 @@
     </form>
 </div>
 
+<!-- Alert thresholds: the limits the monitor compares its readings against -->
+<div class="card card-mt" id="alerts">
+    <h2>Alerts</h2>
+    <p class="section-desc">
+        gateway42 checks this Mac and the engines every {{.CheckEvery}}, and the clients' quotas every fourth time. What is past these limits shows on the <a href="/admin/panel">dashboard</a>; changes count from the next check.
+    </p>
+    <form action="/admin/alert-settings" method="post">
+        <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+        <div class="alert-fields">
+            {{range .Alerts}}
+            <div class="alert-field">
+                <label for="al-{{.Name}}">{{.Label}}</label>
+                <div class="alert-input">
+                    <input type="number" id="al-{{.Name}}" name="{{.Name}}" min="{{.Min}}" max="{{.Max}}" step="{{if .Whole}}1{{else}}any{{end}}" required value="{{.Number}}" aria-describedby="al-{{.Name}}-hint">
+                    <span>{{.Unit}}</span>
+                </div>
+                <p id="al-{{.Name}}-hint" class="alert-hint">{{.Hint}}</p>
+            </div>
+            {{end}}
+        </div>
+        <button class="btn" type="submit">Save alert settings</button>
+    </form>
+</div>
+
 <!-- Reset System Card -->
 <div class="card card-mt card-danger">
     <h2>Reset System</h2>
