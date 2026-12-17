@@ -646,13 +646,10 @@
 
 {{define "service-tab"}}
 <div id="service" class="hl-grid" data-engine-id="{{.Selected}}">
-    <section class="card hl-card hl-mac" aria-labelledby="hl-mac-h">
-        <div class="hl-head"><h2 id="hl-mac-h">This Mac</h2><span class="text-hint">every 5 s</span></div>
-        <div id="svc-host" aria-busy="true"><p class="text-hint">Reading the host…</p></div>
-    </section>
     <section class="card hl-card hl-sup" aria-labelledby="hl-sup-h">
         <div class="hl-head"><h2 id="hl-sup-h">Supervisor</h2></div>
         <div id="svc-status" aria-busy="true"><p class="text-hint">Loading the supervisor…</p></div>
+        <p class="section-desc flush">The Mac's readings are on the <a href="/admin/system">System page</a>.</p>
     </section>
     <section class="card hl-card hl-log" aria-labelledby="hl-log-h">
         <div class="hl-head hl-log-head">
@@ -679,32 +676,15 @@
     {{with .PlistFile}}<li><span class="sup-k">Plist</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the plist path" hidden>{{template "copy-icon"}}</button></li>{{end}}
     {{with .Command}}<li><span class="sup-k">Command</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the command" hidden>{{template "copy-icon"}}</button></li>{{end}}
     {{with .LogPath}}<li><span class="sup-k">Output log</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the output log path" hidden>{{template "copy-icon"}}</button></li>{{end}}
+    {{template "models-volume" $}}
 </ul>
 {{else}}
 <p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
+<ul class="sup-paths">{{template "models-volume" $}}</ul>
 {{end}}
 {{end}}
 
-{{define "service-host"}}
-<div class="hl-tiles">
-    <div class="hl-tile"><span class="ov-label">CPU</span>
-        {{if ge .R.CPUPct 0.0}}<span class="ov-value">{{printf "%.0f" .R.CPUPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{printf "%.0f" .R.CPUPct}}" aria-label="CPU">{{printf "%.0f" .R.CPUPct}}%</progress>
-        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
-    <div class="hl-tile"><span class="ov-label">GPU</span>
-        {{if ge .R.GPUPct 0.0}}<span class="ov-value">{{printf "%.0f" .R.GPUPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{printf "%.0f" .R.GPUPct}}" aria-label="GPU">{{printf "%.0f" .R.GPUPct}}%</progress>
-        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
-    <div class="hl-tile"><span class="ov-label">Memory</span>
-        {{if .MemKnown}}<span class="ov-value">{{.MemPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{.MemPct}}" aria-label="Memory">{{.MemPct}}%</progress>
-        <span class="text-hint">{{bytes .R.MemUsed}} of {{bytes .R.MemTotal}}</span>
-        {{else}}<span class="ov-value">n/a</span>{{end}}</div>
-    <div class="hl-tile"><span class="ov-label">Disk</span>
-        {{if .DiskOK}}<span class="ov-value">{{.DiskPct}}<small>%</small></span><progress class="hl-bar" max="100" value="{{.DiskPct}}" aria-label="Disk">{{.DiskPct}}%</progress>
-        <span class="text-hint">{{bytes .R.DiskUsed}} of {{bytes .R.DiskTotal}} used</span>
-        {{else}}<span class="ov-value">n/a</span>{{end}}
-        <span class="text-hint svc-disk-path" title="The volume holding this folder">{{.DiskPath}}</span></div>
-    <div class="hl-tile"><span class="ov-label">Thermal</span><span class="ov-value svc-noun{{if and .R.Thermal (ne .R.Thermal "nominal")}} is-warm{{end}}">{{or .R.Thermal "n/a"}}</span></div>
-</div>
-{{end}}
+{{define "models-volume"}}{{if .ModelsDir}}<li><span class="sup-k">Models{{if gt .ModelsOf 0}} · disk {{pctOf .ModelsUsed .ModelsOf}}% of {{bytes .ModelsOf}} used{{end}}</span><code title="{{.ModelsDir}}">{{.ModelsDir}}</code><button type="button" class="sup-copy" data-copy="{{.ModelsDir}}" aria-label="Copy the models folder" hidden>{{template "copy-icon"}}</button></li>{{end}}{{end}}
 
 {{define "service-log"}}
 {{if .Err}}<p class="text-hint">{{.Err}}</p>
@@ -1252,14 +1232,13 @@
     load();
     setInterval(load, 10000);
 })();
-// Host & logs tab: the supervisor card, host readings (every 5 s) and the log
-// (every 3 s while Follow is on) load after the page.
+// Host & logs tab: the supervisor card and the log (every 3 s while Follow is
+// on) load after the page.
 (function () {
     const root = document.getElementById('service');
     if (!root) return;
     const id = root.dataset.engineId;
     const status = document.getElementById('svc-status');
-    const hostBox = document.getElementById('svc-host');
     const logBox = document.getElementById('svc-log');
     const q = document.getElementById('svc-log-q');
     const follow = document.getElementById('svc-log-follow');
@@ -1314,9 +1293,7 @@
     });
     document.addEventListener('engine:service', function () { loadStatus(); loadLog(); });
     loadStatus();
-    into(hostBox, '/host');
     loadLog();
-    setInterval(function () { into(hostBox, '/host'); }, 5000);
     setInterval(function () { if (follow.checked) loadLog(); }, 3000);
 })();
 </script>

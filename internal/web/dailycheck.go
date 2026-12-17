@@ -301,19 +301,25 @@ func sinceVisit(in dailyInput) SinceVisit {
 			s.More = len(in.Events) - sinceLimit
 			break
 		}
-		it := TimelineItem{When: when(e.StartedAt, in.Now, in.Loc), Text: e.Text, Severity: e.Severity}
-		if !e.ClearedAt.IsZero() {
-			it.When = span(e.StartedAt, e.ClearedAt, in.Now, in.Loc)
-			switch e.Ended {
-			case store.EndedGatewayStopped:
-				it.Text += " (until gateway42 stopped)"
-			case store.EndedEngineRemoved:
-				it.Text += " (until the engine was removed)"
-			}
-		}
-		s.Items = append(s.Items, it)
+		s.Items = append(s.Items, timelineItem(e, in.Now, in.Loc))
 	}
 	return s
+}
+
+// timelineItem is an event as the timelines list it: when it was, and what,
+// with how it ended when that was not simply that it cleared.
+func timelineItem(e store.AlertEvent, now time.Time, loc *time.Location) TimelineItem {
+	it := TimelineItem{When: when(e.StartedAt, now, loc), Text: e.Text, Severity: e.Severity}
+	if !e.ClearedAt.IsZero() {
+		it.When = span(e.StartedAt, e.ClearedAt, now, loc)
+		switch e.Ended {
+		case store.EndedGatewayStopped:
+			it.Text += " (until gateway42 stopped)"
+		case store.EndedEngineRemoved:
+			it.Text += " (until the engine was removed)"
+		}
+	}
+	return it
 }
 
 func engineCard(e monitor.EngineStatus, now time.Time, loc *time.Location) EngineCard {

@@ -225,12 +225,18 @@ func (ws *Server) dailyCheck(now time.Time, visit string) DailyCheck {
 	if !in.FirstVisit {
 		c.VisitFrom = visit
 	}
-	// The monitor ticks in this process, so an old reading means a tick is
-	// stuck: say when the figures are from rather than show them as current.
-	if c.Ready && interval > 0 && now.Sub(in.Snap.At) > 2*interval {
-		c.StaleNote = "These readings are from " + when(in.Snap.At, now, in.Loc) + "; the next check is late."
-	}
+	c.StaleNote = staleNote(in.Snap.At, interval, now, in.Loc)
 	return c
+}
+
+// staleNote says when the figures on a page are from, if the monitor is late:
+// it ticks in this process, so an old reading means a tick is stuck, and an
+// old figure must not pass for a current one.
+func staleNote(at time.Time, interval time.Duration, now time.Time, loc *time.Location) string {
+	if at.IsZero() || interval <= 0 || now.Sub(at) <= 2*interval {
+		return ""
+	}
+	return "These readings are from " + when(at, now, loc) + "; the next check is late."
 }
 
 // ─────────────────────────────── Settings page ────────────────────────────────

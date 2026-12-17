@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,7 +127,7 @@ func TestServiceTabOnlyLocal(t *testing.T) {
 	if strings.Contains(page, `href="/admin/engines/service`) {
 		t.Error("remote engine offers the Service tab")
 	}
-	for _, p := range []string{"/admin/engines/1/service", "/admin/engines/1/service/host", "/admin/engines/1/service/log"} {
+	for _, p := range []string{"/admin/engines/1/service", "/admin/engines/1/service/log"} {
 		if rec := serve(r, adminGet(t, p)); rec.Code != 404 {
 			t.Errorf("remote %s: %d, want 404", p, rec.Code)
 		}
@@ -334,17 +335,6 @@ func TestServiceLogMissing(t *testing.T) {
 	}
 }
 
-func TestServiceHostReadings(t *testing.T) {
-	var up atomic.Bool
-	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
-	rec := serve(r, adminGet(t, "/admin/engines/1/service/host"))
-	// The fake tools answer nothing, so CPU, GPU and memory are unknown; the
-	// disk is read directly and is known.
-	if body := rec.Body.String(); rec.Code != 200 || !strings.Contains(body, "n/a") || !strings.Contains(body, "Disk") {
-		t.Errorf("host: %d %s", rec.Code, body)
-	}
-}
-
 func TestServiceNeedsCSRF(t *testing.T) {
 	var up atomic.Bool
 	srv := svcOMLX(t, &up)
@@ -431,9 +421,10 @@ func TestServiceLogFirstLoadFindsSupervisorLog(t *testing.T) {
 	}
 }
 
-// TestServiceHostDiskIsModelsVolume: the disk reading is for the volume that
-// holds oMLX's models (model.model_dirs), and says which folder it measured.
-func TestServiceHostDiskIsModelsVolume(t *testing.T) {
+// TestServiceStatusShowsModelsVolume: the models may live on another disk than
+// the one the System page reads, so the supervisor card names their folder
+// (model.model_dirs) and how full its volume is.
+func TestServiceStatusShowsModelsVolume(t *testing.T) {
 	models := t.TempDir()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/admin/api/global-settings" {
@@ -444,9 +435,20 @@ func TestServiceHostDiskIsModelsVolume(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, r := serviceSetup(t, srv.URL, &svcRunner{}, "")
-	body := serve(r, adminGet(t, "/admin/engines/1/service/host")).Body.String()
-	if !strings.Contains(body, models) {
-		t.Errorf("disk tile does not name the models folder %s: %s", models, body)
+	body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String()
+	if !strings.Contains(body, models) || !regexp.MustCompile(`\d+% of [0-9.]+ [GT]B used`).MatchString(body) {
+		t.Errorf("the supervisor card does not name the models folder %s and how full its volume is: %s", models, body)
+	}
+}
+
+// An oMLX that does not say where its models are gets no models line: the home
+// folder is a guess, not its answer.
+func TestServiceStatusLeavesOutUnknownModelsFolder(t *testing.T) {
+	var up atomic.Bool
+	up.Store(true)
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	if body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String(); strings.Contains(body, "Copy the models folder") {
+		t.Errorf("names a models folder nobody reported: %s", body)
 	}
 }
 

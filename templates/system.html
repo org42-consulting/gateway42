@@ -1,0 +1,129 @@
+{{define "content"}}
+
+{{range .Flashes}}
+<div class="flash flash-{{.Category}}">{{.Message}}</div>
+{{end}}
+
+<section class="dash-head">
+    <div class="dash-head-text">
+        <h1 class="page-title">System</h1>
+        <p class="dash-lede">This Mac now, its history, and every alert of the last 90 days.</p>
+    </div>
+</section>
+
+<!-- Swapped whole every 30 s by the script below; the filter form is outside. -->
+<div id="sys-live">
+<section class="card sys-now" aria-labelledby="sys-now-h">
+    <h2 id="sys-now-h">Now</h2>
+    {{with .StaleNote}}<p class="dc-stale">{{.}}</p>{{end}}
+    <div class="hl-tiles">
+        {{range .Now}}
+        <div class="hl-tile{{if .Level}} is-{{.Level}}{{end}}"><span class="ov-label">{{.Label}}</span>
+            <span class="ov-value">{{with .Value}}{{.}}{{else}}—{{end}}{{with .Unit}}<small>{{.}}</small>{{end}}</span>
+            {{if ge .Pct 0.0}}<progress class="hl-bar" max="100" value="{{printf "%.0f" .Pct}}" aria-label="{{.Label}}">{{.Value}}%</progress>{{end}}
+            <span class="text-hint">{{.Note}}</span>
+        </div>
+        {{end}}
+    </div>
+</section>
+
+<section class="card card-mt" aria-labelledby="sys-history-h">
+    <div class="sys-head">
+        <h2 id="sys-history-h">History</h2>
+        <nav class="pagination" aria-label="Period">
+            <a href="/admin/system?range=24h" class="page-btn{{if eq .Range "24h"}} is-current{{end}}"{{if eq .Range "24h"}} aria-current="true"{{end}}>24 hours</a>
+            <a href="/admin/system?range=7d" class="page-btn{{if eq .Range "7d"}} is-current{{end}}"{{if eq .Range "7d"}} aria-current="true"{{end}}>7 days</a>
+        </nav>
+    </div>
+    {{if .HistoryErr}}
+    <p class="section-desc flush">The history could not be read; the <a href="/admin/logs">system log</a> says why.</p>
+    {{else}}
+    <div class="chart-grid-2">{{range .Host}}{{.}}{{end}}</div>
+    {{range .Engines}}
+    <h3 class="sys-engine">{{.Name}}</h3>
+    <div class="chart-grid-3">{{range .Charts}}{{.}}{{end}}</div>
+    {{end}}
+    {{end}}
+</section>
+</div>
+
+<section class="card card-mt" id="alerts" aria-labelledby="sys-alerts-h">
+    <h2 id="sys-alerts-h">Alerts</h2>
+    {{if .Open}}
+    <h3 class="sys-sub">Open now</h3>
+    <ul class="dc-list dc-timeline">
+        {{range .Open}}<li class="dc-{{.Severity}}"><span class="dc-mark" aria-hidden="true"></span><span class="dc-when">since {{.When}}</span><span class="dc-text">{{.Text}}</span></li>
+        {{end}}
+    </ul>
+    {{else}}<p class="section-desc flush">No alert is open now.</p>{{end}}
+
+    <h3 class="sys-sub">Last 90 days</h3>
+    <form method="get" action="/admin/system#alerts" class="sys-filter">
+        <input type="hidden" name="range" value="{{.Range}}">
+        <label for="sys-subject">About</label>
+        <select id="sys-subject" name="subject" class="select-md">
+            <option value="">Everything</option>
+            {{range .Subjects}}<option value="{{.Value}}"{{if eq .Value $.Subject}} selected{{end}}>{{.Label}}</option>
+            {{end}}
+        </select>
+        <label for="sys-severity">Severity</label>
+        <select id="sys-severity" name="severity" class="select-md">
+            <option value="">Any</option>
+            <option value="critical"{{if eq .Severity "critical"}} selected{{end}}>Critical</option>
+            <option value="warning"{{if eq .Severity "warning"}} selected{{end}}>Warning</option>
+            <option value="info"{{if eq .Severity "info"}} selected{{end}}>Info</option>
+        </select>
+        <button class="btn btn-outline btn-small" type="submit">Filter</button>
+        {{if or .Subject .Severity}}<a class="btn btn-text btn-small" href="/admin/system?range={{.Range}}#alerts">Show all</a>{{end}}
+    </form>
+    {{if .AlertsErr}}<p class="section-desc flush">The alert history could not be read; the <a href="/admin/logs">system log</a> says why.</p>
+    {{else if .Alerts}}
+    <div class="table-wrap">
+    <table class="data-table sys-alerts">
+        <thead><tr><th>When</th><th>Severity</th><th>About</th><th>What</th></tr></thead>
+        <tbody>
+            {{range .Alerts}}
+            <tr><td class="sys-when">{{.When}}{{if .Open}} – still open{{end}}</td>
+                <td><span class="dc-{{.Severity}} sys-sev"><span class="dc-mark" aria-hidden="true"></span>{{.Severity}}</span></td>
+                <td>{{.About}}</td><td>{{.Text}}</td></tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div>
+    {{if .More}}<p class="section-desc flush">These are the newest {{len .Alerts}}; filter to see older ones.</p>{{end}}
+    {{else if or .Subject .Severity}}<p class="section-desc flush">No alerts match this filter.</p>
+    {{else}}<p class="section-desc flush">No alerts yet.</p>{{end}}
+</section>
+
+{{end}}
+
+{{define "scripts"}}
+<script src="/static/js/charts.js"></script>
+<script>
+// Every 30 s the open page takes a fresh copy of itself and swaps in the
+// readings, the charts and the sidebar's states. The alert list stays as it
+// is while someone may be reading or filtering it.
+(function () {
+    setInterval(async function () {
+        const live = document.getElementById('sys-live');
+        // Not while a chart is being read.
+        if (document.hidden || live.querySelector('.chart-area:hover, .chart-area:focus-within')) return;
+        try {
+            const resp = await fetch(location.pathname + location.search);
+            if (resp.redirected) { location.href = '/'; return; }
+            if (!resp.ok) return;
+            const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+            ['sys-live', 'nav-alerts'].forEach(function (id) {
+                const now = document.getElementById(id), next = doc.getElementById(id);
+                if (!now || !next) return;
+                const held = now.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+                now.replaceWith(next);
+                if (held) next.querySelector('[href="' + CSS.escape(held) + '"]')?.focus();
+            });
+            const box = document.querySelector('.engine-box'), nextBox = doc.querySelector('.engine-box');
+            if (box && nextBox && !box.contains(document.activeElement)) box.replaceWith(nextBox);
+        } catch (_) { /* the next refresh tries again */ }
+    }, 30000);
+})();
+</script>
+{{end}}

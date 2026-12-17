@@ -27,15 +27,12 @@ import (
 
 // serviceState is the Service tab's per-server state: one action at a time
 // (host-wide: every local engine drives this Mac's one oMLX service), the
-// last host reading, and the last log path a probe found.
+// folder of each engine's models, and the last log path a probe found.
 type serviceState struct {
-	mu       sync.Mutex
-	busy     bool
-	reading  host.Reading
-	readAt   time.Time
-	readPath string // the folder whose volume reading's disk figures are for
-	logPath  map[int]string
-	models   map[int]modelsDirAt
+	mu      sync.Mutex
+	busy    bool
+	logPath map[int]string
+	models  map[int]modelsDirAt
 }
 
 type modelsDirAt struct {
@@ -50,9 +47,9 @@ func newServiceState() *serviceState {
 // modelsDirTTL: where oMLX keeps its models changes rarely.
 const modelsDirTTL = 5 * time.Minute
 
-// modelsDir is the folder whose volume the disk reading measures: engine a's
-// first model folder (model.model_dirs, else model.model_dir), else the home
-// folder when oMLX cannot say.
+// modelsDir is the folder whose volume the supervisor card measures: engine a's
+// first model folder (model.model_dirs, else model.model_dir), or "" when oMLX
+// does not say.
 func (ws *Server) modelsDir(ctx context.Context, id int, a *engine.OpenAICompatAdapter) string {
 	ws.svc.mu.Lock()
 	m, ok := ws.svc.models[id]
@@ -75,15 +72,8 @@ func (ws *Server) modelsDir(ctx context.Context, id int, a *engine.OpenAICompatA
 			ws.svc.mu.Unlock()
 		}
 	}
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = cmpOr(home, "/")
-	}
 	return dir
 }
-
-// hostReadingTTL: `top -l 2` takes about a second, so readings are shared.
-const hostReadingTTL = 2 * time.Second
 
 // serviceTarget resolves {id} to a local oMLX engine, answering 401 or 404
 // itself when it cannot.
@@ -149,6 +139,11 @@ type ServiceView struct {
 	Port     int
 	Up       bool
 	Busy     bool
+
+	// Where the models are and how full that volume is: it may not be the one
+	// the System page reads. Set for the supervisor card only.
+	ModelsDir            string
+	ModelsUsed, ModelsOf int64 // ModelsOf <= 0 = unknown
 }
 
 func (ws *Server) handleServiceTab(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +160,10 @@ func (ws *Server) handleServiceStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := ws.serviceView(r, id, portOf(a.Config().BaseURL))
+	v.ModelsDir = ws.modelsDir(r.Context(), id, a)
+	if v.ModelsDir != "" {
+		v.ModelsUsed, v.ModelsOf = host.Disk(v.ModelsDir)
+	}
 	ws.renderFragment(w, "service-status", &v)
 }
 
@@ -180,46 +179,6 @@ func (ws *Server) serviceView(r *http.Request, id, port int) ServiceView {
 	}
 	ws.svc.mu.Unlock()
 	return v
-}
-
-// HostView is the Service tab's host readings.
-type HostView struct {
-	R                host.Reading
-	DiskPath         string
-	MemPct, DiskPct  int64
-	MemKnown, DiskOK bool
-}
-
-func (ws *Server) handleServiceHost(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := ws.serviceTarget(w, r)
-	if !ok {
-		return
-	}
-	dir := ws.modelsDir(r.Context(), id, a)
-	ws.svc.mu.Lock()
-	rd, fresh := ws.svc.reading, time.Since(ws.svc.readAt) < hostReadingTTL && ws.svc.readPath == dir
-	ws.svc.mu.Unlock()
-	if !fresh {
-		rd = host.Sample(r.Context(), ws.runner, dir)
-		ws.svc.mu.Lock()
-		ws.svc.reading, ws.svc.readAt, ws.svc.readPath = rd, time.Now(), dir
-		ws.svc.mu.Unlock()
-	}
-	v := HostView{R: rd, DiskPath: dir, MemKnown: rd.MemUsed >= 0 && rd.MemTotal > 0, DiskOK: rd.DiskTotal > 0}
-	if v.MemKnown {
-		v.MemPct = pctOf(rd.MemUsed, rd.MemTotal)
-	}
-	if v.DiskOK {
-		v.DiskPct = pctOf(rd.DiskUsed, rd.DiskTotal)
-	}
-	ws.renderFragment(w, "service-host", &v)
-}
-
-func cmpOr(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
 }
 
 // LogLine is one log entry as the page shows it, secrets masked.

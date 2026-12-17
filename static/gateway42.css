@@ -350,6 +350,8 @@ a.engine-row:hover .engine-name {
 
     .sidebar-nav a {
         white-space: nowrap;
+        gap: 8px;
+        padding-inline: 11px;
     }
 }
 
@@ -1818,6 +1820,12 @@ label.search-label {
     margin-bottom: 0;
 }
 
+.section-desc a {
+    color: var(--md-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .flex-row.search-row {
     margin-top: 6px;
 }
@@ -2696,10 +2704,10 @@ label.search-label {
     margin-bottom: 16px;
 }
 
-/* ── Host & logs tab: a 12-column grid of This Mac, Supervisor and the log ── */
+/* ── Host & logs tab: the supervisor above the log ── */
 .hl-grid {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
 }
 
@@ -2710,24 +2718,7 @@ label.search-label {
     gap: 14px;
 }
 
-.hl-mac {
-    grid-column: span 8;
-}
-
-.hl-sup {
-    grid-column: span 4;
-}
-
-.hl-log {
-    grid-column: span 12;
-}
-
 @media (max-width: 1340px) {
-    .hl-mac,
-    .hl-sup {
-        grid-column: span 12;
-    }
-
     /* The levels in a row above the log, not a column beside it. */
     .hl-log-body .hl-levels {
         flex: 1 1 100%;
@@ -2816,16 +2807,8 @@ label.search-label {
     white-space: normal;
 }
 
-.hl-tile .svc-disk-path {
-    word-break: break-all;
-}
-
 .hl-level {
     white-space: nowrap;
-}
-
-.svc-noun.is-warm {
-    color: var(--gw-warn);
 }
 
 .sup-noun {
@@ -2843,8 +2826,8 @@ label.search-label {
     list-style: none;
     margin: 4px 0 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
     gap: 8px;
 }
 
@@ -3377,10 +3360,6 @@ label.search-label {
 }
 
 /* ── Service tab ── */
-.svc-noun {
-    font-size: 1.125rem;
-}
-
 .svc-confirm {
     display: flex;
     flex-wrap: wrap;
@@ -3448,9 +3427,276 @@ label.search-label {
     color: var(--md-error);
 }
 
-.svc-disk-path {
-    display: block;
-    overflow-wrap: anywhere;
-    font-family: var(--font-mono);
+/* ── System page (system.html) ── */
+.sys-now {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.sys-now h2,
+.sys-head h2 {
+    margin: 0;
+}
+
+.sys-now .dc-stale {
+    margin: 0;
+}
+
+.hl-tile.is-warn .ov-value {
+    color: var(--gw-warn);
+}
+
+.hl-tile.is-crit .ov-value {
+    color: var(--md-error);
+}
+
+.hl-tile.is-warn .hl-bar::-webkit-progress-value {
+    background: var(--gw-warn);
+}
+
+.hl-tile.is-crit .hl-bar::-webkit-progress-value {
+    background: var(--md-error);
+}
+
+.hl-tile.is-warn .hl-bar::-moz-progress-bar {
+    background: var(--gw-warn);
+}
+
+.hl-tile.is-crit .hl-bar::-moz-progress-bar {
+    background: var(--md-error);
+}
+
+.sys-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.sys-head .pagination {
+    margin: 0;
+}
+
+.sys-engine,
+.sys-sub {
+    margin: 28px 0 12px;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.sys-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.sys-filter label {
+    margin: 0;
+}
+
+.sys-filter select {
+    width: auto;
+}
+
+.sys-when {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.sys-sev {
+    display: inline-flex;
+    gap: 8px;
+    text-transform: capitalize;
+}
+
+/* ── Line charts (internal/web/svgchart.go, static/js/charts.js) ── */
+.chart-grid-2,
+.chart-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 32px;
+}
+
+.chart-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1240px) {
+    .chart-grid-3 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .chart-grid-2,
+    .chart-grid-3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.chart {
+    margin: 0;
+    min-width: 0;
+}
+
+.chart-cap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+    margin-bottom: 12px;
+}
+
+/* Narrow charts in a row: always two lines, so the plots line up. */
+.chart-grid-3 .chart-cap {
+    flex-direction: column;
+}
+
+.chart-title {
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.chart-sum,
+.chart-none,
+.chart-legend {
+    font-size: .8125rem;
+    color: var(--md-on-surface-variant);
+}
+
+.chart-none {
+    margin: 0;
+}
+
+.chart-plot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 132px 20px;
+    column-gap: 8px;
+}
+
+.chart-y {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin: -.5rem 0; /* centres each label on its line */
     font-size: .6875rem;
+    line-height: 1rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface-variant);
+}
+
+.chart-area {
+    position: relative;
+    min-width: 0;
+}
+
+.chart-area svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.chart-area path {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+}
+
+.chart-grid {
+    stroke: color-mix(in srgb, var(--md-on-surface) 12%, transparent);
+    stroke-width: 1;
+}
+
+.chart-line {
+    stroke: var(--md-tertiary);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* A limit, not data. */
+.chart-line.is-ref {
+    stroke: var(--md-on-surface-variant);
+    stroke-width: 1.5;
+    stroke-linecap: butt;
+    stroke-dasharray: 6 4;
+}
+
+.chart-x {
+    grid-column: 2;
+    position: relative;
+    font-size: .6875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface-variant);
+}
+
+.chart-x span {
+    position: absolute;
+    top: 6px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+.chart-legend {
+    display: flex;
+    gap: 16px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chart-legend li::before {
+    content: "";
+    display: inline-block;
+    width: 16px;
+    margin-right: 6px;
+    vertical-align: middle;
+    border-top: 2px solid var(--md-tertiary);
+}
+
+.chart-legend li.is-ref::before {
+    border-top: 1.5px dashed var(--md-on-surface-variant);
+}
+
+.chart-hair {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--md-on-surface-variant);
+    pointer-events: none;
+}
+
+.chart-tip {
+    position: absolute;
+    top: 0;
+    z-index: 5;
+    margin-left: 8px;
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    white-space: nowrap;
+    font-size: .75rem;
+    border-radius: var(--shape-md);
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    box-shadow: 0 2px 10px rgb(0 0 0 / .18);
+    pointer-events: none;
+}
+
+.chart-tip.is-left {
+    margin-left: -8px;
+    transform: translateX(-100%);
+}
+
+.chart-tip-when {
+    color: var(--md-on-surface-variant);
 }

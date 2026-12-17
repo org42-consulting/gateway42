@@ -196,7 +196,7 @@ var templateFuncs = template.FuncMap{
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.
-var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines"}
+var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines", "system"}
 
 // assetFS returns the tree holding templates/ and static/: the checkout on
 // disk in dev mode, else the copy embedded in the binary.
