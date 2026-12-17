@@ -95,7 +95,7 @@ func fromOverview(o omlx.Overview) EngineReading {
 			r.Pressure = o.PressureLevel
 		}
 	}
-	if !(statusErr && activityErr) && o.MemCeiling > 0 {
+	if (!statusErr || !activityErr) && o.MemCeiling > 0 {
 		r.MemUsed, r.MemCeiling = o.MemUsed, o.MemCeiling
 	}
 	if !modelsErr {
