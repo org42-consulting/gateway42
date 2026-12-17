@@ -152,7 +152,7 @@ type Engine struct {
 	Fails                int         // consecutive "down" reads
 	DownSince, StoppedAt time.Time   // StoppedAt non-zero = stopped from the page
 	Pressure             string      // "" = not reported
-	Waiting, WaitStreak  int         // Waiting negative = not reported
+	Waiting, WaitStreak  int         // Waiting negative = not reported; WaitStreak as Stall counts it
 	Supervisor           *Supervisor // nil = nothing to report
 	// SupervisorProbed false means the services were not looked at this
 	// tick, so their families are unknown. The monitor sets it true (with a
@@ -289,6 +289,8 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 				sev = Critical
 			}
 			add(KeyEngineDown, s, sev, "%s is not answering", e.Name)
+		case e.State == "down":
+			unknown(s, KeyEngineDown) // too few reads to raise it, or to clear it
 		}
 		if e.State == "auth" {
 			add(KeyEngineAuth, s, Warning, "%s rejects its API key", e.Name)
@@ -304,10 +306,13 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 			case "hard", "critical":
 				add(KeyPressure, s, Critical, "%s: model memory pressure is %s", e.Name, e.Pressure)
 			}
-			if e.Waiting < 0 {
+			switch {
+			case e.Waiting < 0:
 				unknown(s, KeyStall)
-			} else if e.WaitStreak >= t.StallAfter {
+			case e.WaitStreak >= t.StallAfter:
 				add(KeyStall, s, Warning, "%s: %d request(s) queued and none completing", e.Name, e.Waiting)
+			case e.Waiting > 0 && e.WaitStreak != 0:
+				unknown(s, KeyStall) // likewise
 			}
 		}
 	}
@@ -324,6 +329,10 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 	}
 }
 
+// NoStreak is a Stall's answer to its first read, which has nothing to compare
+// with.
+const NoStreak = -1
+
 // Stall counts reads in which requests were waiting and none completed.
 type Stall struct {
 	last   int64
@@ -332,14 +341,17 @@ type Stall struct {
 }
 
 // Observe records one read (the completed-request total and the queue length)
-// and returns the current streak. The first read is only a baseline.
+// and returns the current streak, or NoStreak for the first read.
 func (s *Stall) Observe(total int64, waiting int) int {
-	if s.seen && waiting > 0 && total == s.last {
+	if !s.seen {
+		s.last, s.seen = total, true
+		return NoStreak
+	}
+	if waiting > 0 && total == s.last {
 		s.Streak++
 	} else {
 		s.Streak = 0
 	}
 	s.last = total
-	s.seen = true
 	return s.Streak
 }

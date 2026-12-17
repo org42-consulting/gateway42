@@ -342,6 +342,11 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), ws.svcWait+90*time.Second)
 	defer cancel()
 	svc := host.Probe(ctx, ws.runner, portOf(a.Config().BaseURL))
+	if svc.Unread {
+		// Acting on what did answer could start a second oMLX beside the first.
+		httpx.JSON(w, http.StatusServiceUnavailable, actionResult{Message: "brew or launchctl did not answer, so gateway42 cannot tell how oMLX is run on this Mac. Try again."})
+		return
+	}
 	sup := svc.Active()
 	if sup == nil {
 		httpx.JSON(w, http.StatusConflict, actionResult{Message: "No Homebrew service or launchd agent runs oMLX on this Mac"})
@@ -364,20 +369,22 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusBadGateway, actionResult{Message: err.Error()})
 		return
 	}
-	// The monitor tells a stop made here from an outage. It is recorded as
-	// soon as launchd took the command: a stop whose wait times out is still
-	// the admin's, and a start that never comes up is an outage.
-	if ws.monitor != nil {
-		if verb == "stop" {
-			ws.monitor.RecordAdminStop(id)
-		} else {
-			ws.monitor.ClearAdminStop(id)
-		}
+	// The monitor tells what the admin did here from an outage. The engine
+	// counts as stopped from when launchd took the command, so a stop whose
+	// wait times out is still the admin's. A start or restart ends that only
+	// when its wait is over: loading models is not an outage, and not
+	// answering after the wait is one.
+	if ws.monitor != nil && verb != "start" {
+		ws.monitor.RecordAdminStop(id)
 	}
 
 	wantUp := verb != "stop"
 	start := time.Now()
-	if err := waitHealth(ctx, a, wantUp, ws.svcWait, ws.svcTick); err != nil {
+	err = waitHealth(ctx, a, wantUp, ws.svcWait, ws.svcTick)
+	if ws.monitor != nil && wantUp {
+		ws.monitor.ClearAdminStop(id)
+	}
+	if err != nil {
 		msg := fmt.Sprintf("oMLX did not answer within %s — check the log below", ws.svcWait.Round(time.Second))
 		if !wantUp {
 			msg = fmt.Sprintf("oMLX still answers after %s — check the service status", ws.svcWait.Round(time.Second))
@@ -390,7 +397,7 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if ws.monitor != nil {
 		// Read the box now, not at the next tick: the dashboard refreshes
 		// when this answers and must not show the state from before.
-		ws.monitor.Tick(ctx)
+		ws.monitor.Refresh(ctx)
 	}
 	if !wantUp {
 		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: "oMLX stopped. It stays down until it is started again."})

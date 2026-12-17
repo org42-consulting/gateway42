@@ -10,6 +10,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -42,15 +43,30 @@ func (execRunner) Exists(path string) bool {
 }
 
 func (execRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return cmd.Output()
+	out, err := command(ctx, name, args).Output()
+	return out, finished(err)
 }
 
 func (execRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := command(ctx, name, args).CombinedOutput()
+	return out, finished(err)
+}
+
+// command is a tool that is given up two seconds after ctx ends or it exits,
+// even when a child of its own still holds the output open.
+func command(ctx context.Context, name string, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return cmd.CombinedOutput()
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// finished drops the error for a tool that exited well and left such a child.
+func finished(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return err
 }
 
 // Exec is the real Runner.
@@ -88,6 +104,9 @@ type Service struct {
 	Version   string // `brew list --versions omlx`
 	PortOwner string
 	PortPID   int
+	// Unread: a tool gave no answer, so what is empty here may exist all the
+	// same. "There is none" is an answer.
+	Unread bool
 }
 
 // Active is the supervisor the verbs act on: whichever owns the port, else
@@ -205,37 +224,62 @@ func agentPlistPath() string {
 
 // Probe runs the detection ladder: the user agent, brew and its omlx
 // formula and service state, then who binds port. Each step is independent
-// and bounded; a missing tool just leaves its part empty.
+// and bounded; a missing tool just leaves its part empty, and one that gave no
+// answer also sets Unread.
 func Probe(ctx context.Context, r Runner, port int) Service {
 	var s Service
-	s.Agent = probeAgent(ctx, r)
+	probeAgent(ctx, r, &s)
 	s.Brew = Supervisor{Kind: "brew"}
 	s.BrewPath = findBrew(r)
 	if s.BrewPath != "" {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if out, err := r.Output(c, s.BrewPath, "list", "--versions", "omlx"); err == nil && strings.TrimSpace(string(out)) != "" {
+		out, err := r.Output(c, s.BrewPath, "list", "--versions", "omlx")
+		if noAnswer(c, err) || brewError(err) {
+			s.Unread = true
+		} else if err == nil && strings.TrimSpace(string(out)) != "" {
 			s.Brew.Installed = true
 			s.Version = strings.TrimSpace(string(out))
-			if out, err := r.Output(c, s.BrewPath, "services", "info", "omlx", "--json"); err == nil {
-				parseBrewServices(out, &s)
+			out, err := r.Output(c, s.BrewPath, "services", "info", "omlx", "--json")
+			if err != nil || !parseBrewServices(out, &s) {
+				s.Unread = true
 			}
 		}
 	}
-	s.PortOwner, s.PortPID = portOwner(ctx, r, port)
+	probePort(ctx, r, port, &s)
 	return s
 }
 
-func probeAgent(ctx context.Context, r Runner) Supervisor {
-	a := Supervisor{Kind: "launchd", Label: agentLabel, PlistFile: agentPlistPath()}
-	a.Installed = r.Exists(a.PlistFile)
+// noAnswer tells a tool that was cut off or could not run from one that said
+// no: launchctl, lsof and brew list exit non-zero for "there is none". A tool
+// that is not installed has nothing to find.
+func noAnswer(ctx context.Context, err error) bool {
+	if err == nil || errors.Is(err, exec.ErrNotFound) {
+		return false
+	}
+	var exit *exec.ExitError
+	return ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() < 0
+}
+
+// brewError reports an error of brew's own, which exits like "not installed"
+// does but says so.
+func brewError(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "Error:")
+}
+
+func probeAgent(ctx context.Context, r Runner, s *Service) {
+	s.Agent = Supervisor{Kind: "launchd", Label: agentLabel, PlistFile: agentPlistPath()}
+	s.Agent.Installed = r.Exists(s.Agent.PlistFile)
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if out, err := r.Output(c, "launchctl", "print", GUIDomain()+"/"+agentLabel); err == nil {
-		a.Loaded = true
-		parseLaunchctlPrint(out, &a)
+	out, err := r.Output(c, "launchctl", "print", GUIDomain()+"/"+agentLabel)
+	if err != nil {
+		s.Unread = s.Unread || noAnswer(c, err)
+		return
 	}
-	return a
+	s.Agent.Loaded = true
+	parseLaunchctlPrint(out, &s.Agent)
 }
 
 func findBrew(r Runner) string {
@@ -250,7 +294,9 @@ func findBrew(r Runner) string {
 	return ""
 }
 
-func parseBrewServices(out []byte, s *Service) {
+// parseBrewServices reads brew's service list into s.Brew and reports whether
+// out was one; an empty list is.
+func parseBrewServices(out []byte, s *Service) bool {
 	var arr []struct {
 		ServiceName string `json:"service_name"`
 		Running     bool   `json:"running"`
@@ -260,13 +306,17 @@ func parseBrewServices(out []byte, s *Service) {
 		Command     string `json:"command"`
 		LogPath     string `json:"log_path"`
 	}
-	if err := json.Unmarshal(out, &arr); err != nil || len(arr) == 0 {
-		return
+	if err := json.Unmarshal(out, &arr); err != nil {
+		return false
+	}
+	if len(arr) == 0 {
+		return true
 	}
 	a := arr[0]
 	b := &s.Brew
 	b.Label, b.Running, b.Loaded, b.PID = a.ServiceName, a.Running, a.Loaded, a.PID
 	b.PlistFile, b.Command, b.LogPath = a.File, a.Command, a.LogPath
+	return true
 }
 
 // parseLaunchctlPrint reads the top-level properties of `launchctl print`
@@ -301,25 +351,23 @@ func parseLaunchctlPrint(out []byte, a *Supervisor) {
 	}
 }
 
-// portOwner finds who binds port (lsof -F fields).
-func portOwner(ctx context.Context, r Runner, port int) (string, int) {
+// probePort finds who binds port (lsof -F fields).
+func probePort(ctx context.Context, r Runner, port int, s *Service) {
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := r.Output(c, "lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-F", "pc")
 	if err != nil {
-		return "", 0
+		s.Unread = s.Unread || noAnswer(c, err)
+		return
 	}
-	var cmd string
-	var pid int
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.HasPrefix(line, "p") {
-			pid, _ = strconv.Atoi(line[1:])
+			s.PortPID, _ = strconv.Atoi(line[1:])
 		}
 		if strings.HasPrefix(line, "c") {
-			cmd = line[1:]
+			s.PortOwner = line[1:]
 		}
 	}
-	return cmd, pid
 }
 
 // PortOf is the TCP port of an engine's base URL. Like the adapter, it reads a

@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gateway42/internal/alert"
@@ -76,6 +75,9 @@ const (
 	KeyStorage = "storage"
 
 	minInterval = 5 * time.Second
+	// stopGrace is how long an engine stopped from the page may go on
+	// answering: oMLX finishes its requests before it goes.
+	stopGrace = 2 * time.Minute
 )
 
 // EngineStatus is one engine as the last tick saw it.
@@ -104,19 +106,27 @@ type engineState struct {
 	supervisor *host.Service
 }
 
+// pause is a stretch in which nothing was checked.
+type pause struct {
+	from, to time.Time
+	text     string
+}
+
 // Monitor runs the ticks. Create it with New.
 type Monitor struct {
 	o        Options
 	interval time.Duration
 	now      func() time.Time
 
-	busy atomic.Bool // a tick is running
+	running chan struct{} // holds one token while a tick runs
 
-	// Owned by the running tick (busy guards them).
+	// Owned by the running tick.
 	ticks       int
 	lastTick    time.Time
+	resumed     bool // the last run's final sample was looked up
 	engines     map[int]*engineState
 	failedSince time.Time // first failed save of the current streak
+	pause       *pause    // not saved yet
 
 	stopsMu sync.Mutex // admin-stops read-modify-write
 
@@ -126,13 +136,17 @@ type Monitor struct {
 
 // New makes a Monitor; Run starts it.
 func New(o Options) *Monitor {
-	m := &Monitor{o: o, interval: o.Interval, now: o.Now, engines: map[int]*engineState{}}
+	m := &Monitor{o: o, interval: o.Interval, running: make(chan struct{}, 1), engines: map[int]*engineState{}}
 	if m.interval < minInterval {
 		m.interval = minInterval
 	}
-	if m.now == nil {
-		m.now = time.Now
+	clock := o.Now
+	if clock == nil {
+		clock = time.Now
 	}
+	// Wall-clock times only: the monotonic clock stands still while the Mac
+	// sleeps, so with it a night asleep would measure as one tick.
+	m.now = func() time.Time { return clock().Round(0) }
 	return m
 }
 
@@ -236,12 +250,28 @@ func (m *Monitor) read(ctx context.Context, cfgs []engine.Config, slow bool) rea
 // Tick takes one round of readings and records it. A tick that finds the
 // previous one still running returns at once.
 func (m *Monitor) Tick(ctx context.Context) {
-	if !m.busy.CompareAndSwap(false, true) {
-		return
+	select {
+	case m.running <- struct{}{}:
+		defer func() { <-m.running }()
+		m.tick(ctx)
+	default:
 	}
-	defer m.busy.Store(false)
+}
 
+// Refresh is Tick for a caller that needs readings from after its call: it
+// waits for a running tick, then takes its own round, unless ctx ends first.
+func (m *Monitor) Refresh(ctx context.Context) {
+	select {
+	case m.running <- struct{}{}:
+		defer func() { <-m.running }()
+		m.tick(ctx)
+	case <-ctx.Done():
+	}
+}
+
+func (m *Monitor) tick(ctx context.Context) {
 	now := m.now()
+	m.notePause(now)
 	th := LoadThresholds(m.o.Store)
 	stops := m.loadStops()
 	var cfgs []engine.Config
@@ -272,6 +302,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 			m.engines[c.ID] = st
 		}
 		r := rd.engines[i]
+		wasDown := !st.downSince.IsZero()
 		switch r.State {
 		case "running", "auth":
 			st.fails, st.downSince = 0, time.Time{}
@@ -287,11 +318,13 @@ func (m *Monitor) Tick(ctx context.Context) {
 		case r.State == "down" || r.State == "auth":
 			st.stall, st.waitStreak = alert.Stall{}, 0
 		}
-		if rd.probed {
+		// A probe without an answer keeps the last one that had one.
+		probed := rd.probed && (rd.sups[i] == nil || !rd.sups[i].Unread)
+		if probed || (rd.probed && st.supervisor == nil) {
 			st.supervisor = rd.sups[i]
 		}
 		stoppedAt := stops[c.ID]
-		if !stoppedAt.IsZero() && r.State == "running" {
+		if !stoppedAt.IsZero() && r.State == "running" && (wasDown || now.Sub(stoppedAt) > stopGrace) {
 			m.ClearAdminStop(c.ID)
 			stoppedAt = time.Time{}
 		}
@@ -300,7 +333,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 			Subject: alert.EngineSubject(c.ID), Name: c.Name, IsOMLX: c.Type == engine.TypeOMLX,
 			State: r.State, Fails: st.fails, DownSince: st.downSince, StoppedAt: stoppedAt,
 			Pressure: r.Pressure, Waiting: r.Waiting, WaitStreak: st.waitStreak,
-			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: rd.probed,
+			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: probed,
 		})
 		statuses[i] = EngineStatus{Config: c, Reading: r, DownSince: st.downSince, StoppedAt: stoppedAt, Supervisor: st.supervisor}
 
@@ -336,7 +369,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 		return
 	}
 
-	d := m.withGap(open, res, ids, now)
+	d := m.diff(open, res, ids, now)
 	if err := m.o.Store.SaveTick(hostSample, samples, d); err != nil {
 		m.saveFailed(now, err)
 		snap.Open = append(applyDiff(open, d), m.storageEvent(err))
@@ -344,7 +377,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 		if !m.failedSince.IsZero() {
 			slog.Info("monitor: saving readings again")
 		}
-		m.failedSince = time.Time{}
+		m.failedSince, m.pause = time.Time{}, nil
 		if !d.Empty() {
 			for _, s := range m.o.Sinks {
 				s.AlertsChanged(d)
@@ -360,35 +393,63 @@ func (m *Monitor) Tick(ctx context.Context) {
 	m.publish(snap)
 }
 
-// withGap is the tick's diff, or, when the previous tick is more than three
-// intervals ago, the diff for a gap: every open event ends at the last tick
-// as "gateway42-stopped", a gap event records the pause, and whatever is
-// wrong now opens afresh.
-func (m *Monitor) withGap(open []store.AlertEvent, res alert.Result, ids map[int]bool, now time.Time) store.AlertDiff {
-	last, first := m.lastTick, m.lastTick.IsZero()
-	if first {
-		if t, ok, err := m.o.Store.LastSampleAt(); err == nil && ok {
-			last = t
+// notePause remembers a stretch of more than three intervals without a check,
+// until a tick that can be saved puts it in the history. The first tick looks
+// back to the last run's final sample, and tries again if that cannot be read.
+func (m *Monitor) notePause(now time.Time) {
+	last, to, text := m.lastTick, now, "Checks paused (the Mac was asleep or gateway42 was busy)"
+	if !m.resumed {
+		t, ok, err := m.o.Store.LastSampleAt()
+		if err != nil {
+			return
+		}
+		m.resumed = true
+		if !ok {
+			return
+		}
+		last, text = t, "gateway42 was not running"
+		if !m.failedSince.IsZero() {
+			to = m.failedSince // it runs since then; saving failed
 		}
 	}
-	if last.IsZero() || now.Sub(last) <= 3*m.interval {
-		return diffAlerts(open, res, ids, now)
+	if to.Sub(last) <= 3*m.interval {
+		return
 	}
-	text := "Checks paused (the Mac was asleep or gateway42 was busy)"
-	if first {
-		text = "gateway42 was not running"
+	if m.pause != nil {
+		m.pause.to = to
+		return
 	}
+	m.pause = &pause{from: last, to: to, text: text}
+}
+
+// diff is what the tick changes in the history. After a pause every open
+// event ends where the pause began, as "gateway42-stopped", an event records
+// the pause, and whatever is wrong now opens afresh. After a stretch of failed
+// saves an event says that the history has a hole there.
+func (m *Monitor) diff(open []store.AlertEvent, res alert.Result, ids map[int]bool, now time.Time) store.AlertDiff {
 	var d store.AlertDiff
-	for _, e := range open {
-		d.Closed = append(d.Closed, ended(e, last, store.EndedGatewayStopped))
+	if m.pause == nil {
+		d = diffAlerts(open, res, ids, now)
+	} else {
+		for _, e := range open {
+			d.Closed = append(d.Closed, ended(e, m.pause.from, store.EndedGatewayStopped))
+		}
+		d.Opened = append(d.Opened, past(alert.KeyGap, alert.Info, m.pause.text, m.pause.from, m.pause.to))
+		for _, a := range res.Alerts {
+			d.Opened = append(d.Opened, opened(a, now))
+		}
 	}
-	info := alert.Info.String()
-	d.Opened = append(d.Opened, store.AlertEvent{Key: alert.KeyGap, Subject: alert.SubjectGateway,
-		Severity: info, Peak: info, Text: text, StartedAt: last, ClearedAt: now, Ended: store.EndedCleared})
-	for _, a := range res.Alerts {
-		d.Opened = append(d.Opened, opened(a, now))
+	if !m.failedSince.IsZero() {
+		d.Opened = append(d.Opened, past(KeyStorage, alert.Critical,
+			"gateway42 could not save its readings; alerts from this time may be missing", m.failedSince, now))
 	}
 	return d
+}
+
+// past is an event about gateway42 itself that is over when it is recorded.
+func past(key string, sev alert.Severity, text string, from, to time.Time) store.AlertEvent {
+	return store.AlertEvent{Key: key, Subject: alert.SubjectGateway, Severity: sev.String(), Peak: sev.String(),
+		Text: text, StartedAt: from, ClearedAt: to, Ended: store.EndedCleared}
 }
 
 func (m *Monitor) saveFailed(now time.Time, err error) {

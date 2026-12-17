@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"gateway42/internal/engine"
 	"gateway42/internal/monitor"
+	"gateway42/internal/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -30,6 +32,7 @@ type svcRunner struct {
 	release chan struct{}
 	after   func(cmd string)
 	logPath string // brew's log_path; default /opt/homebrew/var/log/omlx.log
+	mute    bool   // brew services gives no answer
 }
 
 func (f *svcRunner) LookPath(name string) (string, error) {
@@ -46,6 +49,9 @@ func (f *svcRunner) Output(_ context.Context, name string, args ...string) ([]by
 	case strings.HasSuffix(k, "list --versions omlx"):
 		return []byte("omlx 0.8.4\n"), nil
 	case strings.HasSuffix(k, "services info omlx --json"):
+		if f.mute {
+			return nil, context.DeadlineExceeded
+		}
 		lp := f.logPath
 		if lp == "" {
 			lp = "/opt/homebrew/var/log/omlx.log"
@@ -55,7 +61,7 @@ func (f *svcRunner) Output(_ context.Context, name string, args ...string) ([]by
 	case strings.HasPrefix(k, "lsof"):
 		return []byte("p4242\ncPython\n"), nil
 	}
-	return nil, errors.New("not here")
+	return nil, exec.ErrNotFound
 }
 
 func (f *svcRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -149,6 +155,26 @@ func TestServiceStatusShowsSupervisor(t *testing.T) {
 	}
 }
 
+// When brew does not answer, the page neither claims that nothing runs oMLX
+// nor acts on what is left.
+func TestServiceUnreadProbe(t *testing.T) {
+	var up atomic.Bool
+	up.Store(true)
+	f := &svcRunner{mute: true}
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, f, "")
+	body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String()
+	if !strings.Contains(body, "brew or launchctl did not answer") || strings.Contains(body, "nothing to start or stop") {
+		t.Errorf("status = %s", body)
+	}
+	rec := serve(r, adminPost(t, "/admin/engines/1/service/restart", nil))
+	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "brew or launchctl did not answer") {
+		t.Errorf("restart: %d %s", rec.Code, rec.Body)
+	}
+	if c := f.commands(); len(c) != 0 {
+		t.Errorf("ran %q", c)
+	}
+}
+
 func TestServiceActionRunsCommand(t *testing.T) {
 	var up atomic.Bool
 	up.Store(true)
@@ -224,6 +250,101 @@ func TestServiceActionRefreshesTheMonitor(t *testing.T) {
 	}
 	if got := ws.monitor.Latest().Engines[0].Reading.State; got != "running" {
 		t.Errorf("after a start the monitor still says %q, want running", got)
+	}
+}
+
+// stoppedStudio is a local oMLX the admin stopped an hour ago, watched by a
+// monitor that reads it as it is. during runs inside the wait for it to answer.
+func stoppedStudio(t *testing.T, during func(m *monitor.Monitor, up *atomic.Bool)) (*Server, *mux.Router, *atomic.Bool) {
+	up := &atomic.Bool{}
+	f := &svcRunner{}
+	srv := svcOMLX(t, up)
+	ws, r := serviceSetup(t, srv.URL, f, "")
+	start := time.Now().Add(-time.Hour)
+	var reads atomic.Int64 // each look at the clock is one check later
+	ws.monitor = monitor.New(monitor.Options{Store: st, Interval: 15 * time.Second,
+		Now: func() time.Time { return start.Add(time.Duration(reads.Add(1)) * 15 * time.Second) },
+		Sources: monitor.Sources{
+			Engines: func() []engine.Config {
+				return []engine.Config{{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL}}
+			},
+			ReadEngine: func(context.Context, engine.Config) monitor.EngineReading {
+				if up.Load() {
+					return monitor.EngineReading{State: "running"}
+				}
+				return monitor.EngineReading{State: "down"}
+			},
+		}})
+	f.after = func(string) {
+		if during != nil {
+			go during(ws.monitor, up)
+		}
+	}
+	return ws, r, up
+}
+
+func outages(t *testing.T) []store.AlertEvent {
+	t.Helper()
+	evs, err := st.AlertEvents(store.AlertQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []store.AlertEvent
+	for _, e := range evs {
+		if e.Key == "engine-down" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// oMLX takes a while to load its models. Until it answers it is still stopped
+// by the admin, or being restarted by the admin, and not an outage.
+func TestServiceStartAndRestartAreNotOutages(t *testing.T) {
+	for _, verb := range []string{"start", "restart"} {
+		t.Run(verb, func(t *testing.T) {
+			ws, r, up := stoppedStudio(t, func(m *monitor.Monitor, up *atomic.Bool) {
+				up.Store(false)
+				time.Sleep(60 * time.Millisecond) // the handler is waiting by now
+				for i := 0; i < 3; i++ {
+					m.Tick(context.Background())
+				}
+				up.Store(true)
+			})
+			if verb == "start" {
+				ws.monitor.RecordAdminStop(1)
+			} else {
+				up.Store(true)
+			}
+			for i := 0; i < 3; i++ {
+				ws.monitor.Tick(context.Background())
+			}
+			if rec := serve(r, adminPost(t, "/admin/engines/1/service/"+verb, nil)); rec.Code != 200 {
+				t.Fatalf("%s: %d %s", verb, rec.Code, rec.Body)
+			}
+			if got := outages(t); len(got) != 0 {
+				t.Errorf("the %s is in the history as an outage: %+v", verb, got)
+			}
+			if raw, _, _ := st.Setting("monitor_admin_stops"); strings.Contains(raw, `"1":`) {
+				t.Errorf("after the %s, admin stops = %q; want engine 1 gone", verb, raw)
+			}
+		})
+	}
+}
+
+func TestServiceStartThatFailsIsAnOutage(t *testing.T) {
+	ws, r, _ := stoppedStudio(t, nil)
+	ws.svcWait = 100 * time.Millisecond
+	ws.monitor.RecordAdminStop(1)
+	ws.monitor.Tick(context.Background())
+	if rec := serve(r, adminPost(t, "/admin/engines/1/service/start", nil)); rec.Code != 504 {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	for i := 0; i < 2; i++ {
+		ws.monitor.Tick(context.Background())
+	}
+	if got := outages(t); len(got) != 1 {
+		t.Errorf("outages = %+v, want one: it was started and does not answer", got)
 	}
 }
 

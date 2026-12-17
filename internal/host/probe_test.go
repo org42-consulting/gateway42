@@ -3,17 +3,20 @@ package host
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// fakeRunner answers commands from a table keyed by the joined command line;
-// anything else fails like a missing tool. Only the tools in path are
-// installed, and no file exists. Run calls are recorded.
+// fakeRunner answers commands from a table keyed by the joined command line,
+// or fails them with the error in fail; anything else fails like a missing
+// tool. Only the tools in path are installed, and no file exists. Run calls
+// are recorded.
 type fakeRunner struct {
 	path []string
 	out  map[string]string
+	fail map[string]error
 	ran  []string
 }
 
@@ -31,7 +34,10 @@ func (f *fakeRunner) Output(_ context.Context, name string, args ...string) ([]b
 	if o, ok := f.out[k]; ok {
 		return []byte(o), nil
 	}
-	return nil, errors.New("not found")
+	if err, ok := f.fail[k]; ok {
+		return nil, err
+	}
+	return nil, exec.ErrNotFound
 }
 
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -57,6 +63,51 @@ func TestProbeBrew(t *testing.T) {
 	got := Commands(a, "restart", s.BrewPath, GUIDomain())
 	if len(got) != 1 || strings.Join(got[0], " ") != "/opt/homebrew/bin/brew services restart omlx" {
 		t.Errorf("restart = %q", got)
+	}
+}
+
+// launchctl, lsof and brew list all exit non-zero for "there is none". That
+// is an answer; a tool that was cut off, could not run or reported an error of
+// its own is not, and what it would have said must not be guessed.
+func TestProbeTellsNoFromNoAnswer(t *testing.T) {
+	exit := func(script string) error {
+		_, err := exec.Command("sh", "-c", script).Output()
+		return err
+	}
+	const (
+		brew   = "/opt/homebrew/bin/brew"
+		list   = brew + " list --versions omlx"
+		info   = brew + " services info omlx --json"
+		lsof   = "lsof -nP -iTCP:8000 -sTCP:LISTEN -F pc"
+		loaded = `[{"name":"omlx","service_name":"sh.brew.omlx","running":true,"loaded":true,"pid":13186}]`
+	)
+	agent := "launchctl print " + GUIDomain() + "/" + agentLabel
+	for _, c := range []struct {
+		name   string
+		change func(f *fakeRunner)
+		unread bool
+	}{
+		{"everything answers", func(*fakeRunner) {}, false},
+		{"nothing is there", func(f *fakeRunner) {
+			delete(f.out, list)
+			delete(f.out, lsof)
+			f.fail = map[string]error{list: exit("exit 1"), lsof: exit("exit 1"), agent: exit("echo 'Could not find service' >&2; exit 113")}
+		}, false},
+		{"launchctl is cut off", func(f *fakeRunner) { f.fail[agent] = exit("kill -9 $$") }, true},
+		{"lsof times out", func(f *fakeRunner) { delete(f.out, lsof); f.fail[lsof] = context.DeadlineExceeded }, true},
+		{"brew list fails", func(f *fakeRunner) {
+			delete(f.out, list)
+			f.fail[list] = exit("echo 'Error: no space left' >&2; exit 1")
+		}, true},
+		{"brew services fails", func(f *fakeRunner) { delete(f.out, info); f.fail[info] = exit("exit 1") }, true},
+		{"brew services says nonsense", func(f *fakeRunner) { f.out[info] = "==> Tapping homebrew/services" }, true},
+	} {
+		f := &fakeRunner{path: []string{brew}, fail: map[string]error{agent: exit("exit 113")},
+			out: map[string]string{list: "omlx 0.8.4\n", info: loaded, lsof: "p13186\ncPython\n"}}
+		c.change(f)
+		if s := Probe(context.Background(), f, 8000); s.Unread != c.unread {
+			t.Errorf("%s: Unread = %v, want %v (%+v)", c.name, s.Unread, c.unread, s)
+		}
 	}
 }
 

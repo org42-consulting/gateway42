@@ -154,7 +154,7 @@ func TestStall(t *testing.T) {
 		total         int64
 		waiting, want int
 	}{
-		{10, 2, 0}, // baseline: total differs from the zero value
+		{10, 2, NoStreak}, // the first read has nothing to compare with
 		{10, 2, 1},
 		{10, 2, 2},
 		{11, 2, 0}, // something completed: reset
@@ -172,7 +172,7 @@ func TestStall(t *testing.T) {
 // after it is only a baseline, even when a queue is already waiting.
 func TestStallFirstPollIsABaselineEvenAtZeroTotal(t *testing.T) {
 	var s Stall
-	if got := s.Observe(0, 3); got != 0 {
+	if got := s.Observe(0, 3); got != NoStreak {
 		t.Errorf("a first poll with total 0 and a queue should be a baseline, got streak %d", got)
 	}
 	if got := s.Observe(0, 3); got != 1 {
@@ -346,5 +346,34 @@ func TestSeverityRoundTrips(t *testing.T) {
 	}
 	if Critical.String() != "critical" || Warning.String() != "warning" || Info.String() != "info" {
 		t.Error("severity names are what the store keeps")
+	}
+}
+
+// Too few reads to raise an alert are also too few to clear one that is open:
+// after a restart of gateway42 the counts begin again at one.
+func TestTooFewReadsDecideNothing(t *testing.T) {
+	th := Thresholds{DownAfter: 3, StallAfter: 3}
+	downs := []struct {
+		state   string
+		fails   int
+		unknown bool
+	}{{"down", 1, true}, {"down", 2, true}, {"down", 3, false}, {"running", 0, false}}
+	for _, c := range downs {
+		got := Evaluate(Input{Now: now, Engines: []Engine{oMLX(c.state, c.fails)}}, th)
+		if got.IsUnknown(KeyEngineDown, "engine:1") != c.unknown {
+			t.Errorf("%s after %d failed reads of 3: engine-down unknown = %v, want %v", c.state, c.fails, !c.unknown, c.unknown)
+		}
+	}
+	stalls := []struct {
+		waiting, streak int
+		unknown         bool
+	}{{2, NoStreak, true}, {2, 1, true}, {2, 2, true}, {2, 3, false}, {2, 0, false}, {0, NoStreak, false}, {0, 0, false}}
+	for _, c := range stalls {
+		e := oMLX("running", 0)
+		e.Waiting, e.WaitStreak = c.waiting, c.streak
+		got := Evaluate(Input{Now: now, Engines: []Engine{e}}, th)
+		if got.IsUnknown(KeyStall, "engine:1") != c.unknown {
+			t.Errorf("%d waiting, streak %d of 3: stall unknown = %v, want %v", c.waiting, c.streak, !c.unknown, c.unknown)
+		}
 	}
 }

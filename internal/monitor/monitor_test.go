@@ -31,6 +31,7 @@ type fakeStore struct {
 	engines  []store.EngineSample
 	last     time.Time
 	failSave error
+	failLast error // LastSampleAt's
 	prunes   []string
 }
 
@@ -87,6 +88,9 @@ func (f *fakeStore) SaveTick(h *store.HostSample, es []store.EngineSample, d sto
 func (f *fakeStore) LastSampleAt() (time.Time, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failLast != nil {
+		return time.Time{}, false, f.failLast
+	}
 	return f.last, !f.last.IsZero(), nil
 }
 
@@ -611,5 +615,216 @@ func TestRunTicksAtOnceAndStopsOnCancel(t *testing.T) {
 	case <-stopped:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return after cancel")
+	}
+}
+
+// ── saving fails for a while ─────────────────────────────────────────────────
+
+func (f *fakeStore) breakSaving(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failSave = err
+}
+
+func TestSaveFailureIsInTheHistoryAfterwards(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	m := newMon(fs, b, clk)
+	tickEvery(m, clk, 2)
+
+	fs.breakSaving(errors.New("disk I/O error"))
+	clk.advance(15 * time.Second)
+	from := clk.now()
+	b.set(1, down()) // an outage that comes and goes while nothing is saved
+	tickEvery(m, clk, 10)
+	b.set(1, running())
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+
+	fs.breakSaving(nil)
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+	got := fs.find(KeyStorage, alert.SubjectGateway)
+	if len(got) != 1 || got[0].Severity != "critical" || !got[0].StartedAt.Equal(from) || !got[0].ClearedAt.Equal(clk.now()) ||
+		got[0].Ended != store.EndedCleared ||
+		got[0].Text != "gateway42 could not save its readings; alerts from this time may be missing" {
+		t.Fatalf("storage events after recovery = %+v, want one closed event from %v", got, from)
+	}
+	if gaps := fs.find(alert.KeyGap, alert.SubjectGateway); len(gaps) != 0 {
+		t.Errorf("checks ran all along, but a pause was recorded: %+v", gaps)
+	}
+
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+	if n := len(fs.find(KeyStorage, alert.SubjectGateway)); n != 1 {
+		t.Errorf("storage events one good tick later = %d, want still 1", n)
+	}
+}
+
+func TestGapSurvivesAFailedSave(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	b.set(1, down())
+	m := newMon(fs, b, clk)
+	tickEvery(m, clk, 2) // engine-down opens
+	last := clk.now()
+
+	clk.advance(8 * time.Hour)
+	woke := clk.now()
+	fs.breakSaving(errors.New("database is locked"))
+	m.Tick(context.Background())
+	fs.breakSaving(nil)
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+
+	gaps := fs.find(alert.KeyGap, alert.SubjectGateway)
+	if len(gaps) != 1 || !gaps[0].StartedAt.Equal(last) || !gaps[0].ClearedAt.Equal(woke) {
+		t.Fatalf("gap events = %+v, want one from %v to %v", gaps, last, woke)
+	}
+	if downs := fs.find(alert.KeyEngineDown, "engine:1"); len(downs) != 2 ||
+		downs[0].Ended != store.EndedGatewayStopped || !downs[0].ClearedAt.Equal(last) || !downs[1].ClearedAt.IsZero() {
+		t.Errorf("engine-down events = %+v, want the old one ended at the last check and a new one open", downs)
+	}
+}
+
+func TestRestartGapSurvivesAFailedRead(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	last := t0.Add(-time.Hour)
+	fs.last = last
+	fs.failLast = errors.New("database is locked")
+	m := newMon(fs, b, clk)
+	fs.breakSaving(errors.New("database is locked"))
+	m.Tick(context.Background())
+	fs.failLast = nil
+	fs.breakSaving(nil)
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+	gaps := fs.find(alert.KeyGap, alert.SubjectGateway)
+	if len(gaps) != 1 || gaps[0].Text != "gateway42 was not running" || !gaps[0].StartedAt.Equal(last) || !gaps[0].ClearedAt.Equal(t0) {
+		t.Errorf("gap events = %+v, want \"gateway42 was not running\" from %v to %v", gaps, last, t0)
+	}
+}
+
+func TestQuickRestartKeepsContinuingAlertsOpen(t *testing.T) {
+	stalled := running()
+	stalled.Waiting = 2
+	for _, c := range []struct {
+		name, key string
+		reading   EngineReading
+	}{{"outage", alert.KeyEngineDown, down()}, {"stall", alert.KeyStall, stalled}} {
+		t.Run(c.name, func(t *testing.T) {
+			fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+			b.set(1, c.reading)
+			tickEvery(newMon(fs, b, clk), clk, 6)
+			clk.advance(20 * time.Second) // an update of gateway42
+			tickEvery(newMon(fs, b, clk), clk, 6)
+			if got := fs.find(c.key, "engine:1"); len(got) != 1 || !got[0].ClearedAt.IsZero() {
+				t.Errorf("%s events = %+v, want one, still open", c.key, got)
+			}
+		})
+	}
+}
+
+// oMLX finishes its requests before it goes: for a while after the stop it
+// still answers, and that must not count as "started again".
+func TestAdminStopOutlivesDraining(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	m := newMon(fs, b, clk)
+	tickEvery(m, clk, 2)
+	m.RecordAdminStop(1)
+	clk.advance(15 * time.Second)
+	tickEvery(m, clk, 3) // still answering
+	b.set(1, down())
+	clk.advance(15 * time.Second)
+	tickEvery(m, clk, 4)
+	if got := fs.find(alert.KeyEngineDown, "engine:1"); len(got) != 0 {
+		t.Errorf("the admin's own stop is in the history as an outage: %+v", got)
+	}
+	if got := fs.find(alert.KeyEngineStopped, "engine:1"); len(got) != 1 {
+		t.Errorf("engine-stopped events = %+v, want one", got)
+	}
+}
+
+// An engine started outside the page while gateway42 was off is never seen
+// down; its old stop must still go, or the next crash reads as the admin's.
+func TestOldAdminStopClearsWhenRunning(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	newMon(fs, b, clk).RecordAdminStop(1)
+	clk.advance(time.Hour)
+	m := newMon(fs, b, clk)
+	m.Tick(context.Background())
+	b.set(1, down())
+	clk.advance(15 * time.Second)
+	tickEvery(m, clk, 2)
+	if got := fs.find(alert.KeyEngineDown, "engine:1"); len(got) != 1 {
+		t.Errorf("engine-down events = %+v, want the crash reported", got)
+	}
+}
+
+// Refresh answers with readings taken after the call, also when a tick that
+// read the box before it is still running.
+func TestRefreshWaitsForTheRunningTick(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	b.set(1, down())
+	gate := make(chan struct{})
+	b.hostGate, b.hostIn = gate, make(chan struct{})
+	m := newMon(fs, b, clk)
+	go m.Tick(context.Background())
+	<-b.hostIn
+	time.Sleep(20 * time.Millisecond) // the running tick has read the engine: down
+	b.mu.Lock()
+	b.hostGate = nil
+	b.mu.Unlock()
+	b.set(1, running())
+
+	done := make(chan struct{})
+	go func() { m.Refresh(context.Background()); close(done) }()
+	time.Sleep(20 * time.Millisecond)
+	close(gate)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Refresh did not return")
+	}
+	if got := m.Latest().Engines[0].Reading.State; got != "running" {
+		t.Errorf("after Refresh the monitor says %q, want running", got)
+	}
+
+	// A caller that gives up gets its answer at once.
+	b.mu.Lock()
+	b.hostGate, b.hostIn = make(chan struct{}), make(chan struct{})
+	b.mu.Unlock()
+	go m.Tick(context.Background())
+	<-b.hostIn
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m.Refresh(ctx)
+	close(b.hostGate)
+}
+
+// A probe that got no answer says nothing: it raises no alert, clears none,
+// and does not take the Start button away.
+func TestUnreadProbeChangesNothing(t *testing.T) {
+	both := &host.Service{Brew: host.Supervisor{Kind: "brew", Loaded: true}, Agent: host.Supervisor{Kind: "launchd", Loaded: true}}
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	b.sup[1] = both
+	m := newMon(fs, b, clk)
+	tickEvery(m, clk, 1)
+
+	// brew timed out: its pid is missing, so the port's owner looks foreign.
+	b.mu.Lock()
+	b.sup[1] = &host.Service{Agent: host.Supervisor{Kind: "launchd"}, PortOwner: "Python", PortPID: 4242, Unread: true}
+	b.mu.Unlock()
+	clk.advance(15 * time.Second)
+	tickEvery(m, clk, 4) // the fourth probes again
+	if b.supCalls != 2 {
+		t.Fatalf("probes = %d, want 2", b.supCalls)
+	}
+	if got := fs.find(alert.KeyForeignPort, "engine:1"); len(got) != 0 {
+		t.Errorf("an unread probe raised %+v", got)
+	}
+	if got := fs.find(alert.KeySupervisors, "engine:1"); len(got) != 1 || !got[0].ClearedAt.IsZero() {
+		t.Errorf("supervisors events = %+v, want one, still open", got)
+	}
+	if got := m.Latest().Engines[0].Supervisor; got == nil || got.Active() == nil {
+		t.Errorf("the last good probe is gone: %+v", got)
 	}
 }

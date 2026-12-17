@@ -352,7 +352,9 @@ func main() {
 		// Stop the monitor before the writers drain and the store closes: a
 		// tick still writing would find the database gone.
 		monCancel()
-		<-monDone
+		if !waitAtMost(monDone, 5*time.Second) {
+			slog.Warn("monitor: the last check did not stop in time")
+		}
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()
 		waitWriters()
@@ -364,5 +366,15 @@ func main() {
 			slog.Error("closing database", "err", err)
 		}
 		slog.Info("Shutdown complete")
+	}
+}
+
+// waitAtMost waits for done, at most d, and reports whether it came.
+func waitAtMost(done <-chan struct{}, d time.Duration) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
 	}
 }

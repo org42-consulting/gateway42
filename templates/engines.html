@@ -668,7 +668,10 @@
 {{define "copy-icon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>{{end}}
 
 {{define "service-status"}}
-{{with .Active}}
+{{if .Svc.Unread}}
+<p class="text-hint">brew or launchctl did not answer, so gateway42 cannot tell how oMLX is run on this Mac. Reload the page to look again.</p>
+<ul class="sup-paths">{{template "models-volume" $}}</ul>
+{{else}}{{with .Active}}
 <p class="sup-noun">{{.Noun}}</p>
 <p class="text-hint sup-line">{{.Label}} · {{if .Running}}running, pid {{.PID}}{{else if .Loaded}}loaded, not running{{else}}not loaded{{end}}</p>
 <p class="text-hint sup-line">{{or $.Svc.Version "version unknown"}} · port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</p>
@@ -681,7 +684,7 @@
 {{else}}
 <p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
 <ul class="sup-paths">{{template "models-volume" $}}</ul>
-{{end}}
+{{end}}{{end}}
 {{end}}
 
 {{define "models-volume"}}{{if .ModelsDir}}<li><span class="sup-k">Models{{if gt .ModelsOf 0}} · disk {{pctOf .ModelsUsed .ModelsOf}}% of {{bytes .ModelsOf}} used{{end}}</span><code title="{{.ModelsDir}}">{{.ModelsDir}}</code><button type="button" class="sup-copy" data-copy="{{.ModelsDir}}" aria-label="Copy the models folder" hidden>{{template "copy-icon"}}</button></li>{{end}}{{end}}
