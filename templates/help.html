@@ -33,12 +33,13 @@
     <h2>Dashboard</h2>
     <p>The Dashboard is the main landing page after login. Its panels cover:</p>
 
-    <h3>Engine status</h3>
+    <h3>The daily check</h3>
     <p>
-        Displays whether the configured inference engines are reachable, along with their connection
-        details and the list of available models. This panel is refreshed every time the page loads.
-        If an engine is unreachable, its status shows <strong>INACTIVE</strong> and its model list
-        is unavailable. Configure an engine on the <strong>Engines &amp; Models</strong> page, on its <em>Settings</em> tab.
+        The first line says whether everything is running, or names the worst problem and since when. Below it are
+        the Mac's memory and today's tokens and requests, what needs attention and what you can do about it, what
+        happened since your last visit, and every engine. An open page refreshes every 30 seconds. The number beside
+        <em>Dashboard</em> in the sidebar counts the open alerts. What each alert means is under
+        <a class="link" href="#help-alerts">Alerts</a>.
     </p>
 
     <h3>Token usage by client</h3>
@@ -137,7 +138,7 @@
             <tr><td>Models</td><td>oMLX only. Load, unload, configure, delete and download models.</td></tr>
             <tr><td>Usage</td><td>oMLX only. The engine's own request and token statistics.</td></tr>
             <tr><td>Settings</td><td>The connection, and removing the engine. For oMLX also its server settings, sub-keys, snapshots and maintenance.</td></tr>
-            <tr><td>Host &amp; logs</td><td>Only for oMLX on this Mac. The machine's readings, the service and the server log.</td></tr>
+            <tr><td>Host &amp; logs</td><td>Only for oMLX on this Mac. The service that runs it, its models folder and the server log.</td></tr>
         </tbody>
     </table>
 
@@ -221,6 +222,37 @@
 
     <h3>Reset System</h3>
     <p>Same as the Reset System action on the Dashboard — see above for details.</p>
+</div>
+
+<!-- System page and alerts -->
+<div class="card help-section" id="help-alerts">
+    <h2>System and alerts</h2>
+    <p>
+        Gateway42 reads the engines and this Mac every 15 seconds, also when nobody has the console open. The
+        <strong>System</strong> page shows the latest readings, charts of the last 24 hours or 7 days, and every alert of the
+        last 90 days. A gap in a chart means nothing was read then, for example because Gateway42 was not running.
+    </p>
+    <p>
+        A dot is critical and a triangle is a warning. Change the limits on the
+        <a class="link" href="/admin/settings-page#alerts">Settings</a> page. Alerts show in this console only; Gateway42 does not send them anywhere.
+    </p>
+    <table class="help-table">
+        <thead><tr><th>Alert</th><th>What it means</th><th>What to do</th></tr></thead>
+        <tbody>
+            <tr><td>is not answering</td><td>The engine failed two checks in a row. Requests for its models fail, or go to another engine that has the same model.</td><td>Use <em>Start</em> on the Dashboard for an oMLX on this Mac. If it does not come up, the log on its <em>Host &amp; logs</em> tab says why. For another machine, check that machine.</td></tr>
+            <tr><td>is stopped (by the admin)</td><td>Someone stopped it from this console.</td><td>Start it when you need it again.</td></tr>
+            <tr><td>rejects its API key</td><td>The engine runs, but refuses the key gateway42 has for it.</td><td>Enter the engine's current key under <em>Engines &amp; Models</em>, <em>Settings</em>.</td></tr>
+            <tr><td>model memory pressure</td><td>oMLX is close to the memory it may use for models and may unload some.</td><td>Unload a model you do not need, or use smaller ones.</td></tr>
+            <tr><td>queued and none completing</td><td>Requests are waiting and none finish.</td><td>Look at the engine's <em>Overview</em>. If nothing moves, restart it from its header.</td></tr>
+            <tr><td>is run by two services</td><td>Both Homebrew and a launchd agent start this engine, and they fight over its port.</td><td>Keep one. The <em>Host &amp; logs</em> tab names the one in use.</td></tr>
+            <tr><td>Port … is held by …</td><td>A program that no service started uses the engine's port, so the service cannot start.</td><td>Quit that program, then start the engine.</td></tr>
+            <tr><td>System memory</td><td>The Mac is short of memory; everything on it gets slower.</td><td>Unload models or close other programs.</td></tr>
+            <tr><td>Disk</td><td>The startup disk is nearly full. Downloads and logs may fail.</td><td>Delete models you do not use, or free space elsewhere.</td></tr>
+            <tr><td>thermal throttling</td><td>The Mac is hot and slows itself down.</td><td>Check that air can flow around it. It ends on its own when the load drops.</td></tr>
+            <tr><td>daily token quota</td><td>A client is close to its daily budget, or over it and refused until 00:00 UTC.</td><td>Raise its quota on the <em>Clients</em> page, or let it wait.</td></tr>
+            <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but there is no history.</td><td>Check the disk space and the system log on the <em>Logs</em> page.</td></tr>
+        </tbody>
+    </table>
 </div>
 
 <!-- Logs -->
@@ -424,6 +456,8 @@ print(response.choices[0].message.content)</pre>
             <tr><td><code>GW42_UPSTREAM_CONCURRENCY</code></td><td><code>8</code></td><td>Maximum simultaneous in-flight requests per engine. Requests beyond this are rejected with <code>503</code> and a <code>Retry-After</code> header rather than queued.</td></tr>
             <tr><td><code>GW42_METRICS_TOKEN</code></td><td>—</td><td>Bearer token a Prometheus scraper can use to read <code>/metrics</code>. Unset means only an admin session can.</td></tr>
             <tr><td><code>GW42_LOG_RETENTION_DAYS</code></td><td><code>30</code></td><td>Age after which log rows are deleted. A sweep runs at startup and hourly thereafter. <code>0</code> disables pruning and keeps everything.</td></tr>
+            <tr><td><code>GW42_MONITOR_INTERVAL</code></td><td><code>15</code></td><td>Seconds between readings of the engines and the Mac; at least 5.</td></tr>
+            <tr><td><code>GW42_MONITOR_RETENTION_DAYS</code></td><td><code>7</code></td><td>Days the readings behind the System page's charts are kept. <code>0</code> keeps them all. Alerts are kept for 90 days.</td></tr>
         </tbody>
     </table>
 </div>

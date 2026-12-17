@@ -84,6 +84,13 @@ func TestLineChartCarriesItsClock(t *testing.T) {
 	}
 }
 
+// The console's pages carry no style attributes (README, "Front end").
+func TestLineChartHasNoInlineStyle(t *testing.T) {
+	if c := chartOf(ChartOpts{Title: "CPU", Max: 100}, 1, 2); strings.Contains(c, "style=") {
+		t.Errorf("inline style in %s", c)
+	}
+}
+
 func TestLineChartWithNothingKnown(t *testing.T) {
 	c := chartOf(ChartOpts{Title: "GPU", Unit: "%", Max: 100}, -1, -1)
 	if strings.Contains(c, "<svg") || !strings.Contains(c, "Nothing recorded in this period.") {

@@ -96,7 +96,7 @@ func (ws *Server) handleSystemPage(w http.ResponseWriter, r *http.Request) {
 	for _, c := range ws.engines.Configs() {
 		d.Subjects = append(d.Subjects, SubjectOption{alert.EngineSubject(c.ID), c.Name})
 	}
-	ws.systemHistory(&d, now)
+	ws.systemHistory(&d, now, interval)
 
 	// A filter this page did not offer is no filter.
 	names := map[string]string{}
@@ -194,12 +194,14 @@ func systemNow(snap monitor.Snapshot, th alert.Thresholds) []SystemTile {
 	}
 }
 
-// systemHistory fills in the charts of d.Range.
-func (ws *Server) systemHistory(d *SystemData, now time.Time) {
+// systemHistory fills in the charts of d.Range. Readings are interval apart,
+// so two points can be that much more than a bucket apart with nothing
+// missing between them.
+func (ws *Server) systemHistory(d *SystemData, now time.Time, interval time.Duration) {
 	rg := systemRanges[d.Range]
 	from := now.Add(-rg.period)
 	opts := func(title, of, unit string, top float64) ChartOpts {
-		return ChartOpts{Title: title, Of: of, Unit: unit, Max: top, From: from, To: now, Step: rg.bucket}
+		return ChartOpts{Title: title, Of: of, Unit: unit, Max: top, From: from, To: now, Step: rg.bucket + interval}
 	}
 	fail := func(what string, err error) {
 		slog.Error("system page: "+what, "err", err)

@@ -15,7 +15,7 @@ Gateway42. sits between your users and your AI inference backends, exposing an *
 - [API reference](#api-reference) · [Claude Code / Anthropic API](#claude-code--anthropic-messages-api) · [Parameters](#parameters) · [Streaming](#streaming) · [Error codes](#error-codes)
 - [Rate limiting](#rate-limiting) · [Token quotas](#token-quotas) · [Concurrency and load shedding](#concurrency-and-load-shedding)
 - [Observability](#observability) · [Security model](#security-model) · [Storage and data handling](#storage-and-data-handling)
-- [Admin dashboard](#admin-dashboard) · [Audit logs](#audit-logs)
+- [Admin dashboard](#admin-dashboard) · [Daily check and alerts](#daily-check-and-alerts) · [Audit logs](#audit-logs)
 - [Configuration](#configuration) · [Timeouts and limits](#timeouts-and-limits)
 - [Development](#development) · [Known design constraints](#known-design-constraints)
 
@@ -101,6 +101,7 @@ which stacked three recorders per request and left only the innermost seeing the
 | Full-text log search    | No      | Yes       |
 | Prometheus metrics      | No      | Yes       |
 | Admin dashboard         | No      | Yes       |
+| Monitoring and alerts   | No      | Yes       |
 
 
 ## Design philosophy
@@ -213,8 +214,7 @@ translation. On top of that the gateway uses oMLX's own API for:
   server state and version, active and waiting requests, generation/prefill tok/s and cache hit
   rate (averages since the server started), model memory against the ceiling with oMLX's soft and
   hard pressure limits, each loaded model and what it is doing, the Mac's chip, RAM and GPU cores,
-  and a check of each oMLX route with its latency. It refreshes every 5 seconds by default. The
-  dashboard's **oMLX memory** tile sums memory over every oMLX engine and links there. Reads
+  and a check of each oMLX route with its latency. It refreshes every 5 seconds by default. Reads
   `/health`, `/api/status`, `/admin/api/activity`, `/v1/models/status` and
   `/admin/api/device-info` (oMLX 0.7.x), each answer cached for 2 seconds; a route an older oMLX
   lacks blanks only its own section. The same overview is available as JSON at
@@ -231,8 +231,8 @@ translation. On top of that the gateway uses oMLX's own API for:
 - **Service** on the **Host & logs** tab (`/admin/engines/service`), only for an engine on this Mac:
   which supervisor runs oMLX (`brew services` or a `com.omlx.serve` launchd agent, detected), its
   pid, port, plist and log; **Start / Stop / Restart**, Restart and Stop confirmed in place, each
-  waiting up to a minute for oMLX to answer or go quiet; host CPU, GPU, memory, disk and thermal
-  readings; and the tail of `~/.omlx/logs/server.log`, filtered by level and text, with anything
+  waiting up to a minute for oMLX to answer or go quiet; the models folder and how full its volume
+  is; and the tail of `~/.omlx/logs/server.log`, filtered by level and text, with anything
   shaped like a key masked. gateway42 runs these as its own user, so it needs no extra rights.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
@@ -784,7 +784,8 @@ Three things to be aware of:
 ## Storage and data handling
 
 Gateway42. stores everything in a single SQLite database (`GW42_DB_PATH`, default
-`./db/gateway.db`): users, engine configurations, the admin password hash, and both log tables.
+`./db/gateway.db`): users, engine configurations, the admin password hash, both log tables, and the monitor's readings
+and alerts (see [Daily check and alerts](#daily-check-and-alerts)).
 
 **Two connection pools, one file.** Writes go through a single connection
 (`SetMaxOpenConns(1)`) because SQLite permits one writer at a time — serialising in the pool is
@@ -865,13 +866,13 @@ Clients are managed on the **Clients** page in the sidebar. New users are regist
 
 ### Token usage by client
 
-Below engine health, the dashboard shows what each client actually spent, broken
+Below the daily check, the dashboard shows what each client actually spent, broken
 down by model, over a 24-hour, 7-day or 30-day window.
 
 This reads the request log the gateway already writes — there is no second counter, no separate
 pipeline, and nothing new on the request path. The aggregate runs once per dashboard load, on the
-read-only connection pool, and the page does not auto-refresh, so the cost is one indexed grouped
-query when an admin looks.
+read-only connection pool, and the daily check's 30-second refresh does not rerun it, so the cost is
+one indexed grouped query when an admin looks.
 
 What the panel is careful to say:
 
@@ -916,6 +917,44 @@ engine. You can:
 - **Manage oMLX models** — an oMLX engine has a **Models** tab, which lists, loads, unloads, configures and deletes models and downloads new ones from Hugging Face (see [oMLX](#omlx)). A download runs on the engine, so closing the page stops only the progress display; a downloaded model is routable as soon as it finishes
 
 <img width="1554" height="806" alt="Image" src="https://github.com/user-attachments/assets/d99401c0-f270-4da4-837f-9a7568643520" />
+
+### Daily check and alerts
+
+While gateway42 runs, it reads every engine and the Mac it runs on every 15 seconds, whether or not
+anyone has the console open. Those readings feed three places:
+
+- **The dashboard** opens with one sentence: *Everything is running*, or the worst open alert and since
+  when. Below it: the Mac's memory and today's tokens and requests (images made, once the box has made
+  one), what needs attention with the one action that helps, what happened since your last visit, and
+  every engine. An oMLX engine on this Mac that is down gets a **Start** button. An open page refreshes
+  every 30 seconds. The number beside *Dashboard* in the sidebar is the count of open alerts.
+- **The System page** (`/admin/system`) shows processor, graphics, memory, disk and thermal state now,
+  24-hour and 7-day charts of them and of each engine's active requests, model memory and generation
+  speed, and every alert of the last 90 days, filtered by subject and severity.
+- **The Alerts card on the Settings page** sets the limits below. A change counts from the next check.
+
+| Alert | Fires when | Severity |
+| ----- | ---------- | -------- |
+| An engine is not answering | 2 checks in a row fail | Critical for oMLX. Other engines: a warning, critical after *Hours until critical* (0 = never, the default) |
+| An engine is stopped | It was stopped from this console | Warning, until it answers again |
+| An engine rejects its API key | It answers `401` or `403` | Warning |
+| Model memory pressure | oMLX reports pressure on its model memory | Warning at its soft limit, critical at its hard limit |
+| A queue is stuck | Requests wait and none finish for 3 checks | Warning |
+| Two services run one engine | Homebrew and the launchd agent are both loaded | Warning |
+| A port is held by another process | No service started the process on the engine's port | Warning |
+| System memory | 90% used, 95% used | Warning, critical |
+| Disk | 95% of the startup disk used | Warning |
+| Thermal throttling | macOS reports it | Critical |
+| Token quota | A client has used 90% of its daily quota, or all of it | Warning |
+
+An alert stays one line in the history from when it starts until it clears, also when it gets worse in
+between. Alerts are shown in the console only; nothing is sent by email or to another system.
+
+A reading that fails is shown as *not available* and breaks the line in a chart. It never raises an
+alert and never clears one. When gateway42 itself was not running, or the Mac slept, the history says
+so, and the alerts that were open end there: nobody was looking, so nobody knows when they cleared.
+
+Readings are kept for 7 days and alerts for 90. *Reset System* leaves both alone.
 
 ### Audit Logs
 
@@ -987,6 +1026,8 @@ All configuration is via environment variables. No variables are strictly requir
 | `GW42_UPSTREAM_CONCURRENCY` | `8` | Maximum simultaneous in-flight requests per engine. Requests beyond this are rejected with `503` and a `Retry-After` header rather than queued. |
 | `GW42_METRICS_TOKEN` | _(empty)_ | Bearer token a Prometheus scraper can use for `/metrics`. Unset means only an admin session can read it. |
 | `GW42_LOG_RETENTION_DAYS` | `30` | Age after which interaction and request-log rows are deleted. A sweep runs at startup and hourly thereafter. Set to `0` to keep everything — note that interaction logs hold full prompts and responses, so an unbounded table grows with traffic and retains user content indefinitely. |
+| `GW42_MONITOR_INTERVAL` | `15` | Seconds between the monitor's readings of the engines and the Mac; at least 5. Services and client quotas are read every fourth time. |
+| `GW42_MONITOR_RETENTION_DAYS` | `7` | Days the monitor's readings (the System page's charts) are kept. `0` keeps them all. Alerts are always kept for 90 days. |
 | `TRUSTED_PROXIES` | _(empty)_ | Comma-separated list of IPs or CIDRs that may assert a caller's identity through `X-Forwarded-For`. When set, the header is walked from the closest hop toward the client (right to left) and the first entry not in the set is logged as the client — entries appended by a trusted proxy are believed, and a middle hop cannot launder a spoofed entry by appending itself. When empty, the first XFF entry is used as before. Log accuracy only — the result is never an authorization or rate-limit input. |
 
 Gateway42 reads these from the process environment only — it does not parse a `.env` file. For the
@@ -1056,6 +1097,10 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `logging_test.go` | `LOG_LEVEL` parsing and `LOG_FILE` output, including not double-writing when stderr is already that file. |
 | `tools_test.go` | Message fields kept through sanitising (tool calls, tool results, truncation only when `GW42_MAX_INPUT_LENGTH` is set). |
 | `download_csrf_test.go` | A model download — a GET, so outside the CSRF middleware — is refused without the session's token; the old Ollama admin routes no longer route. |
+| `alert_test.go` (`internal/alert`) | Every alert rule at and around its limit, and that a reading nobody could take leaves its alert as it was. |
+| `monitor_test.go`, `diff_test.go` (`internal/monitor`) | One event per alert from start to end, the gap after a sleep or a restart, a stop from the console told from an outage, and a database that cannot be written. |
+| `dailycheck_test.go`, `dashboard_check_test.go` | The dashboard's headline, actions and timeline; the 30-second refresh keeping the timeline the page opened with; the sidebar's count. |
+| `system_test.go`, `svgchart_test.go`, `alert_settings_test.go` | The System page's readings, periods and filters; charts that break where nothing is known; the limits on the Settings page. |
 | `metrics_auth_test.go` | `/metrics` access by admin session and by `GW42_METRICS_TOKEN`, and that an unset token is not an open door. |
 | `engine_save_test.go` | Against a real SQLite file: a failed read of the engine list aborts an add or remove instead of saving a list that drops every other engine. |
 | `compat_request_test.go` | The OpenAI-compatible request body: an explicit `stream` boolean, sanitised messages, the parameter allow-list, and that a stream asks the engine for usage via `stream_options.include_usage` — with the client's own sub-fields carried through and the caller's decoded request left unmutated. |
@@ -1103,11 +1148,13 @@ there is no shared package state, and each package's tests sit beside its code.
 | ------- | -------------- |
 | `.` (`main.go`) | Embedded assets, the routing table, the middleware chain (`middlewareChain`), background tasks, server lifecycle and graceful shutdown. |
 | `internal/api` | The client-facing `/v1` API (`api.Server`): the OpenAI-compatible handlers, the Anthropic Messages API and its streaming block sequencer, backend MCP tools, embeddings, the passthrough paths, remote-image inlining, and the API's middlewares (CORS, API-key auth, per-user rate limiting, request logging). |
-| `internal/web` | The admin console (`web.Server`): page handlers, cookie sessions and flash messages, CSRF, the login throttle, oMLX model management pages, and the dashboard's summary, usage and quota panels. |
+| `internal/web` | The admin console (`web.Server`): page handlers, cookie sessions and flash messages, CSRF, the login throttle, oMLX model management pages, the dashboard's daily check, usage and quota panels, and the System page with its charts. |
 | `internal/engine` | Engines (`engine.Registry`): the `Engine` interface and its adapter, HTTP clients, stream deadlines, the probe cache, model-name routing with failover order, the Ollama migration, and the oMLX client calls. |
 | `internal/omlx` | The client for oMLX's own API: live overview, models, usage, server settings and their snapshots, with short-lived caching. |
 | `internal/host` | The Mac that gateway42 shares with oMLX: CPU, GPU, memory, disk and thermal readings, the oMLX server log, and the launchd supervisor that runs oMLX. |
-| `internal/store` | SQLite (`store.Store`): schema and migrations, both connection pools, users and keys, settings, the batched async log writers, usage and quota queries, FTS5 and its consistency check, retention pruning and maintenance. |
+| `internal/monitor` | The background monitor: reads the engines and the Mac every 15 seconds, keeps the readings and the alert timeline in the store, and hands the pages the latest of both. |
+| `internal/alert` | The alert rules: thresholds and which readings cross them. No I/O. |
+| `internal/store` | SQLite (`store.Store`): schema and migrations, both connection pools, users and keys, settings, the batched async log writers, usage and quota queries, the monitor's readings and alerts, FTS5 and its consistency check, retention pruning and maintenance. |
 | `internal/auth` | Password hashing, API-key generation and hashing, key expiry, input validation. |
 | `internal/config` | Settings read from the environment. |
 | `internal/reqlog` | The per-request detail collector handlers fill and the request log reads. |

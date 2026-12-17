@@ -12,7 +12,7 @@ import (
 // Line charts as inline SVG, drawn on the server: the console has to work
 // without the internet, so there is no chart library. The SVG stretches to
 // its card (preserveAspectRatio="none" with strokes that do not scale) and
-// the axis labels are HTML, so text keeps its size at every width.
+// the axis labels sit outside it, so text keeps its size at every width.
 // static/js/charts.js adds the readout under the pointer from data-pts.
 
 // ChartPoint is one value; V < 0 is unknown, and the line breaks there.
@@ -94,11 +94,11 @@ func lineChart(opts ChartOpts, series ...ChartSeries) template.HTML {
 		}
 		fmt.Fprintf(&b, `<path class="%s" data-name="%s" data-pts="%s" d="%s"/>`, esc(class), esc(s.Name), pts, d)
 	}
-	b.WriteString(`</svg></div><div class="chart-x" aria-hidden="true">`)
+	b.WriteString(`</svg></div><svg class="chart-x" aria-hidden="true">`)
 	for _, t := range chartTicks(opts.From, opts.To) {
-		fmt.Fprintf(&b, `<span style="left:%.2f%%">%s</span>`, t.pos*100, esc(t.label))
+		fmt.Fprintf(&b, `<text x="%.2f%%" y="16">%s</text>`, t.pos*100, esc(t.label))
 	}
-	b.WriteString(`</div></div>`)
+	b.WriteString(`</svg></div>`)
 	if len(series) > 1 {
 		b.WriteString(`<ul class="chart-legend">`)
 		for _, s := range series {

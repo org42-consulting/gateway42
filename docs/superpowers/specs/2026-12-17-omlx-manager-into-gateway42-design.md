@@ -1,6 +1,6 @@
 # omlx-manager into gateway42: one page to run the box
 
-Date: 2026-12-17 · Status: approach approved; design awaiting review
+Date: 2026-12-17 · Status: approved; phase 1 built
 Builds on `2026-12-03-omlx-control-plane-design.md` (its phases 1–5 shipped: live overview, models,
 oMLX usage, server config, host and service) and lifts that design's non-goal "no new alerting".
 

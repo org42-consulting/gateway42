@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"gateway42/internal/monitor"
 	"gateway42/internal/store"
 )
 
@@ -140,6 +141,23 @@ func TestSystemPageChartsEachEngine(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %s", want)
 		}
+	}
+}
+
+// With checks further apart than a chart point is wide, some points have no
+// reading of their own; that is not a hole in the history.
+func TestSystemPageJoinsSlowReadings(t *testing.T) {
+	b := newMonBox()
+	ws, r, _ := dashSetup(t, b)
+	ws.monitor = monitor.New(monitor.Options{Store: st, Interval: 10 * time.Minute})
+	for i := 0; i < 6; i++ {
+		h := store.HostSample{At: time.Now().Add(-time.Duration(60-10*i) * time.Minute), CPUPct: 20, GPUPct: -1, MemUsed: -1, MemTotal: -1, DiskUsed: -1, DiskTotal: -1}
+		if err := st.SaveTick(&h, nil, store.AlertDiff{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := linePath(t, serve(r, adminGet(t, "/admin/system")).Body.String()); strings.Count(d, "M") != 1 {
+		t.Errorf("path %q, want one line through readings ten minutes apart", d)
 	}
 }
 
