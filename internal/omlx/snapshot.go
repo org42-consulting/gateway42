@@ -49,10 +49,30 @@ type LoadedModel struct {
 	Waiting       int     `json:"waiting"`
 	Prefilling    int     `json:"prefilling"`
 	Generating    int     `json:"generating"`
-	IdleSeconds   float64 `json:"idle_seconds"`
+	IdleSeconds   float64 `json:"idle_seconds"` // -1 = the engine did not say
+	LiveTPS       float64 `json:"live_tps"`     // of the requests generating now, together; -1 = not reported
+	PrefillPct    int     `json:"prefill_pct"`  // of the prompts being read, together; -1 = not reported
+	Splash        bool    `json:"splash,omitempty"`
 	// Listed is set for a model the engine lists in /v1/models without
 	// saying what it is doing (OpenAI-compatible engines).
 	Listed bool `json:"listed,omitempty"`
+}
+
+// Doing is what the model is doing now, "" when that is not known.
+func (m LoadedModel) Doing() string {
+	switch {
+	case m.Loading:
+		return "loading"
+	case m.Prefilling > 0:
+		return "prefilling"
+	case m.Generating > 0:
+		return "generating"
+	case m.Active > 0:
+		return "active"
+	case m.IdleSeconds < 0:
+		return ""
+	}
+	return "idle"
 }
 
 // Overview is one engine's live state, as the Engines page shows it: an
@@ -89,6 +109,8 @@ type Overview struct {
 	HardBytes       int64    `json:"hard_bytes"`
 	PressureLevel   string   `json:"pressure_level"`
 	Mem             MemState `json:"mem"`
+	// LoadSecPerGiB is how long oMLX took to load a GiB so far; 0 = unknown.
+	LoadSecPerGiB float64 `json:"load_sec_per_gib"`
 
 	// Stale is set on a down engine's overview when the sections hold the
 	// last values read while it was running, from LastOKAt (see Cache).
@@ -258,18 +280,21 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 		if ms.FinalCeiling > 0 {
 			o.MemCeiling = ms.FinalCeiling
 		}
+		o.LoadSecPerGiB = ms.LoadSecondsPerGb // oMLX's "GB" is 2^30 bytes
 		now := float64(time.Now().UnixNano()) / 1e9
 		for _, m := range ms.Models {
-			if !m.Loaded && !m.IsLoading {
+			if !m.Loaded && !m.IsLoading || m.SourceModelID != "" {
 				continue
 			}
-			lm := LoadedModel{ID: m.ID, ResidentBytes: residentSize(m), Pinned: m.Pinned, Loading: m.IsLoading}
+			lm := LoadedModel{ID: m.ID, ResidentBytes: residentSize(m), Pinned: m.Pinned, Loading: m.IsLoading,
+				Splash: m.ExternalEngine == "splash", IdleSeconds: -1, LiveTPS: -1, PrefillPct: -1}
 			if m.IsLoading && m.LoadingStartedAt != nil {
 				lm.LoadingForSec = now - *m.LoadingStartedAt
 			}
 			if am, ok := activity[m.ID]; ok {
 				lm.Active, lm.Waiting, lm.IdleSeconds = am.ActiveRequests, am.WaitingRequests, am.IdleSeconds
 				lm.Prefilling, lm.Generating = len(am.Prefilling), len(am.Generating)
+				lm.LiveTPS, lm.PrefillPct = liveTPS(am.Generating), prefillPct(am.Prefilling)
 			}
 			o.Models = append(o.Models, lm)
 		}
@@ -286,6 +311,36 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 		o.Errors = nil
 	}
 	return o
+}
+
+// liveTPS is the speed of the requests generating now, together; -1 when no
+// row gives one.
+func liveTPS(rows []GenerationRow) float64 {
+	sum, known := 0.0, false
+	for _, r := range rows {
+		if r.TokensPerSecond != nil {
+			sum, known = sum+*r.TokensPerSecond, true
+		}
+	}
+	if !known {
+		return -1
+	}
+	return sum
+}
+
+// prefillPct is how far the prompts being read are, together; -1 when no row
+// says.
+func prefillPct(rows []PrefillRow) int {
+	var done, total float64
+	for _, r := range rows {
+		if r.Processed != nil && r.Total != nil {
+			done, total = done+*r.Processed, total+*r.Total
+		}
+	}
+	if total <= 0 {
+		return -1
+	}
+	return int(min(done/total*100, 100))
 }
 
 // residentSize is the best size oMLX gives for a model in memory.

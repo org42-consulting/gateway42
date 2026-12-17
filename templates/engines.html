@@ -262,9 +262,9 @@
         {{range .Models}}
         <li>
             <span class="ov-model-id">{{.ID}}</span>
+            <span class="ov-model-state is-{{.Doing}}">{{if .Listed}}Served{{else if and $compat .Active}}Serving {{.Active}}{{else}}{{template "model-doing" .}}{{end}}</span>
             {{if .ResidentBytes}}<span class="text-hint">{{bytes .ResidentBytes}}</span>{{end}}
             {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}
-            <span class="ov-model-state">{{if .Listed}}served{{else if and $compat .Active}}serving {{.Active}}{{else if .Loading}}loading… {{dur .LoadingForSec}}{{else if or .Active .Waiting}}generating {{.Generating}} · prefilling {{.Prefilling}}{{if .Waiting}} · waiting {{.Waiting}}{{end}}{{else}}idle {{dur .IdleSeconds}}{{end}}</span>
         </li>
         {{end}}
     </ul>
@@ -291,6 +291,10 @@
 </section>
 </div>
 {{end}}
+
+{{/* What a model in memory is doing. oMLX counts every request; speed and
+     progress only come from a version that reports them. */}}
+{{define "model-doing"}}{{$d := .Doing}}{{if eq $d "loading"}}Loading… {{dur .LoadingForSec}}{{else if eq $d "prefilling"}}Reading the prompt{{if ge .PrefillPct 0}} · {{.PrefillPct}}%{{end}}{{else if eq $d "generating"}}Generating{{if ge .LiveTPS 0.0}} · {{printf "%.0f" .LiveTPS}} tok/s{{end}}{{else if eq $d "active"}}Working{{else if eq $d "idle"}}Idle {{dur .IdleSeconds}}{{else}}Loaded{{end}}{{if or (gt .Active 1) .Waiting}} · {{.Active}} running · {{.Waiting}} waiting{{end}}{{end}}
 
 {{define "models-tab"}}
 <div id="models" class="card-stack" data-engine-id="{{.Selected}}">

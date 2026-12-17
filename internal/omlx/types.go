@@ -48,6 +48,12 @@ type ModelStatus struct {
 	IsFavorite         bool     `json:"is_favorite"`
 	IsHidden           bool     `json:"is_hidden"`
 	MaxTokens          int      `json:"max_tokens"`
+	ModelAlias         string   `json:"model_alias"`
+	// SourceModelID is set on an exposed profile: a second name for that
+	// model, listed with a copy of its figures.
+	SourceModelID string `json:"source_model_id"`
+	// ExternalEngine is "splash" while Splash serves the model for oMLX.
+	ExternalEngine string `json:"external_engine"`
 }
 
 // ModelsStatus is GET /v1/models/status.
@@ -70,15 +76,26 @@ type DeviceInfo struct {
 }
 
 // ActivityModel is one model's live request state in GET /admin/api/activity.
-// Prefilling/Generating entries carry request detail oMLX does not document;
-// they are kept raw and only counted.
+// Prefilling/Generating hold a row per request; an older oMLX sends them
+// without the figures, which then stay nil.
 type ActivityModel struct {
-	ID              string           `json:"id"`
-	ActiveRequests  int              `json:"active_requests"`
-	WaitingRequests int              `json:"waiting_requests"`
-	IdleSeconds     float64          `json:"idle_seconds"`
-	Prefilling      []map[string]any `json:"prefilling"`
-	Generating      []map[string]any `json:"generating"`
+	ID              string          `json:"id"`
+	ActiveRequests  int             `json:"active_requests"`
+	WaitingRequests int             `json:"waiting_requests"`
+	IdleSeconds     float64         `json:"idle_seconds"`
+	Prefilling      []PrefillRow    `json:"prefilling"`
+	Generating      []GenerationRow `json:"generating"`
+}
+
+// PrefillRow is how far one request's prompt has been read, in tokens.
+type PrefillRow struct {
+	Processed *float64 `json:"processed"`
+	Total     *float64 `json:"total"`
+}
+
+// GenerationRow is one request being answered, at its speed just now.
+type GenerationRow struct {
+	TokensPerSecond *float64 `json:"tokens_per_second"`
 }
 
 // MemoryPressure is oMLX's memory guard: thresholds and the current level.

@@ -2266,9 +2266,18 @@ label.search-label {
     font-weight: 500;
 }
 
+/* What the model is doing stands beside its name; size and tags go right. */
 .ov-model-state {
-    margin-left: auto;
+    margin-right: auto;
     color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+}
+
+.ov-model-state.is-generating,
+.ov-model-state.is-prefilling,
+.ov-model-state.is-loading,
+.ov-model-state.is-active {
+    color: var(--md-on-surface);
 }
 
 .ov-checks li {
