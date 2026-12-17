@@ -45,6 +45,40 @@ func TestPlanLoad(t *testing.T) {
 	}
 }
 
+// oMLX refuses a load above its ceiling, but starts unloading above its soft
+// limit (engine_pool.py, evict_target).
+func TestPlanLoadMakesRoomFromTheSoftLimitOn(t *testing.T) {
+	loaded := func(id string, size int64, last float64, pinned bool) ModelStatus {
+		return ModelStatus{ID: id, Loaded: true, ActualSize: size, LastAccess: last, Pinned: pinned}
+	}
+	for name, c := range map[string]struct {
+		soft, used int64
+		others     []ModelStatus
+		evict      []string
+		enough     bool
+	}{
+		"under the soft limit":   {85, 65, []ModelStatus{loaded("a", 65, 1, false)}, nil, true},
+		"above it":               {85, 70, []ModelStatus{loaded("a", 30, 1, false), loaded("b", 40, 2, false)}, []string{"a"}, true},
+		"nothing to unload":      {85, 70, []ModelStatus{loaded("a", 70, 1, true)}, nil, true},
+		"all of it, still above": {50, 70, []ModelStatus{loaded("a", 60, 1, true), loaded("b", 10, 2, false)}, []string{"b"}, true},
+		"above the ceiling":      {85, 95, []ModelStatus{loaded("a", 90, 1, true), loaded("b", 5, 2, false)}, nil, false},
+		"soft limit unknown":     {0, 70, []ModelStatus{loaded("a", 70, 1, false)}, nil, true},
+		"soft limit out of date": {120, 90, []ModelStatus{loaded("a", 90, 1, false)}, []string{"a"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := PlanLoad(ModelStatus{ID: "new", EstimatedSize: 20},
+				ModelsStatus{FinalCeiling: 100, SoftLimit: c.soft, CurrentModelMemory: c.used, Models: c.others})
+			var ids []string
+			for _, e := range f.Evict {
+				ids = append(ids, e.ID)
+			}
+			if !slices.Equal(ids, c.evict) || f.Enough != c.enough || f.Free != 100-c.used {
+				t.Errorf("fit = %+v, want evict %v, enough %v", f, c.evict, c.enough)
+			}
+		})
+	}
+}
+
 // oMLX admits a load by what stays in memory, which is less than the files of
 // a model that keeps part of itself on disk.
 func TestPlanLoadNeedsTheResidentSize(t *testing.T) {

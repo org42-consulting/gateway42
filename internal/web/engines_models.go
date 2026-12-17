@@ -147,7 +147,11 @@ func loadWarn(f omlx.Fit) string {
 	if len(names) > 1 {
 		was = "they were"
 	}
-	return "It does not fit beside what is loaded. oMLX will probably unload " + listed(names) + " first: " + was + " used longest ago."
+	why := "It does not fit beside what is loaded."
+	if f.Need <= f.Free {
+		why = "It fits, but close to oMLX's memory limit."
+	}
+	return why + " oMLX will probably unload " + listed(names) + " first: " + was + " used longest ago."
 }
 
 // listed joins names as a sentence does: "a, b and c".
@@ -229,11 +233,26 @@ func (lt *loadTracker) Dismiss(id int, model string) {
 	lt.mu.Unlock()
 }
 
-// modelsView reads engine id's models for the tab.
+// modelsView reads engine id's models for the tab. The limit from which oMLX
+// makes room comes from the Overview the engine's header keeps fresh; the list
+// does not wait long for it.
 func (ws *Server) modelsView(ctx context.Context, id int, a *engine.OpenAICompatAdapter, showHidden bool) ModelsView {
+	var (
+		o  omlx.Overview
+		wg sync.WaitGroup
+	)
+	wg.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		o = ws.omlx.Get(ctx, id, a.Name(), a)
+	})
 	ms, err := omlx.Models(ctx, a)
 	if err != nil {
 		return ModelsView{EngineID: id, ShowHidden: showHidden, Err: omlxErrMessage(err)}
+	}
+	wg.Wait()
+	if o.PressureEnabled {
+		ms.SoftLimit = o.SoftBytes
 	}
 	v := buildModelsView(id, ms, showHidden, ws.loads.Errors(id), time.Now())
 	markInflight(&v, ws.loads.Inflight(id))
@@ -364,18 +383,18 @@ type StorageView struct {
 }
 
 // handleModelsStorage answers what each model takes on disk. The list must be
-// readable; without the folder sizes or the usage history it says less.
+// readable; without the folder sizes or a source that can show use it says less.
 func (ws *Server) handleModelsStorage(w http.ResponseWriter, r *http.Request) {
 	_, a, ok := ws.omlxTarget(w, r)
 	if !ok {
 		return
 	}
 	var (
-		ms       omlx.ModelsStatus
-		err      error
-		disk     map[string]int64
-		u30, u90 *omlx.Usage
-		wg       sync.WaitGroup
+		ms    omlx.ModelsStatus
+		err   error
+		facts omlx.StorageFacts
+		wg    sync.WaitGroup
+		now   = time.Now()
 	)
 	usage := func(rng string) *omlx.Usage {
 		u, err := omlx.GetUsage(r.Context(), a, rng)
@@ -385,16 +404,24 @@ func (ws *Server) handleModelsStorage(w http.ResponseWriter, r *http.Request) {
 		return &u
 	}
 	wg.Go(func() { ms, err = omlx.Models(r.Context(), a) })
-	wg.Go(func() { disk, _ = omlx.DiskSizes(r.Context(), a) })
-	wg.Go(func() { u30 = usage("30d") })
-	wg.Go(func() { u90 = usage("90d") })
+	wg.Go(func() { facts.Disk, _ = omlx.DiskSizes(r.Context(), a) })
+	wg.Go(func() { facts.Drafts, _ = omlx.Drafts(r.Context(), a) })
+	wg.Go(func() { facts.U30 = usage("30d") })
+	wg.Go(func() { facts.U90 = usage("90d") })
+	wg.Go(func() {
+		var err error
+		if facts.Relayed, err = ws.store.ModelsAnswered(a.Name(), now.AddDate(0, 0, -30)); err != nil {
+			slog.Error("models answered", "engine", a.Name(), "err", err)
+			facts.Relayed = nil
+		}
+	})
 	wg.Wait()
 
 	v := StorageView{}
 	if err != nil {
 		v.Err = omlxErrMessage(err)
 	} else {
-		v.Storage = omlx.BuildStorage(ms, disk, u30, u90, time.Now())
+		v.Storage = omlx.BuildStorage(ms, facts, now)
 		v.Sentence = storageSentence(v.Storage)
 	}
 	ws.renderFragment(w, "models-storage", &v)

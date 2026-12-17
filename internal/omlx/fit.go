@@ -10,7 +10,7 @@ type Fit struct {
 	Need    int64    // bytes; 0 = unknown
 	Free    int64    // bytes under the live ceiling; -1 = ceiling unknown
 	Seconds float64  // 0 = unknown
-	Evict   []Victim // what oMLX would likely unload, least recently used first
+	Evict   []Victim // what oMLX would likely unload, least recently used first; also when it fits, above the soft limit
 	Enough  bool     // fits, or fits once Evict is gone; true when unknown
 }
 
@@ -20,10 +20,11 @@ type Victim struct {
 	Bytes int64
 }
 
-// PlanLoad says whether target fits under oMLX's live ceiling and, when it
-// does not, what goes first. The choice follows oMLX's own rule
-// (engine_pool.py, _find_lru_victim): never a pinned model, the one used
-// longest ago first. oMLX also spares a model that is answering, which ms
+// PlanLoad says whether target fits under oMLX's live ceiling and what goes
+// first to make room. It follows oMLX's own rules (engine_pool.py): above the
+// soft limit it unloads, never a pinned model and the one used longest ago
+// first (_find_lru_victim); with nothing left to unload it still admits what
+// fits under the ceiling. oMLX also spares a model that is answering, which ms
 // does not say, so this is a likely outcome, not a promise.
 func PlanLoad(target ModelStatus, ms ModelsStatus) Fit {
 	f := Fit{Need: loadSize(target), Free: -1, Enough: true}
@@ -31,10 +32,13 @@ func PlanLoad(target ModelStatus, ms ModelsStatus) Fit {
 	if ms.FinalCeiling <= 0 {
 		return f
 	}
-	headroom := ms.FinalCeiling - ms.CurrentModelMemory
-	f.Free = max(headroom, 0)
-	short := f.Need - headroom
-	if f.Need == 0 || short <= 0 {
+	f.Free = max(ms.FinalCeiling-ms.CurrentModelMemory, 0)
+	roomTo := ms.FinalCeiling
+	if ms.SoftLimit > 0 {
+		roomTo = min(ms.SoftLimit, ms.FinalCeiling)
+	}
+	projected := ms.CurrentModelMemory + f.Need
+	if f.Need == 0 || projected <= roomTo {
 		return f
 	}
 
@@ -50,11 +54,13 @@ func PlanLoad(target ModelStatus, ms ModelsStatus) Fit {
 	for _, m := range loaded {
 		v := Victim{ID: m.ID, Bytes: residentSize(m)}
 		f.Evict = append(f.Evict, v)
-		if short -= v.Bytes; short <= 0 {
+		if projected -= v.Bytes; projected <= roomTo {
 			return f
 		}
 	}
-	f.Evict, f.Enough = nil, false
+	if projected > ms.FinalCeiling {
+		f.Evict, f.Enough = nil, false
+	}
 	return f
 }
 

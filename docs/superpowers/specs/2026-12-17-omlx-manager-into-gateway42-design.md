@@ -248,21 +248,25 @@ changed six points; the text below is as built.
   login (`brew services stop` unregisters; `bootout` leaves the plist). Port of `stopBlock`.
 - **bootout, then wait** until `launchctl print` no longer finds the service before any bootstrap
   (restart and start-after-stop), for every engine.
-- **Will it fit, before a load**: the model's size against the live ceiling, the load estimate
+- **Will it fit, before a load**: the model's size against the live ceiling and against the soft limit
+  below it, from which oMLX already unloads to make room; the load estimate
   (`load_seconds_per_gb_estimate`, which is seconds per GiB of resident size), and when it will not
   fit the models most likely evicted (oldest `last_access` first, pinned skipped, marked as an
   assumption).
 - **Storage view** on the Models tab: every model by size with last use, the total on disk, and what
   could be freed (unloaded, not pinned, not a favourite, unused for 30 days). Last use comes from
   oMLX's usage history (`/admin/api/usage`, kept 400 days), not from `last_access`: oMLX keeps that in
-  memory and clears it on every unload. Without 30 days of history nothing is suggested.
+  memory and clears it on every unload. gateway42's own request log counts as
+  use too. Nothing is suggested without 30 days of history, with a gap of more than a week in it, or
+  for a model that serves as the draft of another one (`/admin/api/models` says which).
 - **Live activity** on the Overview's loaded-models card: per model prefilling, generating or idle,
   active and waiting, idle time; pressure against the soft and hard limits.
 - **Why is it slow?** Port `diagnose` onto the Overview: findings with evidence and a hint, worst
   first; a model slower than usual and a busy CPU beside an idle GPU also show under Needs attention
   (the others already have an alert or need no action). "The session's best" becomes the model's own
   best hour of the day before, from `request_logs`: an average over all models drops whenever someone
-  switches to a larger one.
+  switches to a larger one. Speed counts from the first real output: oMLX opens a stream before it has
+  read the prompt.
 - **Repeated problems** in the server log: port `logtail.Groups` (messages grouped by shape, most
   frequent first, with hints for the recognised ones) as a toggle on the log view.
 - **Error hints**: port the one-line hint matcher (out of memory, context length, model not found,

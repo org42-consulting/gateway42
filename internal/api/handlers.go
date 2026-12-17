@@ -558,7 +558,9 @@ func (srv *Server) streamMessages(w http.ResponseWriter, r *http.Request, adapte
 				detail.SetOutcome(outcome)
 				return false
 			}
-			detail.SetFirstToken()
+			if res.meta.Output {
+				detail.SetFirstToken()
+			}
 			detail.ApplyMeta(res.meta)
 			audit.write(res.meta.AuditText)
 		}
@@ -1090,7 +1092,9 @@ func (srv *Server) streamCompletion(w http.ResponseWriter, r *http.Request, adap
 			if !writeData(payload) {
 				return false
 			}
-			detail.SetFirstToken()
+			if meta.Output {
+				detail.SetFirstToken()
+			}
 			// Recorded after the write succeeds, so the audit holds what
 			// reached the client rather than what the engine produced. The
 			// text was extracted by the adapter while it parsed the frame —

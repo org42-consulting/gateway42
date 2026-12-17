@@ -18,14 +18,15 @@ type LogGroup struct {
 	Count        int
 }
 
+// shapeIDs are UUIDs, as oMLX names its requests, and other long hex ids.
 var (
-	shapeHex    = regexp.MustCompile(`\b[0-9a-fA-F]{8,}\b`)
+	shapeIDs    = regexp.MustCompile(`\b[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b|\b[0-9a-fA-F]{8,}\b`)
 	shapeDigits = regexp.MustCompile(`\d+`)
 )
 
 // logShape is a message with its ids and numbers as "#".
 func logShape(msg string) string {
-	s := shapeDigits.ReplaceAllString(shapeHex.ReplaceAllString(msg, "#"), "#")
+	s := shapeDigits.ReplaceAllString(shapeIDs.ReplaceAllString(msg, "#"), "#")
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > 160 {
 		s = string(r[:160])
@@ -93,6 +94,8 @@ func (g LogGroup) Hint() string {
 	again := g.Count >= 3 // once is no pattern
 	status := func(code string) bool { return again && statusCode[code].MatchString(low) }
 	switch {
+	case has("huggingface", "hugging face", "modelscope"):
+		return "" // a download site, not this oMLX or a model on it
 	case status("401"):
 		return "An app keeps calling oMLX without a valid key. Find it and give it a key: Settings, Sub-keys."
 	case status("403"):

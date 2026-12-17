@@ -198,8 +198,8 @@
         &#9680; loading, &#9675; not loaded), read live from oMLX.
     </p>
     <ul>
-        <li><strong>Load / Unload</strong> (oMLX engines) — loads the model into memory, or frees the memory it holds. Before a load the page says how much memory the model needs, how much is free and how long it takes. If it does not fit, it names the model oMLX will probably unload. A load goes on when you leave the page.</li>
-        <li><strong>Disk space</strong> (oMLX engines) — every model by its size on disk and when it was last used, with what deleting the unused ones would free. <em>Unused</em> means not used in the last 30 days, by oMLX's own records. A model you just downloaded and have not tried yet counts as unused too.</li>
+        <li><strong>Load / Unload</strong> (oMLX engines) — loads the model into memory, or frees the memory it holds. Before a load the page says how much memory the model needs, how much is free and how long it takes. If oMLX has to make room, it names the model that will probably be unloaded. A load goes on when you leave the page.</li>
+        <li><strong>Disk space</strong> (oMLX engines) — every model by its size on disk and when it was last used, with what deleting the unused ones would free. <em>Unused</em> means not used in the last 30 days, by oMLX's records and Gateway42's own. A model you just downloaded and have not tried yet counts as unused too.</li>
         <li><strong>Delete</strong> (oMLX engines, under <code>&#8943;</code> or in Disk space) — removes that model's weights from that engine's disk, after a confirmation. This cannot be undone. Logs that referenced the model are not affected.</li>
         <li><strong>Settings → Remove</strong> — deletes the engine from Gateway42's configuration. It does not touch the engine itself or any models on it.</li>
     </ul>

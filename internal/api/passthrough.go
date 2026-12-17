@@ -243,26 +243,55 @@ func passthroughTarget(adapter engine.Engine, path string) (url, apiKey string) 
 	return "", ""
 }
 
+// carriesOutput: a frame of a relayed stream holds output, rather than
+// announcing it or ending the stream. The Responses API names its events; a
+// completions chunk has text. Audio and image streams have shapes of their
+// own, in which every frame counts.
+func carriesOutput(payload string) bool {
+	if payload == "[DONE]" {
+		return false
+	}
+	var ev struct {
+		Type    string `json:"type"`
+		Choices []struct {
+			Text string `json:"text"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal([]byte(payload), &ev) != nil {
+		return true
+	}
+	if strings.HasPrefix(ev.Type, "response.") {
+		return strings.HasSuffix(ev.Type, ".delta")
+	}
+	for _, c := range ev.Choices {
+		if c.Text != "" {
+			return true
+		}
+	}
+	return ev.Choices == nil
+}
+
 // relaySSE copies an SSE stream line for line, flushing at each event
 // boundary, and records the usage found in the stream: a completions chunk's
 // usage, or the Responses API's response.completed event.
 func relaySSE(w http.ResponseWriter, src io.Reader, detail *reqlog.Detail) {
 	flusher, _ := w.(http.Flusher)
 	scanner := engine.NewStreamScanner(src)
-	first := true
+	waiting := true // for the first output
 	for scanner.Scan() {
 		line := scanner.Text()
 		if _, err := io.WriteString(w, line+"\n"); err != nil {
 			return // client gone
 		}
-		if first && line != "" {
-			detail.SetFirstToken()
-			first = false
-		}
 		if line == "" && flusher != nil {
 			flusher.Flush()
 		}
-		if payload, ok := strings.CutPrefix(line, "data:"); ok && strings.Contains(payload, `"usage"`) {
+		payload, isData := strings.CutPrefix(line, "data:")
+		if waiting && isData && carriesOutput(strings.TrimSpace(payload)) {
+			detail.SetFirstToken()
+			waiting = false
+		}
+		if isData && strings.Contains(payload, `"usage"`) {
 			var m map[string]interface{}
 			if json.Unmarshal([]byte(strings.TrimSpace(payload)), &m) == nil {
 				if in, out, ok := passthroughUsage(m); ok {

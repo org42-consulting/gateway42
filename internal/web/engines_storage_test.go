@@ -23,13 +23,30 @@ func storageOMLX(t *testing.T, usage string) {
 			{"id":"old-one","model_type":"llm","estimated_size":31000000000},
 			{"id":"pinned-one","model_type":"llm","pinned":true,"estimated_size":10000000000}]}`,
 		"/admin/api/hf/models": `{"models":[{"name":"old-one","size":30000000000}]}`,
+		"/admin/api/models":    `{"models":[{"id":"busy-one","is_helper":false},{"id":"old-one","is_helper":false},{"id":"pinned-one","is_helper":false}]}`,
 		"/admin/api/usage":     usage,
 	}))
 }
 
 func longHistory() string {
-	day := time.Now().AddDate(0, 0, -60).Format(time.DateOnly)
-	return fmt.Sprintf(`{"enabled":true,"available":true,"models":[],"daily":[{"date":"%s","requests":4}]}`, day)
+	var days []string
+	for ago := 60; ago >= 0; ago-- {
+		days = append(days, fmt.Sprintf(`{"date":"%s","requests":4}`, time.Now().AddDate(0, 0, -ago).Format(time.DateOnly)))
+	}
+	return `{"enabled":true,"available":true,"models":[],"daily":[` + strings.Join(days, ",") + `]}`
+}
+
+// A model that gateway42 had an answer from is in use, whatever oMLX recorded.
+func TestStorageFragmentReadsTheRequestLog(t *testing.T) {
+	storageOMLX(t, longHistory())
+	if _, err := db.Exec(`INSERT INTO request_logs(ts, method, path, client_ip, status_code, engine_name, model_requested)
+		VALUES (?, 'POST', '/v1/chat/completions', '10.0.0.1', 200, 'studio', 'old-one')`, time.Now().AddDate(0, 0, -20).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	text := plain(serveEngines(t, adminGet(t, "/admin/engines/1/models/storage")).Body.String())
+	if want := "old-one 30.0 GB · 30% in the last 30 days"; !strings.Contains(text, want) || strings.Contains(text, "deleting") {
+		t.Errorf("storage lacks %q, or suggests a deletion, in: %s", want, text)
+	}
 }
 
 func TestStorageFragment(t *testing.T) {

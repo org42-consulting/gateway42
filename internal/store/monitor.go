@@ -400,6 +400,29 @@ func (s *Store) ModelSpeeds(engineName string, now time.Time) ([]ModelSpeed, err
 	return out, rows.Err()
 }
 
+// ModelsAnswered are the models an engine answered requests for from a time on,
+// under the names they were asked for by and the names the engine gave.
+func (s *Store) ModelsAnswered(engineName string, since time.Time) ([]string, error) {
+	rows, err := s.r.Query(`SELECT model_requested FROM request_logs
+			WHERE engine_name = ?1 AND ts >= ?2 AND status_code < 400 AND model_requested <> ''
+		UNION SELECT model_served FROM request_logs
+			WHERE engine_name = ?1 AND ts >= ?2 AND status_code < 400 AND model_served <> ''`,
+		engineName, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // CountsSince counts requests, tokens and successful renders in the request
 // log from a time on.
 func (s *Store) CountsSince(since time.Time) (DayCounts, error) {

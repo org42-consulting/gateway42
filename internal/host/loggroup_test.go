@@ -12,10 +12,12 @@ func logEntry(level int, name, logger, msg, at string) LogEntry {
 
 func TestNormalizeGroupKeepsTheShape(t *testing.T) {
 	for in, want := range map[string]string{
-		"GET /v1/models → 401: API key required":     "GET /v#/models → #: API key required",
-		"request 7f3a9c2e1b done in 1234 ms":         "request # done in # ms",
-		"  lots   of   space  ":                      "lots of space",
-		"Updated settings for model 'Qwen3-8B-4bit'": "Updated settings for model 'Qwen#-#B-#bit'",
+		"GET /v1/models → 401: API key required":                               "GET /v#/models → #: API key required",
+		"request 7f3a9c2e1b done in 1234 ms":                                   "request # done in # ms",
+		"  lots   of   space  ":                                                "lots of space",
+		"Preflight rejected (request_id=3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c)": "Preflight rejected (request_id=#)",
+		"abort 3F2B8C1E-9A4D-4E7F-B6C5-0D1E2F3A4B5C after 12 s":                "abort # after # s",
+		"Updated settings for model 'Qwen3-8B-4bit'":                           "Updated settings for model 'Qwen#-#B-#bit'",
 	} {
 		if got := logShape(in); got != want {
 			t.Errorf("logShape(%q) = %q, want %q", in, got, want)
@@ -58,6 +60,18 @@ func TestGroupLogCountsAndOrders(t *testing.T) {
 	}
 }
 
+// oMLX names a request by a UUID. Its short middle parts mix letters and
+// digits in a different way each time.
+func TestGroupLogSeesThroughRequestIDs(t *testing.T) {
+	var es []LogEntry
+	for _, id := range []string{"3f2b8c1e-9a4d-4e7f-b6c5-0d1e2f3a4b5c", "a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5", "00000000-1111-4222-9333-444444444444"} {
+		es = append(es, logEntry(LevelWarning, "WARNING", "omlx.scheduler", "Preflight rejected: 103.8GB > 103.6GB (request_id="+id+")", "t"))
+	}
+	if gs := GroupLog(es, LevelWarning); len(gs) != 1 || gs[0].Count != 3 {
+		t.Errorf("groups = %+v, want one of 3", gs)
+	}
+}
+
 func TestGroupLogKeepsLevelsAndLoggersApart(t *testing.T) {
 	es := []LogEntry{
 		logEntry(LevelWarning, "WARNING", "a", "disk slow", "t1"),
@@ -87,6 +101,8 @@ func TestGroupHint(t *testing.T) {
 		{"request timed out after 30s", 4, "taking too long"},
 		{"this API is deprecated", 1, "plans to remove"},
 		{"something ordinary happened", 9, ""},
+		{"HuggingFace API request timed out", 9, ""}, // not a request to a model
+		{"HEAD https://huggingface.co/api/models/x → 401: Unauthorized", 9, ""},
 		{"prefilled 14012 tokens", 9, ""}, // a 401 inside a longer number is not a 401
 		{"done in 0.401s", 9, ""},
 		{"read 1,401 tokens", 9, ""},

@@ -47,7 +47,7 @@ type Detail struct {
 	InTokens   int
 	OutTokens  int
 
-	// Performance. ttft is set once, on the first chunk reaching the client.
+	// Performance. ttft is set once, on the first output reaching the client.
 	TTFT time.Duration
 	// duration is stamped by the middleware when ServeHTTP returns — not at
 	// flush, which happens later on the writer goroutine and would otherwise
@@ -130,8 +130,9 @@ func (d *Detail) ApplyMeta(meta ChunkMeta) {
 	}
 }
 
-// SetFirstToken records time-to-first-token once. Later chunks are ignored:
-// the metric of interest is when the client saw anything at all.
+// SetFirstToken records time-to-first-token once; later calls are ignored.
+// Call it for the first frame that carries output: engines open a stream
+// before they have read the prompt, and tok/s is counted from here on.
 func (d *Detail) SetFirstToken() {
 	if d == nil || d.TTFT != 0 {
 		return
@@ -213,6 +214,7 @@ func RecordCompletion(r *http.Request, payload interface{}) {
 // was removed once already for costing a second full parse of every token.
 type ChunkMeta struct {
 	AuditText string
+	Output    bool // carries text, reasoning or a tool call
 	Model     string
 	Finish    string // OpenAI finish_reason, "" until the terminal chunk
 	InTokens  int

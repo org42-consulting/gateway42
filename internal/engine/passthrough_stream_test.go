@@ -131,3 +131,23 @@ data: [DONE]
 		t.Errorf("model = %q, want \"gpt-x\"", last.Model)
 	}
 }
+
+// Engines open a stream with a frame that only names the role, oMLX before it
+// has read the prompt, and may keep it alive with empty ones.
+func TestRecvSaysWhichFramesCarryOutput(t *testing.T) {
+	for frame, want := range map[string]bool{
+		`{"choices":[{"delta":{"role":"assistant"}}]}`:                                 false,
+		`{"choices":[{"delta":{"role":"assistant","content":""}}]}`:                    false,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`:                            false,
+		`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}`:             false,
+		`{"choices":[{"delta":{"role":"assistant","content":"Hi"}}]}`:                  true,
+		`{"choices":[{"delta":{"reasoning_content":"Let me"}}]}`:                       true,
+		`{"choices":[{"delta":{"reasoning":"Let me"}}]}`:                               true,
+		`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"f"}}]}}]}`: true,
+	} {
+		_, meta, err := newPassthroughTestStream("data: " + frame + "\n\n").Recv()
+		if err != nil || meta.Output != want {
+			t.Errorf("%s: output %v, %v, want %v", frame, meta.Output, err, want)
+		}
+	}
+}

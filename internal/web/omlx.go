@@ -67,7 +67,7 @@ func (ws *Server) handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 	path := "/admin/api/hf/search?" + url.Values{"q": {q}, "limit": {"30"}, "sort": {"trending"}}.Encode()
 	if err := engine.OMLXJSON(ctx, a, http.MethodGet, path, nil, &body); err != nil {
 		slog.Warn("omlx search", "q", q, "engine", a.Name(), "err", err)
-		httpx.JSON(w, http.StatusOK, map[string]string{"error": omlxErrMessage(err)})
+		httpx.JSON(w, http.StatusOK, map[string]string{"error": hubErrMessage(err)})
 		return
 	}
 	results := make([]engine.ModelDetail, 0, len(body.Models))
@@ -91,6 +91,17 @@ func omlxErrMessage(err error) string {
 		return msg
 	}
 	return strings.TrimRight(msg, ". ") + ". " + hint
+}
+
+// hubErrMessage words the failure of a search or a download. What oMLX answers
+// there is about Hugging Face, and the hints are about oMLX and its models; they
+// hold only when oMLX itself could not be asked.
+func hubErrMessage(err error) string {
+	var ue *engine.UpstreamStatusError
+	if errors.As(err, &ue) {
+		return omlxErrText(err)
+	}
+	return omlxErrMessage(err)
 }
 
 // omlxErrText is the failure alone, for use inside another sentence.
@@ -179,7 +190,7 @@ func (ws *Server) handleOMLXDownloadStream(w http.ResponseWriter, r *http.Reques
 		err := engine.OMLXJSON(startCtx, a, http.MethodPost, "/admin/api/hf/download", map[string]interface{}{"repo_id": repo}, &started)
 		cancel()
 		if err != nil {
-			finish(map[string]string{"error": omlxErrMessage(err)})
+			finish(map[string]string{"error": hubErrMessage(err)})
 			return
 		}
 		taskID = started.Task.TaskID

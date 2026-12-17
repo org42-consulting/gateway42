@@ -198,12 +198,14 @@ translation. On top of that the gateway uses oMLX's own API for:
 
 - **Models** on the Engines & Models page's **Models** tab (`/admin/engines/models`): every model the engine
   has, favourites first, with its size, context window and state. Load (with a preview first: the
-  memory it needs and what is free, how long loading takes, and, when it does not fit, which model
-  oMLX will probably unload for it; the load keeps running if you leave the page), unload, pin,
+  memory it needs and what is free, how long loading takes, and, when oMLX has to make room, which
+  model it will probably unload; the load keeps running if you leave the page), unload, pin,
   favourite, hide, and delete its weights after a confirmation. **Disk space** lists the same models
   by the size of their folders, with the last time each was used and what deleting the unused ones
-  would free. A model counts as unused only when oMLX's usage history covers the last 30 days and the
-  model is not in it; loaded, pinned and favourite models are never suggested. Each model's
+  would free. A model counts as unused only when oMLX's usage history covers the last 30 days without
+  a gap of more than a week, and neither that history nor gateway42's own request log has a request
+  for it. Loaded, pinned and favourite models, and models that serve as the draft of another one, are
+  never suggested. Each model's
   **settings** open in place: the everyday ones (temperature, top P, top K, repetition penalty, max
   output tokens, context window, default model) as checked fields, every other key oMLX returns
   behind **Advanced**, with a filter; only changed values are sent, and *Reset to defaults* clears
@@ -1115,7 +1117,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `alert_test.go` (`internal/alert`) | Every alert rule at and around its limit, and that a reading nobody could take leaves its alert as it was. |
 | `monitor_test.go`, `sleep_test.go`, `diff_test.go` (`internal/monitor`) | One event per alert from start to end, the gap after a sleep or a restart, a stop, start or restart from the console told from an outage, readings that hover at a limit, probes without an answer, and a database that cannot be written. |
 | `dailycheck_test.go`, `dashboard_check_test.go` | The dashboard's headline, actions and timeline; the 30-second refresh keeping the timeline the page opened with; the sidebar's count. |
-| `live_test.go`, `splash_test.go`, `fit_test.go`, `storage_test.go` (`internal/omlx`) | What each loaded model is doing, Splash, whether a model fits and which one would be unloaded for it, and which models count as unused, each also against an older oMLX that reports less. Aliases, profiles and draft models count as use; without 30 days of history nothing is suggested for deletion. |
+| `live_test.go`, `splash_test.go`, `fit_test.go`, `storage_test.go` (`internal/omlx`) | What each loaded model is doing, Splash, whether a model fits and which one would be unloaded for it, and which models count as unused, each also against an older oMLX that reports less. Aliases and profiles count as use, a draft model is never suggested, and nothing is suggested for deletion without 30 days of history, with a long gap in it, or while a source that could show use was not read. |
 | `diagnose_test.go` (`internal/diagnose`), `slow_test.go` | Every "Why is it slow?" rule at its limit, that an unknown reading never fires one, that speed is compared per model, and the two findings the dashboard shows. |
 | `loggroup_test.go` (`internal/host`), `hints_test.go` | Log lines grouped by shape with keys masked first, and the line of advice beside an oMLX error. |
 | `engines_live_test.go`, `engines_storage_test.go`, `stopcost_test.go` | The Overview's live rows and Splash card, the Disk space view, and what the Stop and Restart confirmations say, including when oMLX does not answer. |
@@ -1131,7 +1133,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `compat_baseurl_test.go` | OpenAI-compatible base URLs work with or without `/v1` (a proxy prefix is kept), and Test all names the upstream status and guides an admin with nothing saved. |
 | `engine_test_draft_test.go` | Test Connection builds the config the way saving would, so an edit with the API key left blank is tested with the stored key rather than an empty one. |
 | `anthropic_test.go` | The Anthropic front-end: tool loops both ways, a tool-only turn keeping null content, `max_tokens`/bad-arguments handling, content-block sequencing across a stream, and error `type` names following the Anthropic vocabulary Claude Code switches on. |
-| `request_detail_test.go` | The per-request detail collector: routing, timing and token facts reaching the log row, a request that never reaches a handler still producing one, `X-Request-ID` matching the stored id, and the migration that gives an existing database the detail columns and rebuilds its contentless FTS table. |
+| `request_detail_test.go` | The per-request detail collector: routing, timing and token facts reaching the log row, the time to the first token taken at the first real output rather than at the empty frame engines open a stream with, a request that never reaches a handler still producing one, `X-Request-ID` matching the stored id, and the migration that gives an existing database the detail columns and rebuilds its contentless FTS table. |
 | `login_guard_test.go` | The admin login throttle: the lockout engaging on the fifth failure since the last success, its length doubling to the ceiling, a successful password clearing both the counter and an active lockout, and — through the real handler — a 429 with `Retry-After` that refuses even the correct password until the lockout passes, which is what keeps the PBKDF2 derive function from running at all. |
 | `usage_test.go` | The token-usage panel, both halves: against a real SQLite file that the window and path filters hold, that an unresolved model falls back to the requested name, that a deleted client's history survives unregistered, and that zero-token requests are tallied as unreported rather than as free; then the grouping into per-client rows with ranked bars, and the dashboard rendering with a panel, without one, and with the aggregate unavailable. |
 | `ratelimit_middleware_test.go` | The rate limit as middleware: a client over its per-minute limit gets `429` in the path's own error envelope — OpenAI's on the OpenAI routes, Anthropic's on the Anthropic routes — `/v1/models` is bounded like the completion routes rather than free to hammer, and `OPTIONS` preflights pass through. |

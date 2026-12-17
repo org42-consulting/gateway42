@@ -509,6 +509,25 @@ func TestLoadPreviewText(t *testing.T) {
 	}
 }
 
+// The list does not say from where on oMLX makes room; its activity does.
+func TestLoadPreviewKnowsTheSoftLimit(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withLiveEngines(t, omlxAnswers(t, map[string]string{
+		"/health":             `{"status":"healthy"}`,
+		"/api/status":         `{"version":"0.8.6"}`,
+		"/v1/models":          `{"data":[]}`,
+		"/admin/api/activity": `{"active_models":{"models":[],"memory_pressure":{"enabled":true,"soft_bytes":45900000000,"hard_bytes":51300000000,"pressure_level":"ok"}}}`,
+		"/v1/models/status": `{"final_ceiling":54000000000,"current_model_memory":40000000000,"models":[
+			{"id":"new","estimated_size":10000000000},{"id":"old","loaded":true,"actual_size":40000000000,"last_access":5}]}`,
+	}))
+	row := between(serveEngines(t, adminGet(t, "/admin/engines/1/models")).Body.String(), `data-model="new"`, ">")
+	if !strings.Contains(row, "Needs about 10.0 GB; 14.0 GB is free.") || !strings.Contains(row, "will probably unload old (40.0 GB) first") {
+		t.Errorf("row = %s", row)
+	}
+}
+
 func TestLoadWords(t *testing.T) {
 	old, older := omlx.Victim{ID: "old-one", Bytes: 18e9}, omlx.Victim{ID: "older", Bytes: 4e9}
 	for name, c := range map[string]struct {
@@ -524,6 +543,8 @@ func TestLoadWords(t *testing.T) {
 			"It does not fit beside what is loaded. oMLX will probably unload old-one (18.0 GB) first: it was used longest ago."},
 		"two go": {omlx.Fit{Need: 4e9, Free: 1e9, Enough: true, Evict: []omlx.Victim{older, old}}, "Needs about 4.0 GB; 1.0 GB is free.",
 			"It does not fit beside what is loaded. oMLX will probably unload older (4.0 GB) and old-one (18.0 GB) first: they were used longest ago."},
+		"fits, yet one goes": {omlx.Fit{Need: 4e9, Free: 9e9, Enough: true, Evict: []omlx.Victim{old}}, "Needs about 4.0 GB; 9.0 GB is free.",
+			"It fits, but close to oMLX's memory limit. oMLX will probably unload old-one (18.0 GB) first: it was used longest ago."},
 		"refused": {omlx.Fit{Need: 4e9, Free: 1e9}, "Needs about 4.0 GB; 1.0 GB is free.",
 			"It does not fit, even with every model that is not pinned unloaded. oMLX will probably refuse it."},
 	} {

@@ -981,8 +981,22 @@
         box.append(yes, ' ', no);
         box.hidden = false;
     }
-    function loadPreview(row) {
-        confirmBox(row, row.dataset.loadText, row.dataset.loadWarn, 'load', 'Load');
+    // The list may be hours old, so the question is asked with what is in memory
+    // now. Only this row's wording is renewed: another row may have its settings
+    // open.
+    async function loadPreview(row) {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/models' + hidden);
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            const now = document.createElement('template');
+            now.innerHTML = await resp.text();
+            const fresh = Array.from(now.content.querySelectorAll('.ml-row')).find(function (r) { return r.dataset.model === row.dataset.model; });
+            if (!fresh || !fresh.dataset.loadText) { refresh(); return; } // loaded meanwhile, gone, or oMLX is down
+            confirmBox(row, fresh.dataset.loadText, fresh.dataset.loadWarn, 'load', 'Load');
+        } catch (e) {
+            say('Could not reach the gateway.', true);
+        }
     }
 
     window.refreshModels = refresh;

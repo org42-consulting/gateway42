@@ -9,20 +9,35 @@ import (
 
 var storageNow = time.Date(2026, 12, 17, 12, 0, 0, 0, time.Local)
 
-// used is a usage answer naming models, recorded from firstDay days ago.
+// used is a usage answer naming models, with requests on every day from
+// firstDay days ago.
 func used(firstDay int, models ...string) *Usage {
+	return usedOn(func(ago int) bool { return ago <= firstDay }, models...)
+}
+
+// usedOn is a usage answer naming models, with requests on the days busy says.
+func usedOn(busy func(daysAgo int) bool, models ...string) *Usage {
 	u := &Usage{Enabled: true, Available: true}
 	for _, id := range models {
 		u.Models = append(u.Models, UsageModel{ModelID: id, UsageTotals: UsageTotals{Requests: 3}})
 	}
 	for d := 89; d >= 0; d-- {
 		row := DailyRow{Date: storageNow.AddDate(0, 0, -d).Format(time.DateOnly)}
-		if d == firstDay {
+		if busy(d) {
 			row.Requests = 3
 		}
 		u.Daily = append(u.Daily, row)
 	}
 	return u
+}
+
+// facts is everything read: the usage, no model a draft, nothing relayed.
+func facts(ms ModelsStatus, u30, u90 *Usage) StorageFacts {
+	f := StorageFacts{Drafts: map[string]bool{}, Relayed: []string{}, U30: u30, U90: u90}
+	for _, m := range ms.Models {
+		f.Drafts[m.ID] = false
+	}
+	return f
 }
 
 func rowOf(t *testing.T, s Storage, id string) StorageRow {
@@ -44,7 +59,7 @@ func TestStorageOrdersAndSums(t *testing.T) {
 		{ID: "mid", ModelType: "llm", EstimatedSize: 21},
 		{ID: "built-in", ModelType: "llm"},
 	}}
-	s := BuildStorage(ms, map[string]int64{"mid": 20}, used(80), used(80), storageNow)
+	s := BuildStorage(ms, StorageFacts{Disk: map[string]int64{"mid": 20}}, storageNow)
 	var ids []string
 	for _, r := range s.Rows {
 		ids = append(ids, r.ID)
@@ -81,7 +96,8 @@ func TestStorageSuggestsOnlyTheUnused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.m.ID, c.m.EstimatedSize = "m", 50
-			s := BuildStorage(ModelsStatus{Models: []ModelStatus{c.m}}, nil, used(80, c.u30...), used(80, c.u90...), storageNow)
+			ms := ModelsStatus{Models: []ModelStatus{c.m}}
+			s := BuildStorage(ms, facts(ms, used(80, c.u30...), used(80, c.u90...)), storageNow)
 			r := rowOf(t, s, "m")
 			if r.Use != c.use || r.Keep != c.keep || r.Unused != c.unused {
 				t.Errorf("row = %+v, want %q %q %v", r, c.use, c.keep, c.unused)
@@ -108,9 +124,66 @@ func TestStorageCountsAliasesProfilesAndDrafts(t *testing.T) {
 		{ID: "draft", IsHelper: true, ModelType: "llm", EstimatedSize: 1},
 	}}
 	names := []string{"chat", "profiled:fast", "deep"}
-	s := BuildStorage(ms, nil, used(80, names...), used(80, names...), storageNow)
+	s := BuildStorage(ms, facts(ms, used(80, names...), used(80, names...)), storageNow)
 	if s.Suggested != 0 || len(s.Rows) != 4 {
 		t.Errorf("storage = %+v, want four rows and no suggestion", s)
+	}
+}
+
+// An ordinary chat model can be the draft of another one. /v1/models/status
+// does not mark it, it is loaded by its path, and its work is counted for the
+// other model: only Drafts tells.
+func TestStorageKeepsAnOrdinaryModelUsedAsADraft(t *testing.T) {
+	ms := ModelsStatus{Models: []ModelStatus{
+		{ID: "big", ModelType: "llm", Loaded: true, EstimatedSize: 60},
+		{ID: "small", ModelType: "llm", EstimatedSize: 1},
+		{ID: "unlisted", ModelType: "llm", EstimatedSize: 1},
+		{ID: "old", ModelType: "llm", EstimatedSize: 1},
+	}}
+	f := facts(ms, used(80, "big"), used(80, "big"))
+	f.Drafts["small"] = true
+	delete(f.Drafts, "unlisted")
+	s := BuildStorage(ms, f, storageNow)
+	if r := rowOf(t, s, "small"); r.Unused || r.Keep != "draft model" || r.Use != "not known" {
+		t.Errorf("the draft = %+v", r)
+	}
+	if r := rowOf(t, s, "unlisted"); r.Unused || r.Use != "not known" {
+		t.Errorf("a model oMLX said nothing about = %+v", r)
+	}
+	if r := rowOf(t, s, "old"); !r.Unused || s.Suggested != 1 {
+		t.Errorf("the unused one = %+v of %d", r, s.Suggested)
+	}
+}
+
+// gateway42's own log covers days on which oMLX kept no history.
+func TestStorageCountsWhatTheGatewayRelayed(t *testing.T) {
+	ms := ModelsStatus{Models: []ModelStatus{{ID: "a", ModelAlias: "chat", ModelType: "llm", EstimatedSize: 1}}}
+	f := facts(ms, used(80), used(80))
+	f.Relayed = []string{"chat"}
+	if r := rowOf(t, BuildStorage(ms, f, storageNow), "a"); r.Unused || r.Use != "in the last 30 days" {
+		t.Errorf("row = %+v", r)
+	}
+}
+
+// A history that was switched off for a while proves nothing about that time.
+func TestStorageHistoryWithAGap(t *testing.T) {
+	for name, c := range map[string]struct {
+		busy func(int) bool
+		why  string
+	}{
+		"off for a month":      {func(d int) bool { return d == 0 || d >= 36 }, "oMLX's usage history has a gap of 35 days, so gateway42 cannot tell which models are unused."},
+		"off until today":      {func(d int) bool { return d >= 20 }, "oMLX's usage history has a gap of 20 days, so gateway42 cannot tell which models are unused."},
+		"begins in the window": {func(d int) bool { return d <= 3 || d >= 12 }, "oMLX's usage history has a gap of 8 days, so gateway42 cannot tell which models are unused."},
+		"a quiet week":         {func(d int) bool { return d <= 3 || d >= 11 }, ""},
+		"long ago":             {func(d int) bool { return d <= 31 || d >= 60 }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ms := ModelsStatus{Models: []ModelStatus{{ID: "m", ModelType: "llm", EstimatedSize: 5}}}
+			s := BuildStorage(ms, facts(ms, usedOn(c.busy), usedOn(c.busy)), storageNow)
+			if s.WhyUnknown != c.why || s.Known != (c.why == "") || (s.Suggested == 1) != (c.why == "") {
+				t.Errorf("storage = %+v", s)
+			}
+		})
 	}
 }
 
@@ -134,7 +207,7 @@ func TestStorageWithoutEnoughHistorySuggestsNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ms := ModelsStatus{Models: []ModelStatus{{ID: "m", ModelType: "llm", EstimatedSize: 5}}}
-			s := BuildStorage(ms, nil, c.u30, c.u90, storageNow)
+			s := BuildStorage(ms, facts(ms, c.u30, c.u90), storageNow)
 			if s.Known || s.Suggested != 0 || s.Reclaim != 0 || s.WhyUnknown != c.why {
 				t.Errorf("storage = %+v", s)
 			}
@@ -143,8 +216,40 @@ func TestStorageWithoutEnoughHistorySuggestsNothing(t *testing.T) {
 			}
 		})
 	}
-	if s := BuildStorage(ModelsStatus{}, nil, used(30), used(30), storageNow); !s.Known {
-		t.Error("30 days of history is enough")
+	ms := ModelsStatus{Models: []ModelStatus{{ID: "m", ModelType: "llm", EstimatedSize: 5}}}
+	if s := BuildStorage(ms, facts(ms, used(30), used(30)), storageNow); !s.Known || s.Suggested != 1 {
+		t.Errorf("30 days of history is enough: %+v", s)
+	}
+	for why, unread := range map[string]func(*StorageFacts){
+		"oMLX did not say which models serve as the draft of another one, so gateway42 cannot tell which models are unused.": func(f *StorageFacts) { f.Drafts = nil },
+		"gateway42's own request log could not be read, so it cannot tell which models are unused.":                          func(f *StorageFacts) { f.Relayed = nil },
+	} {
+		f := facts(ms, used(80), used(80))
+		unread(&f)
+		if s := BuildStorage(ms, f, storageNow); s.Known || s.Suggested != 0 || s.WhyUnknown != why || s.Rows[0].Use != "not known" {
+			t.Errorf("storage = %+v, want %q", s, why)
+		}
+	}
+}
+
+func TestDrafts(t *testing.T) {
+	f := newFake(t)
+	answer := func(body string) {
+		f.override["/admin/api/models"] = func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }
+	}
+	answer(`{"models":[{"id":"a","is_helper":true},{"id":"b","is_helper":false},{"id":"c"}]}`)
+	got, err := Drafts(t.Context(), adapter(f, testKey))
+	if _, ok := got["c"]; err != nil || !got["a"] || got["b"] || ok || len(got) != 2 {
+		t.Errorf("drafts = %v, %v", got, err)
+	}
+	// An older oMLX lists its models without saying it of any.
+	answer(`{"models":[{"id":"a"},{"id":"b"}]}`)
+	if got, err := Drafts(t.Context(), adapter(f, testKey)); got != nil || err == nil {
+		t.Errorf("drafts = %v, %v, want an error", got, err)
+	}
+	answer(`{"models":[]}`)
+	if got, err := Drafts(t.Context(), adapter(f, testKey)); got == nil || err != nil {
+		t.Errorf("no models: drafts = %v, %v", got, err)
 	}
 }
 

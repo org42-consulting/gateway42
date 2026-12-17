@@ -65,6 +65,11 @@ type ModelsStatus struct {
 	LoadSecondsPerGb     float64       `json:"load_seconds_per_gb_estimate"`
 	LoadTimeObservations int           `json:"load_time_observations"`
 	Models               []ModelStatus `json:"models"`
+
+	// SoftLimit is where oMLX starts unloading to make room, below the ceiling
+	// at which it refuses. This answer lacks it: whoever has an Overview fills
+	// it in from there. 0 = unknown.
+	SoftLimit int64 `json:"-"`
 }
 
 // DeviceInfo is GET /admin/api/device-info.

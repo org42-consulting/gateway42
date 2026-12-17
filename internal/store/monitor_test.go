@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -270,6 +271,31 @@ func TestSpeedSeriesFromRequestLog(t *testing.T) {
 	}
 	if len(pts) != 1 || !pts[0].At.Equal(monBase) || pts[0].OutTPS != 50 || pts[0].Requests != 1 {
 		t.Errorf("points = %+v, want one at base with 50 tok/s from 1 request", pts)
+	}
+}
+
+func TestModelsAnswered(t *testing.T) {
+	withTestDB(t)
+	if got, err := st.ModelsAnswered("oMLX", monBase); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("an empty log: %v, %v, want an empty list", got, err)
+	}
+	insert := func(at time.Time, engine string, status int, requested, served string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO request_logs(ts, method, path, client_ip, status_code, engine_name, model_requested, model_served)
+			VALUES (?, 'POST', '/v1/chat/completions', '10.0.0.1', ?, ?, ?, ?)`, at.UTC().Format(time.RFC3339), status, engine, requested, served); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(monBase.Add(time.Minute), "oMLX", 200, "chat", "qwen")
+	insert(monBase.Add(2*time.Minute), "oMLX", 200, "chat", "qwen")
+	insert(monBase.Add(time.Minute), "oMLX", 200, "embed", "")
+	insert(monBase.Add(time.Minute), "oMLX", 500, "broken", "")
+	insert(monBase.Add(time.Minute), "other", 200, "elsewhere", "")
+	insert(monBase.Add(-time.Minute), "oMLX", 200, "earlier", "")
+	got, err := st.ModelsAnswered("oMLX", monBase)
+	slices.Sort(got)
+	if want := []string{"chat", "embed", "qwen"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("models = %v, %v, want %v", got, err, want)
 	}
 }
 

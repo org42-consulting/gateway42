@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/engine"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +70,31 @@ func TestErrMessageAppendsTheHintOnce(t *testing.T) {
 		if got, plain := omlxErrMessage(err), omlxErrText(err); got != plain {
 			t.Errorf("message = %q, want no hint after %q", got, plain)
 		}
+	}
+}
+
+// What oMLX says about a search or a download is about Hugging Face, so advice
+// about oMLX or a model is wrong there. That oMLX cannot be reached is not.
+func TestHuggingFaceErrorsGetNoAdviceAboutModels(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	const slow = "HuggingFace API request timed out. The service may be temporarily unavailable."
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(504)
+		fmt.Fprintf(w, `{"detail":%q}`, slow)
+	}))
+	defer srv.Close()
+	withLiveEngines(t, srv)
+	for _, path := range []string{"/admin/omlx-search?q=qwen", "/admin/omlx-download-stream?repo_id=a/b&_csrf=" + testCSRF} {
+		body := serveEngines(t, adminGet(t, path)).Body.String()
+		if !strings.Contains(body, slow+`"`) {
+			t.Errorf("%s: %s, want the error as oMLX words it", path, body)
+		}
+	}
+	srv.Close()
+	if body := serveEngines(t, adminGet(t, "/admin/omlx-search?q=qwen")).Body.String(); !strings.Contains(body, "See at the top of the page whether it runs") {
+		t.Errorf("oMLX down: %s", body)
 	}
 }
 

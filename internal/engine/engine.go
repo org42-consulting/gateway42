@@ -373,8 +373,11 @@ type auditChunk struct {
 	Choices []struct {
 		FinishReason *string `json:"finish_reason"`
 		Delta        struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
+			Content string `json:"content"`
+			// Raw, so that a shape nobody expects costs nothing but itself.
+			ReasoningContent json.RawMessage `json:"reasoning_content"`
+			Reasoning        json.RawMessage `json:"reasoning"` // vLLM's name
+			ToolCalls        []struct {
 				Function struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
@@ -401,6 +404,8 @@ func metaFromChunk(payload []byte) reqlog.ChunkMeta {
 	}
 	for _, ch := range c.Choices {
 		b.WriteString(ch.Delta.Content)
+		meta.Output = meta.Output || ch.Delta.Content != "" || len(ch.Delta.ToolCalls) > 0 ||
+			saysSomething(ch.Delta.ReasoningContent) || saysSomething(ch.Delta.Reasoning)
 		for _, tc := range ch.Delta.ToolCalls {
 			if tc.Function.Name != "" {
 				b.WriteString("\n[tool_call " + tc.Function.Name + "] ")
@@ -413,6 +418,12 @@ func metaFromChunk(payload []byte) reqlog.ChunkMeta {
 	}
 	meta.AuditText = b.String()
 	return meta
+}
+
+// saysSomething: the field is there, and not null or empty.
+func saysSomething(v json.RawMessage) bool {
+	s := string(v)
+	return s != "" && s != "null" && s != `""`
 }
 
 // passthroughStream forwards an upstream that already speaks OpenAI SSE. It
