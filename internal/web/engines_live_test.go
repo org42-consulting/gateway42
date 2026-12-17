@@ -90,7 +90,7 @@ func TestSplashPanel(t *testing.T) {
 	body := splashOverview(t, `{"auth":{"api_key":"main-secret"},"external_engines":{"splash":{"version":"1.6.1","label":"Splash",
 		"models":[{"id":"Qwen4-35B","memory_bytes":38000000000,"memory_budget_bytes":45000000000}]}}}`)
 	got := plain(between(body, `id="ov-splash-h"`, "</section>"))
-	for _, want := range []string{"Splash 1.6.1", "Qwen4-35B · 38.0 GB of its 45.0 GB budget", "oMLX starts and stops it by itself."} {
+	for _, want := range []string{"Splash 1.6.1", "Qwen4-35B 38.0 GB of its 45.0 GB budget", "oMLX starts and stops it by itself."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("splash card lacks %q in: %s", want, got)
 		}

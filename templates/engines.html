@@ -240,7 +240,7 @@
     {{if .Findings}}
     <ul class="ov-slow">
         {{range .Findings}}
-        <li class="is-{{.Level}}"><strong>{{.Title}}</strong> <span>{{.Detail}}</span> <span class="text-hint wraps">{{.Hint}}</span></li>
+        <li class="is-{{.Level}}"><strong>{{.Title}}.</strong> {{.Detail}} <span class="text-hint wraps">{{.Hint}}</span></li>
         {{end}}
     </ul>
     {{end}}
@@ -295,7 +295,7 @@
     <h2 id="ov-splash-h" class="ov-card-h">{{or .Label "Splash"}}{{with .Version}} {{.}}{{end}}</h2>
     <ul class="ov-models">
         {{range .Models}}
-        <li><span class="ov-model-id">{{.ID}}</span>{{if .MemoryBytes}} <span class="text-hint">· {{bytes .MemoryBytes}}{{if .Budget}} of its {{bytes .Budget}} budget{{end}}</span>{{end}}</li>
+        <li><span class="ov-model-id">{{.ID}}</span>{{if .MemoryBytes}} <span class="text-hint">{{bytes .MemoryBytes}}{{if .Budget}} of its {{bytes .Budget}} budget{{end}}</span>{{end}}</li>
         {{end}}
     </ul>
     <p class="text-hint wraps ov-note">Splash is the faster engine oMLX uses for some models. oMLX starts and stops it by itself.</p>
@@ -451,11 +451,11 @@
 <ul class="ml-rows">
     {{range .Rows}}
     <li class="ml-row" data-model="{{.ID}}">
-        <div class="ml-main">
-            <span class="ov-model-id">{{.ID}}</span>
+        <div class="ml-disk">
+            <span class="ml-who"><span class="ov-model-id">{{.ID}}</span>
             {{with .Keep}}<span class="model-tag">{{.}}</span>{{end}}
-            {{if .Unused}}<span class="model-tag is-unused">unused</span>{{end}}
-            <span class="ml-used text-hint">{{bytes .Size}} · {{.SharePct}}%</span>
+            {{if .Unused}}<span class="model-tag is-unused">unused</span>{{end}}</span>
+            <span class="ml-size">{{bytes .Size}} · {{.SharePct}}%</span>
             <progress class="mem-fill ml-share" max="100" value="{{.SharePct}}" aria-hidden="true"></progress>
             <span class="ml-when text-hint">{{.Use}}</span>
             <span class="ml-actions">{{if and (ne .Keep "loaded") (ne .Keep "loading")}}<button type="button" class="btn btn-outline btn-small" data-act="predelete" aria-label="Delete {{.ID}}">Delete…</button>{{end}}</span>
@@ -987,6 +987,8 @@
 
     window.refreshModels = refresh;
     window.onModelDownloaded = refresh;
+    // A stop or restart empties the memory: say so here too.
+    document.addEventListener('engine:service', function () { refresh(); if (!disk.hidden) loadDisk(); });
 
     // The per-model settings panel, under its row.
     window.openModelSettings = async function (row) {
@@ -1302,7 +1304,12 @@
     head.addEventListener('click', function (e) {
         const btn = e.target.closest('[data-svc], [data-svcconfirm], [data-svccancel]');
         if (!btn) return;
-        if (btn.dataset.svccancel !== undefined) { confirmBox.hidden = true; return; }
+        if (btn.dataset.svccancel !== undefined) {
+            confirmBox.hidden = true;
+            const asked = body.querySelector('[data-svc="' + btn.dataset.svccancel + '"]');
+            if (asked) asked.focus();
+            return;
+        }
         if (btn.dataset.svcconfirm) { confirmBox.hidden = true; run(btn.dataset.svcconfirm); return; }
         if (btn.dataset.ask === undefined) { run(btn.dataset.svc); return; }
         confirmBox.replaceChildren(body.querySelector('[data-cost="' + btn.dataset.svc + '"]').cloneNode(true));
@@ -1312,7 +1319,7 @@
         yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.getAttribute('aria-label');
         const no = document.createElement('button');
         no.type = 'button'; no.className = 'btn btn-outline btn-small';
-        no.dataset.svccancel = ''; no.textContent = 'Cancel';
+        no.dataset.svccancel = btn.dataset.svc; no.textContent = 'Cancel';
         confirmBox.append(yes, ' ', no);
         confirmBox.hidden = false;
         yes.focus();

@@ -2109,6 +2109,7 @@ label.search-label {
 .ov-main,
 .ov-grid > .ov-card:has(#ov-models-h),
 .ov-grid > .ov-card:has(#ov-slow-h),
+.ov-grid > .ov-card:has(#ov-splash-h),
 .ov-grid > .ov-card:has(#ov-turns-h) {
     grid-column: 1 / -1;
 }
@@ -2197,6 +2198,10 @@ label.search-label {
 .ov-note {
     margin: 8px 0 20px;
     font-size: .78125rem;
+}
+
+.ov-note:last-child {
+    margin-bottom: 0;
 }
 
 .ov-mem-head {
@@ -2790,16 +2795,26 @@ label.search-label {
 }
 
 .hl-log-tools {
-    margin-left: auto;
+    flex: 1 1 auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 10px;
 }
 
+/* Fills the row when the tools stand under the title. */
 .hl-log-tools input[type="search"] {
-    width: 280px;
+    flex: 1 1 220px;
+    width: 220px;
+    max-width: 420px;
     border-radius: var(--shape-full);
+}
+
+@media (max-width: 600px) {
+    .hl-log-tools {
+        justify-content: flex-start;
+    }
 }
 
 .hl-tiles {
@@ -3123,14 +3138,56 @@ label.search-label {
     margin: 0 0 8px;
 }
 
+/* One model on disk: name and size over its bar and last use. Every row has
+   the same columns, so the sizes can be read down the list. */
+.ml-disk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 13.5em 6em;
+    grid-template-areas: "who size act" "share when act";
+    align-items: center;
+    gap: 6px 16px;
+}
+
+.ml-who {
+    grid-area: who;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+
+.ml-size {
+    grid-area: size;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
 .ml-share {
-    width: 96px;
+    grid-area: share;
+    width: 100%;
     height: 8px;
     background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
 }
 
 .ml-when {
-    width: 13em;
+    grid-area: when;
+    text-align: right;
+}
+
+.ml-disk .ml-actions {
+    grid-area: act;
+    justify-self: end;
+}
+
+@media (max-width: 600px) {
+    .ml-disk {
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas: "who who" "share share" "size when" "act act";
+    }
+
+    .ml-disk .ml-actions:empty {
+        display: none;
+    }
 }
 
 .model-tag.is-unused {
