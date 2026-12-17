@@ -163,7 +163,7 @@ func TestServiceUnreadProbe(t *testing.T) {
 	f := &svcRunner{mute: true}
 	_, r := serviceSetup(t, svcOMLX(t, &up).URL, f, "")
 	body := serve(r, adminGet(t, "/admin/engines/1/service")).Body.String()
-	if !strings.Contains(body, "brew or launchctl did not answer") || strings.Contains(body, "nothing to start or stop") {
+	if !strings.Contains(body, "brew or launchctl did not answer") || strings.Contains(body, "when Homebrew installed it") {
 		t.Errorf("status = %s", body)
 	}
 	rec := serve(r, adminPost(t, "/admin/engines/1/service/restart", nil))

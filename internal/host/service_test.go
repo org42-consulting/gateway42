@@ -1,8 +1,11 @@
 package host
 
 import (
+	"context"
+	"os/exec"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // Trimmed real `launchctl print gui/<uid>/com.omlx.serve` output. Nested
@@ -183,6 +186,34 @@ func TestParseBrewServicesTolerates(t *testing.T) {
 		parseBrewServices([]byte(tc.in), &s)
 		if s.Brew.Label != "kept" || s.Brew.PID != 7 {
 			t.Errorf("%s: the struct was changed to %+v", tc.name, s.Brew)
+		}
+	}
+}
+
+// launchdAnswers is a launchctl that gives these answers in turn, the last
+// one from then on.
+type launchdAnswers struct {
+	fakeRunner
+	answers []error // nil = it knows the label
+	calls   int
+}
+
+func (l *launchdAnswers) Output(context.Context, string, ...string) ([]byte, error) {
+	err := l.answers[min(l.calls, len(l.answers)-1)]
+	l.calls++
+	return []byte("gui/501/com.omlx.serve = {\n}\n"), err
+}
+
+func TestWaitGone(t *testing.T) {
+	_, gone := exec.Command("sh", "-c", "exit 113").Output()
+	l := &launchdAnswers{answers: []error{nil, nil, context.DeadlineExceeded, gone}}
+	if err := WaitGone(t.Context(), l, agentLabel, 5*time.Second, time.Millisecond); err != nil || l.calls != 4 {
+		t.Errorf("err = %v after %d calls, want nil after 4", err, l.calls)
+	}
+	for name, stuck := range map[string]error{"still known": nil, "never answers": context.DeadlineExceeded} {
+		l := &launchdAnswers{answers: []error{stuck}}
+		if err := WaitGone(t.Context(), l, agentLabel, 30*time.Millisecond, time.Millisecond); err == nil || l.calls < 2 {
+			t.Errorf("%s: err = %v after %d calls, want an error", name, err, l.calls)
 		}
 	}
 }

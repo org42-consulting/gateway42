@@ -180,11 +180,12 @@
 <div class="eh-actions">
     <button type="button" class="btn btn-small eh-start" data-svc="start" aria-label="Start"{{if or $.Svc.Busy $.Answering}} disabled{{end}}
         title="{{if $.Answering}}oMLX is already answering{{else}}Start oMLX and wait for it to answer{{end}}">{{template "icon-start"}}</button>
-    <button type="button" class="btn btn-small eh-restart" data-svc="restart" aria-label="Restart" title="Restart oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
-        data-warn="Restart oMLX? Requests in flight through the gateway will fail.">{{template "icon-restart"}}</button>
-    <button type="button" class="btn btn-danger btn-small eh-stop" data-svc="stop" aria-label="Stop" title="Stop oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}}
-        data-warn="Stop oMLX? It stays down — and every model through this gateway with it — until it is started again.">{{template "icon-stop"}}</button>
+    <button type="button" class="btn btn-small eh-restart" data-svc="restart" aria-label="Restart" title="Restart oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-restart"}}</button>
+    <button type="button" class="btn btn-danger btn-small eh-stop" data-svc="stop" aria-label="Stop" title="Stop oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-stop"}}</button>
 </div>
+{{/* What each takes away; the script shows it before asking. */}}
+<div hidden data-cost="stop"><p>Stop oMLX?</p>{{range $.StopCost}}<p>{{.}}</p>{{end}}</div>
+<div hidden data-cost="restart"><p>Restart oMLX?</p>{{range $.RestartCost}}<p>{{.}}</p>{{end}}</div>
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
@@ -728,7 +729,7 @@
     {{template "models-volume" $}}
 </ul>
 {{else}}
-<p class="text-hint">No Homebrew service and no com.omlx.serve launchd agent runs oMLX on this Mac, so there is nothing to start or stop from here.</p>
+<p class="text-hint">gateway42 can start and stop oMLX when Homebrew installed it. If oMLX.app runs it, use the app's own menu.</p>
 <ul class="sup-paths">{{template "models-volume" $}}</ul>
 {{end}}{{end}}
 {{end}}
@@ -1277,17 +1278,16 @@
         if (!btn) return;
         if (btn.dataset.svccancel !== undefined) { confirmBox.hidden = true; return; }
         if (btn.dataset.svcconfirm) { confirmBox.hidden = true; run(btn.dataset.svcconfirm); return; }
-        if (!btn.dataset.warn) { run(btn.dataset.svc); return; }
-        confirmBox.replaceChildren();
-        const p = document.createElement('p');
-        p.textContent = btn.dataset.warn;
+        if (btn.dataset.ask === undefined) { run(btn.dataset.svc); return; }
+        confirmBox.replaceChildren(body.querySelector('[data-cost="' + btn.dataset.svc + '"]').cloneNode(true));
+        confirmBox.firstChild.hidden = false;
         const yes = document.createElement('button');
         yes.type = 'button'; yes.className = 'btn btn-small' + (btn.dataset.svc === 'stop' ? ' btn-danger' : '');
         yes.dataset.svcconfirm = btn.dataset.svc; yes.textContent = btn.getAttribute('aria-label');
         const no = document.createElement('button');
         no.type = 'button'; no.className = 'btn btn-outline btn-small';
         no.dataset.svccancel = ''; no.textContent = 'Cancel';
-        confirmBox.append(p, yes, ' ', no);
+        confirmBox.append(yes, ' ', no);
         confirmBox.hidden = false;
         yes.focus();
     });

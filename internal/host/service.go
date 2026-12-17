@@ -211,6 +211,27 @@ func RunCommands(ctx context.Context, r Runner, cmds [][]string) error {
 	return nil
 }
 
+// WaitGone waits until launchd no longer knows label, asking every tick for
+// at most wait. bootout returns before its work is done, and an agent started
+// again in between fails. A launchctl that gives no answer is asked again: only
+// "no such service" is gone.
+func WaitGone(ctx context.Context, r Runner, label string, wait, tick time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for {
+		_, err := r.Output(ctx, "launchctl", "print", GUIDomain()+"/"+label)
+		var exit *exec.ExitError
+		if ctx.Err() == nil && errors.As(err, &exit) && exit.ExitCode() > 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("launchd still knows %s after %s", label, wait)
+		case <-time.After(tick):
+		}
+	}
+}
+
 // GUIDomain is the launchd domain of this user's agents.
 func GUIDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 

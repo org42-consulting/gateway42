@@ -23,6 +23,9 @@ type HeaderView struct {
 	Port  int
 	Local bool        // the engine runs on this Mac: show the supervisor and controls
 	Svc   ServiceView // Local only
+	// What Stop and Restart take away, shown before they run. Set when there
+	// is a supervisor to run them.
+	StopCost, RestartCost []string
 }
 
 // Answering reports whether oMLX answers at all (a rejected key still answers).
@@ -47,6 +50,9 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 	if v.Local {
 		v.Svc = ws.serviceView(r, id, v.Port)
 		v.Svc.Up = v.Answering()
+		if sup := v.Svc.Active; sup != nil {
+			v.StopCost, v.RestartCost = stopCost(o, sup, "stop"), stopCost(o, sup, "restart")
+		}
 	}
 	ws.renderFragment(w, "engine-head", &v)
 }

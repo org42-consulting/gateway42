@@ -400,7 +400,12 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		ws.monitor.Refresh(ctx)
 	}
 	if !wantUp {
-		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: "oMLX stopped. It stays down until it is started again."})
+		msg := "oMLX stopped. It stays down until it is started again."
+		// brew waits for launchd itself; bootout does not.
+		if sup.Kind == "launchd" && host.WaitGone(ctx, ws.runner, sup.Label, ws.svcWait, ws.svcTick) != nil {
+			msg = "oMLX stopped, but launchd has not finished. Wait a minute before starting it again."
+		}
+		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: msg})
 		return
 	}
 	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: fmt.Sprintf("oMLX is answering (%s after the %s)", took, verb)})

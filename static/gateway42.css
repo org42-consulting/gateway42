@@ -3408,9 +3408,16 @@ label.search-label {
     align-items: center;
 }
 
-.svc-confirm p {
+.svc-confirm [data-cost] {
     flex-basis: 100%;
-    margin: 0;
+}
+
+.svc-confirm p {
+    margin: 0 0 4px;
+}
+
+.svc-confirm p:first-child {
+    font-weight: 500;
 }
 
 .svc-confirm[hidden] {
