@@ -33,7 +33,7 @@ func newMonBox() *monBox {
 		cfgs:     []engine.Config{localOMLX},
 		readings: map[int]monitor.EngineReading{1: {State: "running", Models: 2, MemUsed: 38 * gib, MemCeiling: 96 * gib, Pressure: "ok"}},
 		host:     host.Reading{CPUPct: 12, GPUPct: 3, MemUsed: 40 * gib, MemTotal: 100 * gib, DiskUsed: 1, DiskTotal: 4, Thermal: "nominal"},
-		now:      time.Now().Add(-time.Minute),
+		now:      time.Now().Add(-20 * time.Second),
 	}
 }
 
@@ -91,9 +91,54 @@ func TestDashboardShowsDailyCheck(t *testing.T) {
 			t.Errorf("first visit: dashboard lacks %q", want)
 		}
 	}
+	setVisit(t, time.Now().Add(-time.Hour))
 	body = serve(r, adminGet(t, "/admin/panel")).Body.String()
 	if !strings.Contains(body, "Since your last visit (") {
 		t.Error("second visit: no \"Since your last visit\"")
+	}
+}
+
+// setVisit makes at the last time the dashboard was loaded.
+func setVisit(t *testing.T, at time.Time) {
+	t.Helper()
+	if err := st.SetSetting(lastVisitKey, at.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A reload or a click on the usage table's "7 days" is the same visit: the
+// timeline the admin is reading must still be there.
+func TestDashboardReloadIsTheSameVisit(t *testing.T) {
+	b := newMonBox()
+	_, r, m := dashSetup(t, b)
+	b.tick(m, 1)
+	before := time.Now().Add(-15 * time.Hour)
+	setVisit(t, before)
+	label := "Since your last visit (" + before.Format("Mon 2 Jan, 15:04") + ")"
+	for i, q := range []string{"", "?usage=7d", ""} {
+		if body := serve(r, adminGet(t, "/admin/panel"+q)).Body.String(); !strings.Contains(body, label) {
+			t.Errorf("load %d (%q) does not say %q", i+1, q, label)
+		}
+	}
+	// Back after lunch: the timeline starts where the morning's visit ended.
+	lunch := time.Now().Add(-visitGap - time.Minute)
+	setVisit(t, lunch)
+	label = "Since your last visit (" + lunch.Format("Mon 2 Jan, 15:04") + ")"
+	if body := serve(r, adminGet(t, "/admin/panel")).Body.String(); !strings.Contains(body, label) {
+		t.Errorf("the next visit does not say %q", label)
+	}
+}
+
+func TestDashboardSaysWhenTheTimelineIsUnread(t *testing.T) {
+	b := newMonBox()
+	_, r, m := dashSetup(t, b)
+	b.tick(m, 1)
+	if _, err := st.DB().Exec("DROP TABLE alert_events"); err != nil {
+		t.Fatal(err)
+	}
+	body := serve(r, adminGet(t, "/admin/panel")).Body.String()
+	if strings.Contains(body, "No new alerts.") || !strings.Contains(body, "The alert history could not be read") {
+		t.Error("an unreadable history is shown as \"No new alerts.\"")
 	}
 }
 
@@ -246,6 +291,25 @@ func TestOldDashboardPartsAreGone(t *testing.T) {
 	// What stays: the token tables and the way to Clients.
 	if !strings.Contains(body, "Token usage by client") || !strings.Contains(body, "/admin/clients#register-client") {
 		t.Error("the token usage panel or the Register client link went missing")
+	}
+}
+
+// When gateway42 itself is gone the open page says so, with the time its
+// figures are from; the text is in the page, the script only shows it.
+func TestPagesCarryTheGatewayLostNote(t *testing.T) {
+	b := newMonBox()
+	_, r, m := dashSetup(t, b)
+	b.tick(m, 1)
+	from := "What you see here is from " + when(m.Latest().At, time.Now(), time.Local) + ".</p>"
+	for p, want := range map[string]string{
+		"/admin/panel":      from, // the script changes the headline as well
+		"/admin/panel/live": from,
+		"/admin/system":     "gateway42 does not answer. " + from,
+	} {
+		want = `<p class="dc-stale gateway-lost" role="status" hidden>` + want
+		if body := serve(r, adminGet(t, p)).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%s lacks %s", p, want)
+		}
 	}
 }
 

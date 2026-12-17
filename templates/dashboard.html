@@ -175,13 +175,24 @@
         });
     }
 
+    // No answer: what is on the page is old, and its headline may no longer
+    // be true. The next good refresh replaces all of it.
+    function lost() {
+        const note = document.querySelector('#daily-check .gateway-lost');
+        if (!note || busy) return;
+        note.hidden = false;
+        document.getElementById('dc-headline').textContent = 'gateway42 does not answer.';
+    }
+
     async function refresh() {
         if (busy || document.hidden) return;
         try {
             const since = document.getElementById('daily-check')?.dataset.since || '';
-            const resp = await fetch('/admin/panel/live' + (since ? '?since=' + encodeURIComponent(since) : ''));
+            const resp = await fetch('/admin/panel/live' + (since ? '?since=' + encodeURIComponent(since) : ''),
+                { signal: AbortSignal.timeout(20000) });
             if (resp.status === 401) { location.href = '/'; return; }
-            if (!resp.ok || busy) return;
+            if (!resp.ok) { lost(); return; }
+            if (busy) return;
             const html = await resp.text();
             const cur = document.getElementById('daily-check');
             if (!cur) return;
@@ -199,7 +210,7 @@
             syncBadge();
             syncSidebar();
             soonIfWaiting();
-        } catch (_) { /* the next refresh tries again */ }
+        } catch (_) { lost(); }
     }
 
     // Just after gateway42 starts there are no readings yet: look again soon.
@@ -235,6 +246,8 @@
     syncBadge();
     soonIfWaiting();
     setInterval(refresh, 30000);
+    // Hidden tabs do not refresh: catch up before the admin reads it.
+    document.addEventListener('visibilitychange', refresh);
 })();
 </script>
 {{end}}
@@ -254,6 +267,7 @@
             <h1 class="page-title" id="dc-headline">Reading the box…</h1>
             <p class="dash-lede">gateway42 has just started; the first readings take a few seconds.</p>
             {{end}}
+            <p class="dc-stale gateway-lost" role="status" hidden>{{with .CheckedAt}}What you see here is from {{.}}.{{end}}</p>
         </div>
         <div class="dash-head-actions">
             <a href="/admin/clients#register-client" class="btn btn-outline">Register client</a>
@@ -311,6 +325,8 @@
                 {{end}}
             </ol>
             {{if .Since.More}}<p class="section-desc flush">and {{.Since.More}} more in the <a href="/admin/system#alerts">alert history</a>.</p>{{end}}
+            {{else if .Since.Unread}}
+            <p class="section-desc flush">The alert history could not be read; the <a href="/admin/logs">system log</a> says why.</p>
             {{else}}
             <p class="section-desc flush">No new alerts.</p>
             {{end}}

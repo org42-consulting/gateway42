@@ -11,11 +11,13 @@
     </div>
 </section>
 
-<!-- Swapped whole every 30 s by the script below; the filter form is outside. -->
+<!-- #sys-live and #sys-open are swapped every 30 s by the script below; the
+     filter form is outside both. -->
 <div id="sys-live">
 <section class="card sys-now" aria-labelledby="sys-now-h">
     <h2 id="sys-now-h">Now</h2>
     {{with .StaleNote}}<p class="dc-stale">{{.}}</p>{{end}}
+    <p class="dc-stale gateway-lost" role="status" hidden>gateway42 does not answer.{{with .CheckedAt}} What you see here is from {{.}}.{{end}}</p>
     <div class="hl-tiles">
         {{range .Now}}
         <div class="hl-tile{{if .Level}} is-{{.Level}}{{end}}"><span class="ov-label">{{.Label}}</span>
@@ -49,6 +51,7 @@
 
 <section class="card card-mt" id="alerts" aria-labelledby="sys-alerts-h">
     <h2 id="sys-alerts-h">Alerts</h2>
+    <div id="sys-open">
     {{if .Open}}
     <h3 class="sys-sub">Open now</h3>
     <ul class="dc-list dc-timeline">
@@ -56,6 +59,7 @@
         {{end}}
     </ul>
     {{else}}<p class="section-desc flush">No alert is open now.</p>{{end}}
+    </div>
 
     <h3 class="sys-sub">Last 90 days</h3>
     <form method="get" action="/admin/system#alerts" class="sys-filter">
@@ -101,19 +105,23 @@
 <script src="/static/js/charts.js"></script>
 <script>
 // Every 30 s the open page takes a fresh copy of itself and swaps in the
-// readings, the charts and the sidebar's states. The alert list stays as it
-// is while someone may be reading or filtering it.
+// readings, the charts, the open alerts and the sidebar's states. The history
+// table stays as it is while someone may be reading or filtering it.
 (function () {
-    setInterval(async function () {
+    function lost() {
+        const note = document.querySelector('#sys-live .gateway-lost');
+        if (note) note.hidden = false;
+    }
+    async function refresh() {
         const live = document.getElementById('sys-live');
         // Not while a chart is being read.
         if (document.hidden || live.querySelector('.chart-area:hover, .chart-area:focus-within')) return;
         try {
-            const resp = await fetch(location.pathname + location.search);
+            const resp = await fetch(location.pathname + location.search, { signal: AbortSignal.timeout(20000) });
             if (resp.redirected) { location.href = '/'; return; }
-            if (!resp.ok) return;
+            if (!resp.ok) { lost(); return; }
             const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
-            ['sys-live', 'nav-alerts'].forEach(function (id) {
+            ['sys-live', 'sys-open', 'nav-alerts'].forEach(function (id) {
                 const now = document.getElementById(id), next = doc.getElementById(id);
                 if (!now || !next) return;
                 const held = now.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
@@ -122,8 +130,10 @@
             });
             const box = document.querySelector('.engine-box'), nextBox = doc.querySelector('.engine-box');
             if (box && nextBox && !box.contains(document.activeElement)) box.replaceWith(nextBox);
-        } catch (_) { /* the next refresh tries again */ }
-    }, 30000);
+        } catch (_) { lost(); }
+    }
+    setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
 })();
 </script>
 {{end}}

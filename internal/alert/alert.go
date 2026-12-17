@@ -152,6 +152,7 @@ type Engine struct {
 	Fails                int         // consecutive "down" reads
 	DownSince, StoppedAt time.Time   // StoppedAt non-zero = stopped from the page
 	Pressure             string      // "" = not reported
+	PressureCalm         int         // good Pressure reads in a row
 	Waiting, WaitStreak  int         // Waiting negative = not reported; WaitStreak as Stall counts it
 	Supervisor           *Supervisor // nil = nothing to report
 	// SupervisorProbed false means the services were not looked at this
@@ -168,11 +169,14 @@ type Quota struct {
 
 // Input is what the rules look at.
 type Input struct {
-	Now        time.Time
-	Host       *host.Reading // nil = no reading this tick
-	Engines    []Engine
-	Quotas     []Quota
-	QuotasRead bool
+	Now     time.Time
+	Host    *host.Reading // nil = no reading this tick
+	Engines []Engine
+	Quotas  []Quota
+	Open    map[Family]bool // the alerts open before this tick
+	// ThermalCalm is the good Thermal reads in a row.
+	ThermalCalm int
+	QuotasRead  bool
 }
 
 // Alert is one problem.
@@ -201,6 +205,14 @@ func (r Result) IsUnknown(key, subject string) bool {
 	return false
 }
 
+// A reading that hovers at its limit must not end and raise its alert at every
+// check. An open memory or disk alert ends margin points below its limit; an
+// open alert on a level ends after calmReads good reads in a row.
+const (
+	margin    = 2
+	calmReads = 4
+)
+
 func pct(used, total int64) float64 { return float64(used) / float64(total) * 100 }
 
 // Evaluate applies every rule. The order is stable: per engine (stopped,
@@ -218,8 +230,16 @@ func Evaluate(in Input, t Thresholds) Result {
 		}
 	}
 
+	// limit is where an alert on the Mac fires, or goes on firing.
+	limit := func(key string, at float64) float64 {
+		if in.Open[Family{key, SubjectHost}] {
+			return at - margin
+		}
+		return at
+	}
+
 	for _, e := range in.Engines {
-		evalEngine(e, in.Now, t, add, unknown)
+		evalEngine(e, in, t, add, unknown)
 	}
 
 	if h := in.Host; h == nil {
@@ -232,13 +252,13 @@ func Evaluate(in Input, t Thresholds) Result {
 			switch {
 			case p >= t.MemCritPct:
 				add(KeyMemory, SubjectHost, Critical, "System memory %.0f%% used", p)
-			case p >= t.MemWarnPct:
+			case p >= limit(KeyMemory, t.MemWarnPct):
 				add(KeyMemory, SubjectHost, Warning, "System memory %.0f%% used", p)
 			}
 		}
 		if h.DiskUsed < 0 || h.DiskTotal <= 0 {
 			unknown(SubjectHost, KeyDisk)
-		} else if p := pct(h.DiskUsed, h.DiskTotal); p >= t.DiskWarnPct {
+		} else if p := pct(h.DiskUsed, h.DiskTotal); p >= limit(KeyDisk, t.DiskWarnPct) {
 			add(KeyDisk, SubjectHost, Warning, "Disk %.0f%% full", p)
 		}
 		switch h.Thermal {
@@ -246,6 +266,10 @@ func Evaluate(in Input, t Thresholds) Result {
 			unknown(SubjectHost, KeyThermal)
 		case "warning":
 			add(KeyThermal, SubjectHost, Critical, "macOS reports thermal throttling")
+		default:
+			if in.Open[Family{KeyThermal, SubjectHost}] && in.ThermalCalm < calmReads {
+				unknown(SubjectHost, KeyThermal)
+			}
 		}
 	}
 
@@ -269,7 +293,7 @@ func Evaluate(in Input, t Thresholds) Result {
 	return r
 }
 
-func evalEngine(e Engine, now time.Time, t Thresholds,
+func evalEngine(e Engine, in Input, t Thresholds,
 	add func(key, subject string, s Severity, format string, args ...any),
 	unknown func(subject string, keys ...string)) {
 	s := e.Subject
@@ -285,7 +309,7 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 			if e.IsOMLX {
 				sev = Critical
 			} else if t.EngineCritAfterHours > 0 && !e.DownSince.IsZero() &&
-				now.Sub(e.DownSince) >= time.Duration(t.EngineCritAfterHours*float64(time.Hour)) {
+				in.Now.Sub(e.DownSince) >= time.Duration(t.EngineCritAfterHours*float64(time.Hour)) {
 				sev = Critical
 			}
 			add(KeyEngineDown, s, sev, "%s is not answering", e.Name)
@@ -305,6 +329,10 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 				add(KeyPressure, s, Warning, "%s: model memory pressure is %s", e.Name, e.Pressure)
 			case "hard", "critical":
 				add(KeyPressure, s, Critical, "%s: model memory pressure is %s", e.Name, e.Pressure)
+			default:
+				if in.Open[Family{KeyPressure, s}] && e.PressureCalm < calmReads {
+					unknown(s, KeyPressure)
+				}
 			}
 			switch {
 			case e.Waiting < 0:
@@ -332,6 +360,18 @@ func evalEngine(e Engine, now time.Time, t Thresholds,
 // NoStreak is a Stall's answer to its first read, which has nothing to compare
 // with.
 const NoStreak = -1
+
+// Calm counts the good reads in a row of a level, one of Engine.Pressure or
+// the host's Thermal: a bad one starts over, an unread one ("") changes nothing.
+func Calm(streak int, level string) int {
+	switch level {
+	case "":
+		return streak
+	case "soft", "warning", "hard", "critical":
+		return 0
+	}
+	return streak + 1
+}
 
 // Stall counts reads in which requests were waiting and none completed.
 type Stall struct {

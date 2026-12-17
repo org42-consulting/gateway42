@@ -179,6 +179,8 @@ alert reads "oMLX is stopped (by the admin, 10:00)" as a warning instead of "not
 Thresholds live in settings and are editable on a new Alerts card on the Settings page. An alert keeps
 its key, so memory going from warning to critical is one event whose severity rose. A reading that
 could not be taken leaves the alert as it was.
+A reading that hovers at its limit stays one event (built after the phase 1 review): memory and disk
+clear two points below the limit, memory pressure and thermal after four good reads in a row.
 
 ### Alert events (new table `alert_events`)
 

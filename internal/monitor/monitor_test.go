@@ -828,3 +828,36 @@ func TestUnreadProbeChangesNothing(t *testing.T) {
 		t.Errorf("the last good probe is gone: %+v", got)
 	}
 }
+
+func TestHoveringReadingIsOneEvent(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	m := newMon(fs, b, clk)
+	set := func(mem int64, thermal, pressure string) {
+		b.mu.Lock()
+		b.host.MemUsed, b.host.Thermal = mem, thermal
+		b.mu.Unlock()
+		r := running()
+		r.Pressure = pressure
+		b.set(1, r)
+	}
+	for i := 0; i < 40; i++ {
+		if i%2 == 0 {
+			set(91, "warning", "soft")
+		} else {
+			set(89, "nominal", "ok")
+		}
+		m.Tick(context.Background())
+		clk.advance(15 * time.Second)
+	}
+	families := []alert.Family{{Key: alert.KeyMemory, Subject: "host"}, {Key: alert.KeyThermal, Subject: "host"}, {Key: alert.KeyPressure, Subject: "engine:1"}}
+	for _, f := range families {
+		if got := fs.find(f.Key, f.Subject); len(got) != 1 {
+			t.Errorf("%s: %d events in ten minutes of hovering, want 1", f.Key, len(got))
+		}
+	}
+	set(60, "nominal", "ok")
+	tickEvery(m, clk, 4)
+	if s := openKeys(m.Latest()); s != "" {
+		t.Errorf("a minute of good readings later %q is still open", s)
+	}
+}

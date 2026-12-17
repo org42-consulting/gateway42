@@ -924,10 +924,10 @@ While gateway42 runs, it reads every engine and the Mac it runs on every 15 seco
 anyone has the console open. Those readings feed three places:
 
 - **The dashboard** opens with one sentence: *Everything is running*, or the worst open alert and since
-  when. Below it: the Mac's memory and today's tokens and requests (images made, once the box has made
-  one), what needs attention with the one action that helps, what happened since your last visit, and
-  every engine. An oMLX engine on this Mac that is down gets a **Start** button. An open page refreshes
-  every 30 seconds. The number beside *Dashboard* in the sidebar is the count of open alerts.
+  when. It says so only when every engine answered the last check. Below it: the Mac's memory and today's tokens and requests (images made, once the box has made
+  one), what needs attention with the one action that helps, what happened since your last visit (loads
+  less than 30 minutes apart are one visit), and every engine. An oMLX engine on this Mac that is down gets a **Start** button. An open page refreshes
+  every 30 seconds, and says so when gateway42 itself stops answering. The number beside *Dashboard* in the sidebar is the count of open alerts.
 - **The System page** (`/admin/system`) shows processor, graphics, memory, disk and thermal state now,
   24-hour and 7-day charts of them and of each engine's active requests, model memory and generation
   speed, and every alert of the last 90 days, filtered by subject and severity.
@@ -948,11 +948,14 @@ anyone has the console open. Those readings feed three places:
 | Token quota | A client has used 90% of its daily quota, or all of it | Warning |
 
 An alert stays one line in the history from when it starts until it clears, also when it gets worse in
-between. Alerts are shown in the console only; nothing is sent by email or to another system.
+between. A reading that hovers at its limit does not start a new one each time: memory and disk clear two
+points below the limit, memory pressure and throttling after four good checks in a row. Alerts are shown in the console only; nothing is sent by email or to another system.
 
 A reading that fails is shown as *not available* and breaks the line in a chart. It never raises an
 alert and never clears one. When gateway42 itself was not running, or the Mac slept, the history says
-so, and the alerts that were open end there: nobody was looking, so nobody knows when they cleared.
+so, and the alerts that were open end there: nobody was looking, so nobody knows when they cleared. When
+the readings could not be saved for a while, the history says that too. A stop, start or restart from the
+console is not an outage, unless the engine still does not answer when the wait for it is over.
 
 Readings are kept for 7 days and alerts for 90. *Reset System* leaves both alone.
 
@@ -1098,7 +1101,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `tools_test.go` | Message fields kept through sanitising (tool calls, tool results, truncation only when `GW42_MAX_INPUT_LENGTH` is set). |
 | `download_csrf_test.go` | A model download — a GET, so outside the CSRF middleware — is refused without the session's token; the old Ollama admin routes no longer route. |
 | `alert_test.go` (`internal/alert`) | Every alert rule at and around its limit, and that a reading nobody could take leaves its alert as it was. |
-| `monitor_test.go`, `diff_test.go` (`internal/monitor`) | One event per alert from start to end, the gap after a sleep or a restart, a stop from the console told from an outage, and a database that cannot be written. |
+| `monitor_test.go`, `sleep_test.go`, `diff_test.go` (`internal/monitor`) | One event per alert from start to end, the gap after a sleep or a restart, a stop, start or restart from the console told from an outage, readings that hover at a limit, probes without an answer, and a database that cannot be written. |
 | `dailycheck_test.go`, `dashboard_check_test.go` | The dashboard's headline, actions and timeline; the 30-second refresh keeping the timeline the page opened with; the sidebar's count. |
 | `system_test.go`, `svgchart_test.go`, `alert_settings_test.go` | The System page's readings, periods and filters; charts that break where nothing is known; the limits on the Settings page. |
 | `metrics_auth_test.go` | `/metrics` access by admin session and by `GW42_METRICS_TOKEN`, and that an unset token is not an open door. |

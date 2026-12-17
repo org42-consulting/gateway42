@@ -367,3 +367,80 @@ func TestSpanWithinOneMinuteShowsOneTime(t *testing.T) {
 		t.Errorf("a minute later: %q, want 10:02–10:03", got)
 	}
 }
+
+// Before an alert fires, or when the engine could not be read, the headline
+// must not say that everything runs above a line that says it does not.
+func TestDailyCheckHeadlineNeedsEveryEngineRunning(t *testing.T) {
+	unread := runningOMLX()
+	unread.Reading.State = ""
+	for _, c := range []struct {
+		name    string
+		engines []monitor.EngineStatus
+		want    string
+	}{
+		{"one failed check", []monitor.EngineStatus{downStatus(localOMLX, at(15, 10, 1), brewLoaded)}, "oMLX did not answer the last check."},
+		{"not read", []monitor.EngineStatus{unread}, "oMLX could not be checked just now."},
+		{"down before unread", []monitor.EngineStatus{unread, downStatus(localOMLX, at(15, 10, 1), brewLoaded)}, "oMLX did not answer the last check."},
+		{"none set up", nil, "No engine is set up yet."},
+	} {
+		in := healthy()
+		in.Snap.Engines = c.engines
+		if got := buildDailyCheck(in).Headline; got != c.want {
+			t.Errorf("%s: Headline = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestDailyCheckIsNoAllClearWhenTheReadingsAreOld(t *testing.T) {
+	in := healthy()
+	in.Interval = 15 * time.Second
+	in.Snap.At = dcNow.Add(-10 * time.Minute)
+	c := buildDailyCheck(in)
+	if want := "Nothing was checked since " + in.Snap.At.In(dcLoc).Format("15:04") + "."; c.Headline != want {
+		t.Errorf("Headline = %q, want %q", c.Headline, want)
+	}
+	if c.StaleNote == "" {
+		t.Error("no note that the figures are old")
+	}
+	in.Snap.Open = []store.AlertEvent{event("disk", "host", "warning", "Disk 96% full", at(15, 10, 0), time.Time{})}
+	if c := buildDailyCheck(in); c.Headline != "Disk 96% full since 10:00." || c.StaleNote == "" {
+		t.Errorf("with an alert open: Headline %q, StaleNote %q; want the alert and the note", c.Headline, c.StaleNote)
+	}
+}
+
+// An event that eased before it ended is listed as bad as it got.
+func TestDailyCheckTimelineShowsThePeak(t *testing.T) {
+	in := healthy()
+	e := event("memory", "host", "warning", "System memory 91% used", at(15, 9, 0), at(15, 9, 30))
+	e.Peak = "critical"
+	in.Events = []store.AlertEvent{e}
+	if got := buildDailyCheck(in).Since.Items[0].Severity; got != "critical" {
+		t.Errorf("severity = %q, want the peak, critical", got)
+	}
+}
+
+func TestDailyCheckCutTimelineKeepsTheWorst(t *testing.T) {
+	in := healthy()
+	for i := 0; i < 25; i++ {
+		in.Events = append(in.Events, event("pressure", "engine:1", "warning", fmt.Sprintf("w%d", i), dcNow.Add(-time.Duration(i)*time.Minute), dcNow))
+	}
+	in.Events = append(in.Events, event("engine-down", "engine:1", "critical", "oMLX is not answering", dcNow.Add(-time.Hour), dcNow.Add(-50*time.Minute)))
+	s := buildDailyCheck(in).Since
+	if len(s.Items) != 20 || s.More != 6 {
+		t.Fatalf("%d items, %d more; want 20 and 6", len(s.Items), s.More)
+	}
+	if s.Items[19].Text != "oMLX is not answering" {
+		t.Errorf("the outage was cut: the last item is %+v", s.Items[19])
+	}
+	if s.Items[0].Text != "w0" || s.Items[18].Text != "w18" {
+		t.Errorf("items run from %q to %q, want the newest first", s.Items[0].Text, s.Items[18].Text)
+	}
+}
+
+func TestDailyCheckUnreadTimelineSaysSo(t *testing.T) {
+	in := healthy()
+	in.EventsErr = true
+	if !buildDailyCheck(in).Since.Unread {
+		t.Error("a timeline that could not be read passes for an empty one")
+	}
+}

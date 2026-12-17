@@ -22,6 +22,7 @@ import (
 type SystemData struct {
 	BaseData
 	Now       []SystemTile
+	CheckedAt string // when the readings are from; "" before the first
 	StaleNote string
 
 	Range      string // "24h" or "7d"
@@ -89,6 +90,9 @@ func (ws *Server) handleSystemPage(w http.ResponseWriter, r *http.Request) {
 		StaleNote: staleNote(snap.At, interval, now, time.Local),
 		Range:     r.URL.Query().Get("range"),
 		Subjects:  []SubjectOption{{alert.SubjectHost, "This Mac"}, {alert.SubjectGateway, "gateway42"}},
+	}
+	if !snap.At.IsZero() {
+		d.CheckedAt = when(snap.At, now, time.Local)
 	}
 	if _, ok := systemRanges[d.Range]; !ok {
 		d.Range = "24h"

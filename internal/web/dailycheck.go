@@ -45,6 +45,8 @@ type SinceVisit struct {
 	Label string
 	Items []TimelineItem
 	More  int // events beyond the ones listed
+	// Unread: the history could not be read, which is not an empty one.
+	Unread bool
 }
 
 // EngineCard is one engine at a glance.
@@ -57,6 +59,7 @@ type EngineCard struct {
 type DailyCheck struct {
 	Ready          bool // false before the monitor's first tick
 	Headline, Lede string
+	CheckedAt      string // when the readings are from; "" before the first
 	StaleNote      string // set when the readings are older than two ticks
 	VisitFrom      string // the previous visit (RFC 3339) the refresh sends back; "" on the first
 	AlertCount     int    // open warnings and criticals, as the nav badge counts them
@@ -69,8 +72,10 @@ type DailyCheck struct {
 
 type dailyInput struct {
 	Snap       monitor.Snapshot
+	Interval   time.Duration      // between two checks
 	Events     []store.AlertEvent // AlertEvents{From: From, To: Now}, newest first
-	From       time.Time          // the previous visit, or Now−24h on the first
+	EventsErr  bool
+	From       time.Time // the previous visit, or Now−24h on the first
 	FirstVisit bool
 	Counts     store.DayCounts
 	CountsOK   bool
@@ -79,8 +84,12 @@ type dailyInput struct {
 	Thresholds alert.Thresholds // for the memory figure's colour
 }
 
-// lastVisitKey is the setting that remembers the previous full dashboard load.
-const lastVisitKey = "dashboard_last_visit"
+// The settings that remember the latest full dashboard load, and where the
+// timeline of the visit it belongs to starts.
+const (
+	lastVisitKey  = "dashboard_last_visit"
+	visitStartKey = "dashboard_visit_start"
+)
 
 // sinceLimit is how many timeline items the dashboard lists.
 const sinceLimit = 20
@@ -95,6 +104,8 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 	if !c.Ready {
 		return c
 	}
+	c.CheckedAt = when(in.Snap.At, in.Now, in.Loc)
+	c.StaleNote = staleNote(in.Snap.At, in.Interval, in.Now, in.Loc)
 	engines := map[int]monitor.EngineStatus{}
 	for _, e := range in.Snap.Engines {
 		engines[e.Config.ID] = e
@@ -115,9 +126,13 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 	})
 	c.AlertCount = len(open)
 	c.AlertCritical = len(open) > 0 && open[0].Severity == alert.Critical.String()
-	c.Headline = "Everything is running."
-	if len(open) > 0 {
+	switch {
+	case len(open) > 0:
 		c.Headline = headline(open[0], in.Now, in.Loc)
+	case c.StaleNote != "":
+		c.Headline = "Nothing was checked since " + c.CheckedAt + "."
+	default:
+		c.Headline = allClear(in.Snap.Engines)
 	}
 	for _, e := range open {
 		c.Attention = append(c.Attention, AttentionItem{
@@ -134,6 +149,27 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 		c.Engines = append(c.Engines, engineCard(e, in.Now, in.Loc))
 	}
 	return c
+}
+
+// allClear is the headline while no alert is open. An engine can be silent
+// before its alert fires, or not have been read: then not everything runs.
+func allClear(engines []monitor.EngineStatus) string {
+	if len(engines) == 0 {
+		return "No engine is set up yet."
+	}
+	unread := ""
+	for _, e := range engines {
+		switch e.Reading.State {
+		case "down":
+			return e.Config.Name + " did not answer the last check."
+		case "":
+			unread = e.Config.Name
+		}
+	}
+	if unread != "" {
+		return unread + " could not be checked just now."
+	}
+	return "Everything is running."
 }
 
 // headline is the alert as a sentence, with the time it started unless its text
@@ -292,24 +328,44 @@ func figures(in dailyInput) []Figure {
 }
 
 func sinceVisit(in dailyInput) SinceVisit {
-	s := SinceVisit{Label: "In the last 24 hours"}
+	s := SinceVisit{Label: "In the last 24 hours", Unread: in.EventsErr}
 	if !in.FirstVisit {
 		s.Label = "Since your last visit (" + in.From.In(in.Loc).Format("Mon 2 Jan, 15:04") + ")"
 	}
-	for i, e := range in.Events {
-		if i == sinceLimit {
-			s.More = len(in.Events) - sinceLimit
-			break
-		}
+	listed := worst(in.Events, sinceLimit)
+	s.More = len(in.Events) - len(listed)
+	for _, e := range listed {
 		s.Items = append(s.Items, timelineItem(e, in.Now, in.Loc))
 	}
 	return s
 }
 
-// timelineItem is an event as the timelines list it: when it was, and what,
-// with how it ended when that was not simply that it cleared.
+// worst is the n events that got worst, the newer first among equals, in the
+// order they came: a run of warnings must not push an outage off the page.
+func worst(events []store.AlertEvent, n int) []store.AlertEvent {
+	if len(events) <= n {
+		return events
+	}
+	order := make([]int, len(events))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return alert.ParseSeverity(events[order[i]].Peak) > alert.ParseSeverity(events[order[j]].Peak)
+	})
+	order = order[:n]
+	sort.Ints(order)
+	out := make([]store.AlertEvent, n)
+	for i, k := range order {
+		out[i] = events[k]
+	}
+	return out
+}
+
+// timelineItem is an event as the timelines list it: when it was, how bad it
+// got, and what, with how it ended when that was not simply that it cleared.
 func timelineItem(e store.AlertEvent, now time.Time, loc *time.Location) TimelineItem {
-	it := TimelineItem{When: when(e.StartedAt, now, loc), Text: e.Text, Severity: e.Severity}
+	it := TimelineItem{When: when(e.StartedAt, now, loc), Text: e.Text, Severity: e.Peak}
 	if !e.ClearedAt.IsZero() {
 		it.When = span(e.StartedAt, e.ClearedAt, now, loc)
 		switch e.Ended {

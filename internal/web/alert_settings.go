@@ -49,9 +49,9 @@ func (f AlertField) parse(s string) (float64, bool) {
 // alertFields is the card, in order, with t's values.
 func alertFields(t alert.Thresholds) []AlertField {
 	return []AlertField{
-		{"mem_warn_pct", "Memory warning", "Warn when the Mac's memory is this full.", "%", 1, 100, false, t.MemWarnPct},
+		{"mem_warn_pct", "Memory warning", "Warn when the Mac's memory is this full, until it is 2 points below.", "%", 1, 100, false, t.MemWarnPct},
 		{"mem_crit_pct", "Memory critical", "At or above the warning.", "%", 1, 100, false, t.MemCritPct},
-		{"disk_warn_pct", "Disk warning", "Warn when the startup disk is this full.", "%", 1, 100, false, t.DiskWarnPct},
+		{"disk_warn_pct", "Disk warning", "Warn when the startup disk is this full, until it is 2 points below.", "%", 1, 100, false, t.DiskWarnPct},
 		{"quota_warn_pct", "Quota warning", "Warn when a client has used this much of its daily tokens.", "%", 1, 100, false, t.QuotaWarnPct},
 		{"down_after_polls", "Checks before an engine is down", "More checks ignore short hiccups but report an outage later.", "checks", 1, 20, true, float64(t.DownAfter)},
 		{"stall_after_polls", "Checks before a queue is stuck", "Requests are waiting and none finish for this many checks.", "checks", 1, 20, true, float64(t.StallAfter)},

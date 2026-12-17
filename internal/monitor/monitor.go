@@ -103,6 +103,7 @@ type engineState struct {
 	downSince  time.Time
 	stall      alert.Stall
 	waitStreak int
+	calm       int // good pressure reads in a row
 	supervisor *host.Service
 }
 
@@ -125,6 +126,7 @@ type Monitor struct {
 	lastTick    time.Time
 	resumed     bool // the last run's final sample was looked up
 	engines     map[int]*engineState
+	thermalCalm int
 	failedSince time.Time // first failed save of the current streak
 	pause       *pause    // not saved yet
 
@@ -288,6 +290,8 @@ func (m *Monitor) tick(ctx context.Context) {
 	if rd.hasHost {
 		h := rd.host
 		in.Host = &h
+		m.thermalCalm = alert.Calm(m.thermalCalm, h.Thermal)
+		in.ThermalCalm = m.thermalCalm
 	}
 	for _, q := range rd.quotas {
 		in.Quotas = append(in.Quotas, alert.Quota{Client: q.Name, Limit: q.Limit, Used: q.Used})
@@ -302,6 +306,7 @@ func (m *Monitor) tick(ctx context.Context) {
 			m.engines[c.ID] = st
 		}
 		r := rd.engines[i]
+		st.calm = alert.Calm(st.calm, r.Pressure)
 		wasDown := !st.downSince.IsZero()
 		switch r.State {
 		case "running", "auth":
@@ -332,7 +337,7 @@ func (m *Monitor) tick(ctx context.Context) {
 		in.Engines = append(in.Engines, alert.Engine{
 			Subject: alert.EngineSubject(c.ID), Name: c.Name, IsOMLX: c.Type == engine.TypeOMLX,
 			State: r.State, Fails: st.fails, DownSince: st.downSince, StoppedAt: stoppedAt,
-			Pressure: r.Pressure, Waiting: r.Waiting, WaitStreak: st.waitStreak,
+			Pressure: r.Pressure, PressureCalm: st.calm, Waiting: r.Waiting, WaitStreak: st.waitStreak,
 			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: probed,
 		})
 		statuses[i] = EngineStatus{Config: c, Reading: r, DownSince: st.downSince, StoppedAt: stoppedAt, Supervisor: st.supervisor}
@@ -351,7 +356,6 @@ func (m *Monitor) tick(ctx context.Context) {
 		}
 	}
 
-	res := alert.Evaluate(in, th)
 	var hostSample *store.HostSample
 	if rd.hasHost {
 		h := rd.host
@@ -369,7 +373,13 @@ func (m *Monitor) tick(ctx context.Context) {
 		return
 	}
 
-	d := m.diff(open, res, ids, now)
+	if m.pause == nil { // after a pause nothing carries over
+		in.Open = make(map[alert.Family]bool, len(open))
+		for _, e := range open {
+			in.Open[alert.Family{Key: e.Key, Subject: e.Subject}] = true
+		}
+	}
+	d := m.diff(open, alert.Evaluate(in, th), ids, now)
 	if err := m.o.Store.SaveTick(hostSample, samples, d); err != nil {
 		m.saveFailed(now, err)
 		snap.Open = append(applyDiff(open, d), m.storageEvent(err))

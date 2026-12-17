@@ -377,3 +377,29 @@ func TestTooFewReadsDecideNothing(t *testing.T) {
 		}
 	}
 }
+
+// An open memory or disk alert ends two points below its limit, so a reading
+// that hovers there is one alert and not a hundred.
+func TestAlertEndsBelowItsLimit(t *testing.T) {
+	open := map[Family]bool{{KeyMemory, SubjectHost}: true, {KeyDisk, SubjectHost}: true}
+	for _, c := range []struct {
+		mem, disk int64
+		open      map[Family]bool
+		want      string
+	}{
+		{89, 94, nil, ""},
+		{90, 95, nil, "memory,disk"},
+		{89, 94, open, "memory,disk"},
+		{88, 93, open, "memory,disk"},
+		{87, 92, open, ""},
+	} {
+		got := Evaluate(Input{Now: now, Host: mac(c.mem, c.disk), Open: c.open}, Thresholds{})
+		if keys(got) != c.want {
+			t.Errorf("memory %d%%, disk %d%%, open %v: alerts %q, want %q", c.mem, c.disk, c.open != nil, keys(got), c.want)
+		}
+	}
+	got := Evaluate(Input{Now: now, Host: mac(89, 50), Open: open}, Thresholds{})
+	if len(got.Alerts) != 1 || got.Alerts[0].Severity != Warning || got.Alerts[0].Text != "System memory 89% used" {
+		t.Errorf("just under the limit = %+v, want a warning with the current figure", got.Alerts)
+	}
+}

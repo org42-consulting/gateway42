@@ -37,7 +37,8 @@
     <p>
         The first line says whether everything is running, or names the worst problem and since when. Below it are
         the Mac's memory and today's tokens and requests, what needs attention and what you can do about it, what
-        happened since your last visit, and every engine. An open page refreshes every 30 seconds. The number beside
+        happened since your last visit, and every engine. Opening the page again within 30 minutes is the same visit.
+        An open page refreshes every 30 seconds, and says so when Gateway42 itself stops answering. The number beside
         <em>Dashboard</em> in the sidebar counts the open alerts. What each alert means is under
         <a class="link" href="#help-alerts">Alerts</a>.
     </p>
@@ -231,6 +232,8 @@
         Gateway42 reads the engines and this Mac every 15 seconds, also when nobody has the console open. The
         <strong>System</strong> page shows the latest readings, charts of the last 24 hours or 7 days, and every alert of the
         last 90 days. A gap in a chart means nothing was read then, for example because Gateway42 was not running.
+        An alert about memory, disk or heat clears a little after its limit is behind it, so that a reading that
+        hovers there is one alert and not many.
     </p>
     <p>
         A dot is critical and a triangle is a warning. Change the limits on the
@@ -250,7 +253,7 @@
             <tr><td>Disk</td><td>The startup disk is nearly full. Downloads and logs may fail.</td><td>Delete models you do not use, or free space elsewhere.</td></tr>
             <tr><td>thermal throttling</td><td>The Mac is hot and slows itself down.</td><td>Check that air can flow around it. It ends on its own when the load drops.</td></tr>
             <tr><td>daily token quota</td><td>A client is close to its daily budget, or over it and refused until 00:00 UTC.</td><td>Raise its quota on the <em>Clients</em> page, or let it wait.</td></tr>
-            <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but there is no history.</td><td>Check the disk space and the system log on the <em>Logs</em> page.</td></tr>
+            <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but alerts from this time may be missing from the history.</td><td>Check the disk space and the system log on the <em>Logs</em> page.</td></tr>
         </tbody>
     </table>
 </div>

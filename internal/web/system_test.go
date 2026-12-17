@@ -119,6 +119,24 @@ func TestSystemPageRangeAndFilters(t *testing.T) {
 	}
 }
 
+// The refresh swaps in the open alerts beside the badge that counts them; the
+// filter form is not part of that.
+func TestSystemPageRefreshesOpenAlerts(t *testing.T) {
+	b := newMonBox()
+	b.host.MemUsed = 92 * gib
+	body := systemSetup(t, b)("")
+	open := regexp.MustCompile(`(?s)<div id="sys-open">.*?</div>`).FindString(body)
+	if !strings.Contains(open, "System memory 92% used") {
+		t.Errorf("the open alerts are not in #sys-open: %q", open)
+	}
+	if strings.Contains(open, "<form") {
+		t.Error("the filter form would be swapped away while in use")
+	}
+	if !strings.Contains(body, "'sys-live', 'sys-open', 'nav-alerts'") {
+		t.Error("the refresh does not swap #sys-open")
+	}
+}
+
 func TestSystemPageNavAndAdminOnly(t *testing.T) {
 	_, r, _ := dashSetup(t, newMonBox())
 	body := serve(r, adminGet(t, "/admin/system")).Body.String()

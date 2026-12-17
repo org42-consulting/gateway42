@@ -3441,6 +3441,7 @@ label.search-label {
 
 .sys-now .dc-stale {
     margin: 0;
+    color: var(--gw-warn); /* .card p would win */
 }
 
 .hl-tile.is-warn .ov-value {

@@ -123,9 +123,11 @@ func (ws *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Admin panel ──────────────────────────────────
 
+// visitGap: dashboard loads closer together than this are one visit.
+const visitGap = 30 * time.Minute
+
 // handleAdminPanel renders the dashboard: the daily check, then the token
-// tables. Only this full page load moves "your last visit" on; the live
-// refresh reads it.
+// tables. Only this full page load moves "your last visit" on.
 func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -142,14 +144,7 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now()
-	visit, _, err := ws.store.Setting(lastVisitKey)
-	if err != nil {
-		slog.Warn("dashboard: last visit not read", "err", err)
-	}
-	check := ws.dailyCheck(now, visit)
-	if err := ws.store.SetSetting(lastVisitKey, now.Format(time.RFC3339)); err != nil {
-		slog.Warn("dashboard: last visit not saved", "err", err)
-	}
+	check := ws.dailyCheck(now, ws.visit(now))
 
 	// Window comes from a query-string link, so it is validated against
 	// usageWindows rather than parsed — the value reaches a SQL comparison.
@@ -182,6 +177,31 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// visit records a full load of the dashboard and returns where its timeline
+// starts: the last load of the visit before, or "" on the first visit. A
+// reload or a usage link stays in the same visit and keeps its timeline.
+func (ws *Server) visit(now time.Time) string {
+	read := func(key string) string {
+		v, _, err := ws.store.Setting(key)
+		if err != nil {
+			slog.Warn("dashboard: last visit not read", "err", err)
+		}
+		return v
+	}
+	save := func(key, v string) {
+		if err := ws.store.SetSetting(key, v); err != nil {
+			slog.Warn("dashboard: last visit not saved", "err", err)
+		}
+	}
+	last := read(lastVisitKey)
+	save(lastVisitKey, now.Format(time.RFC3339))
+	if t, err := time.Parse(time.RFC3339, last); err == nil && now.Sub(t) < visitGap {
+		return read(visitStartKey)
+	}
+	save(visitStartKey, last)
+	return last
+}
+
 // handleAdminPanelLive is the daily check alone, for the dashboard's 30 s
 // refresh. It never moves the last visit, and the page says where its timeline
 // starts (?since=): the stored visit is already this page's own load.
@@ -195,23 +215,22 @@ func (ws *Server) handleAdminPanelLive(w http.ResponseWriter, r *http.Request) {
 
 // dailyCheck builds the daily check from the monitor's latest readings, the
 // alert timeline since visit (RFC 3339; the last 24 hours when it is empty,
-// unreadable or not in the past) and today's request log. Anything it cannot read is said to be not available; it never waits on an
-// engine.
+// unreadable or not in the past) and today's request log. Anything it cannot
+// read is said to be not available; it never waits on an engine.
 func (ws *Server) dailyCheck(now time.Time, visit string) DailyCheck {
 	in := dailyInput{Now: now, Loc: time.Local, FirstVisit: true, From: now.Add(-24 * time.Hour),
 		Thresholds: monitor.LoadThresholds(ws.store)}
 	if t, err := time.Parse(time.RFC3339, visit); err == nil && t.Before(now) {
 		in.FirstVisit, in.From = false, t
 	}
-	var interval time.Duration
 	if ws.monitor != nil {
-		in.Snap, interval = ws.monitor.Latest(), ws.monitor.Interval()
+		in.Snap, in.Interval = ws.monitor.Latest(), ws.monitor.Interval()
 	}
 	events, err := ws.store.AlertEvents(store.AlertQuery{From: in.From, To: now})
 	if err != nil {
 		slog.Error("dashboard: alert events", "err", err)
 	}
-	in.Events = events
+	in.Events, in.EventsErr = events, err != nil
 
 	y, m, d := now.In(in.Loc).Date()
 	counts, err := ws.store.CountsSince(time.Date(y, m, d, 0, 0, 0, 0, in.Loc))
@@ -225,7 +244,6 @@ func (ws *Server) dailyCheck(now time.Time, visit string) DailyCheck {
 	if !in.FirstVisit {
 		c.VisitFrom = visit
 	}
-	c.StaleNote = staleNote(in.Snap.At, interval, now, in.Loc)
 	return c
 }
 
