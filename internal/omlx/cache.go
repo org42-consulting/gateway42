@@ -49,6 +49,17 @@ func withLastGood(o, last Overview) Overview {
 // holds an expired Overview, after staleGrace; then it answers with the
 // cached Overview or, with none, a "timed out" one.
 func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter) Overview {
+	return c.get(ctx, id, name, a, true)
+}
+
+// Read is Get without the stale grace: when the cached Overview has expired it
+// waits for the new one until ctx ends. The monitor reads through it, so a
+// slow engine does not make every reading the previous tick's.
+func (c *Cache) Read(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter) Overview {
+	return c.get(ctx, id, name, a, false)
+}
+
+func (c *Cache) get(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter, useGrace bool) Overview {
 	c.mu.Lock()
 	if o, ok := c.entries[id]; ok && !c.expired[id] && time.Since(o.FetchedAt) < c.ttl {
 		c.mu.Unlock()
@@ -80,7 +91,7 @@ func (c *Cache) Get(ctx context.Context, id int, name string, a *engine.OpenAICo
 	c.mu.Unlock()
 
 	var grace <-chan time.Time
-	if haveStale {
+	if useGrace && haveStale {
 		t := time.NewTimer(staleGrace)
 		defer t.Stop()
 		grace = t.C

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gateway42/internal/engine"
+	"gateway42/internal/monitor"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -169,6 +170,29 @@ func TestServiceStopWaitsForDown(t *testing.T) {
 	rec := serve(r, adminPost(t, "/admin/engines/1/service/stop", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "stopped") || !strings.Contains(rec.Body.String(), "until") {
 		t.Errorf("stop: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestServiceStopRecordsAdminStop(t *testing.T) {
+	var up atomic.Bool
+	up.Store(true)
+	f := &svcRunner{after: func(cmd string) {
+		starting := strings.HasSuffix(cmd, " start omlx")
+		go func() { time.Sleep(50 * time.Millisecond); up.Store(starting) }()
+	}}
+	ws, r := serviceSetup(t, svcOMLX(t, &up).URL, f, "")
+	ws.monitor = monitor.New(monitor.Options{Store: st, Interval: 15 * time.Second})
+	if rec := serve(r, adminPost(t, "/admin/engines/1/service/stop", nil)); rec.Code != 200 {
+		t.Fatalf("stop: %d %s", rec.Code, rec.Body)
+	}
+	if raw, _, _ := st.Setting("monitor_admin_stops"); !strings.Contains(raw, `"1":`) {
+		t.Errorf("after a stop, admin stops = %q; want engine 1 listed", raw)
+	}
+	if rec := serve(r, adminPost(t, "/admin/engines/1/service/start", nil)); rec.Code != 200 {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	if raw, _, _ := st.Setting("monitor_admin_stops"); strings.Contains(raw, `"1":`) {
+		t.Errorf("after a start, admin stops = %q; want engine 1 gone", raw)
 	}
 }
 

@@ -15,7 +15,7 @@ const testKey = "sk-omlx-main"
 // Payload shapes recorded from oMLX 0.7.3 (trimmed to the fields used).
 const (
 	statusJSON = `{"status":"ok","version":"0.7.3","uptime_seconds":273600,"models_loaded":2,
-		"active_requests":2,"waiting_requests":1,"cache_efficiency":63.0,
+		"total_requests":1234,"active_requests":2,"waiting_requests":1,"cache_efficiency":63.0,
 		"avg_prefill_tps":820.5,"avg_generation_tps":41.2,
 		"model_memory_used":27000000000,"model_memory_max":50000000000}`
 	activityJSON = `{"active_models":{"models":[

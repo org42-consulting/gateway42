@@ -322,6 +322,30 @@ func portOwner(ctx context.Context, r Runner, port int) (string, int) {
 	return cmd, pid
 }
 
+// PortOf is the TCP port of an engine's base URL. Like the adapter, it reads a
+// URL without a scheme as http; a URL without a port means the scheme's
+// default; anything unreadable falls back to oMLX's default, 8000.
+func PortOf(baseURL string) int {
+	raw := strings.TrimSpace(baseURL)
+	if raw == "" {
+		return 8000
+	}
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 8000
+	}
+	if n, err := strconv.Atoi(u.Port()); err == nil {
+		return n
+	}
+	if u.Scheme == "https" {
+		return 443
+	}
+	return 80
+}
+
 // IsLocalURL reports whether raw points at this machine. Only then may the
 // gateway act on the local oMLX service for it.
 func IsLocalURL(raw string) bool {

@@ -20,6 +20,7 @@ import (
 	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
+	"gateway42/internal/monitor"
 	"gateway42/internal/omlx"
 	"gateway42/internal/store"
 
@@ -45,6 +46,12 @@ type Options struct {
 	// request, so an edit shows on the next reload with no rebuild.
 	// Development only.
 	DevDir string
+
+	// OMLX is the oMLX overview cache, shared with the monitor; nil makes a
+	// 2 s one of its own. Monitor is the background monitor; nil (tests) means
+	// pages that read it say "Reading the box…".
+	OMLX    *omlx.Cache
+	Monitor *monitor.Monitor
 }
 
 // Server is the admin console.
@@ -65,6 +72,8 @@ type Server struct {
 	// omlx caches each oMLX engine's live overview for the Engines page and
 	// the dashboard tile (2s, so many open pages cost oMLX one round).
 	omlx *omlx.Cache
+	// monitor is the background monitor (nil in most tests).
+	monitor *monitor.Monitor
 	// loads runs oMLX model loads in the background for the Models tab.
 	loads *loadTracker
 
@@ -93,12 +102,16 @@ func New(opts Options) *Server {
 		staticFS:   opts.Static,
 		imageFS:    opts.Images,
 		devDir:     opts.DevDir,
-		omlx:       omlx.NewCache(2 * time.Second),
+		omlx:       opts.OMLX,
+		monitor:    opts.Monitor,
 		loads:      newLoadTracker(),
 		runner:     host.Exec,
 		svcWait:    60 * time.Second,
 		svcTick:    500 * time.Millisecond,
 		svc:        newServiceState(),
+	}
+	if ws.omlx == nil {
+		ws.omlx = omlx.NewCache(2 * time.Second)
 	}
 	ws.initTemplates()
 	return ws

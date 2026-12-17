@@ -12,10 +12,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -101,29 +99,8 @@ func (ws *Server) serviceTarget(w http.ResponseWriter, r *http.Request) (int, *e
 	return id, a, true
 }
 
-// portOf is the TCP port of an engine's base URL. Like the adapter, it reads
-// a URL without a scheme as http; a URL without a port means the scheme's
-// default; anything unreadable falls back to oMLX's default, 8000.
-func portOf(baseURL string) int {
-	raw := strings.TrimSpace(baseURL)
-	if raw == "" {
-		return 8000
-	}
-	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
-		raw = "http://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return 8000
-	}
-	if n, err := strconv.Atoi(u.Port()); err == nil {
-		return n
-	}
-	if u.Scheme == "https" {
-		return 443
-	}
-	return 80
-}
+// portOf is the TCP port of an engine's base URL (see host.PortOf).
+func portOf(baseURL string) int { return host.PortOf(baseURL) }
 
 // omlxUp reports whether engine a answers /health.
 func omlxUp(ctx context.Context, a *engine.OpenAICompatAdapter) bool {
@@ -427,6 +404,16 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpx.JSON(w, http.StatusBadGateway, actionResult{Message: err.Error()})
 		return
+	}
+	// The monitor tells a stop made here from an outage. It is recorded as
+	// soon as launchd took the command: a stop whose wait times out is still
+	// the admin's, and a start that never comes up is an outage.
+	if ws.monitor != nil {
+		if verb == "stop" {
+			ws.monitor.RecordAdminStop(id)
+		} else {
+			ws.monitor.ClearAdminStop(id)
+		}
 	}
 
 	wantUp := verb != "stop"

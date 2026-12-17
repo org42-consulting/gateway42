@@ -71,11 +71,12 @@ type Overview struct {
 	Version       string    `json:"version"`
 	UptimeSeconds float64   `json:"uptime_seconds"`
 
-	Active     int     `json:"active"`
-	Waiting    int     `json:"waiting"`
-	GenTPS     float64 `json:"gen_tps"`     // average since server start
-	PrefillTPS float64 `json:"prefill_tps"` // average since server start
-	CachePct   float64 `json:"cache_pct"`   // 0-100, average since server start
+	TotalRequests int64   `json:"total_requests"` // completed since the server started; 0 when unread
+	Active        int     `json:"active"`
+	Waiting       int     `json:"waiting"`
+	GenTPS        float64 `json:"gen_tps"`     // average since server start
+	PrefillTPS    float64 `json:"prefill_tps"` // average since server start
+	CachePct      float64 `json:"cache_pct"`   // 0-100, average since server start
 	// RatesKnown is set when the engine reported the three figures above.
 	// oMLX averages them since it started; an OpenAI-compatible engine
 	// over its recent requests (Turns.Count).
@@ -232,6 +233,7 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 		o.RatesKnown = true
 		o.Version, o.UptimeSeconds = st.Version, st.UptimeSeconds
 		o.Active, o.Waiting = st.ActiveRequests, st.WaitingRequests
+		o.TotalRequests = int64(st.TotalRequests)
 		o.GenTPS, o.PrefillTPS, o.CachePct = st.AvgGenerationTPS, st.AvgPrefillTPS, st.CacheEfficiency
 		o.MemUsed, o.MemCeiling = st.ModelMemoryUsed, st.ModelMemoryMax
 	}

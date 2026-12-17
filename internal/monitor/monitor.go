@@ -9,8 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/url"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -302,7 +300,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 			Subject: alert.EngineSubject(c.ID), Name: c.Name, IsOMLX: c.Type == engine.TypeOMLX,
 			State: r.State, Fails: st.fails, DownSince: st.downSince, StoppedAt: stoppedAt,
 			Pressure: r.Pressure, Waiting: r.Waiting, WaitStreak: st.waitStreak,
-			Supervisor: toAlertSupervisor(rd.sups[i], portOf(c.BaseURL)), SupervisorProbed: rd.probed,
+			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: rd.probed,
 		})
 		statuses[i] = EngineStatus{Config: c, Reading: r, DownSince: st.downSince, StoppedAt: stoppedAt, Supervisor: st.supervisor}
 
@@ -438,21 +436,6 @@ func toAlertSupervisor(svc *host.Service, port int) *alert.Supervisor {
 		return nil
 	}
 	return s
-}
-
-// portOf is the port in an engine's base URL, with the scheme's default.
-func portOf(base string) int {
-	u, err := url.Parse(base)
-	if err != nil {
-		return 0
-	}
-	if p, err := strconv.Atoi(u.Port()); err == nil {
-		return p
-	}
-	if u.Scheme == "https" {
-		return 443
-	}
-	return 80
 }
 
 // ── thresholds ───────────────────────────────────────────────────────────────

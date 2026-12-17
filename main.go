@@ -25,9 +25,12 @@ import (
 	"gateway42/internal/auth"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
+	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
+	"gateway42/internal/monitor"
+	"gateway42/internal/omlx"
 	"gateway42/internal/store"
 	"gateway42/internal/web"
 
@@ -270,6 +273,17 @@ func main() {
 	st.OnUserLimitsChanged = apiSrv.DropUserLimiter
 	st.OnReset = apiSrv.ResetLimiters
 
+	// The monitor reads the engines and the Mac in the background for the
+	// dashboard and the System page. It shares the oMLX overview cache with
+	// the console, so a page and a tick never read oMLX twice in a row.
+	omlxCache := omlx.NewCache(2 * time.Second)
+	mon := monitor.New(monitor.Options{
+		Sources:    monitor.NewSources(engines, omlxCache, host.Exec, st),
+		Store:      st,
+		Interval:   time.Duration(cfg.MonitorIntervalSec) * time.Second,
+		SampleDays: cfg.MonitorRetentionDays,
+	})
+
 	// The admin console: its session store and templates.
 	webSrv := web.New(web.Options{
 		Config:    cfg,
@@ -280,6 +294,8 @@ func main() {
 		Static:    staticFS,
 		Images:    imageFS,
 		DevDir:    os.Getenv("GW42_DEV_DIR"),
+		OMLX:      omlxCache,
+		Monitor:   mon,
 	})
 
 	// Background tasks
@@ -290,6 +306,13 @@ func main() {
 	metrics.SetQueueDepthSource(st.QueueDepth)
 	writersCtx, writersCancel := context.WithCancel(context.Background())
 	waitWriters := st.StartLogWriters(writersCtx)
+
+	monCtx, monCancel := context.WithCancel(context.Background())
+	monDone := make(chan struct{})
+	go func() {
+		defer close(monDone)
+		mon.Run(monCtx)
+	}()
 
 	// Router
 	router := setupRouter(apiSrv, webSrv, cfg.MetricsToken)
@@ -326,6 +349,10 @@ func main() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("graceful shutdown failed", "err", err)
 		}
+		// Stop the monitor before the writers drain and the store closes: a
+		// tick still writing would find the database gone.
+		monCancel()
+		<-monDone
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()
 		waitWriters()

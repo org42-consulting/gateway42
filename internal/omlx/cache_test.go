@@ -154,3 +154,39 @@ func TestCacheInvalidateDuringFetch(t *testing.T) {
 		t.Errorf("/api/status fetched %d times, want 2 (the invalidated fetch and a new one)", n)
 	}
 }
+
+func TestSnapshotReportsTotalRequests(t *testing.T) {
+	f := newFake(t)
+	if o := Snapshot(t.Context(), 1, "studio", adapter(f, testKey)); o.TotalRequests != 1234 {
+		t.Errorf("TotalRequests = %d, want 1234 from /api/status", o.TotalRequests)
+	}
+}
+
+// Read is the monitor's way in: it never settles for the previous overview
+// after staleGrace, so a slow oMLX does not make every reading a tick late.
+func TestCacheReadWaitsPastStaleGrace(t *testing.T) {
+	f := newFake(t)
+	c := NewCache(10 * time.Millisecond)
+	a := adapter(f, testKey)
+	c.Read(t.Context(), 1, "studio", a)
+	f.mu.Lock()
+	f.override["/api/status"] = func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(staleGrace + 300*time.Millisecond)
+		w.Write([]byte(`{"version":"0.7.4","total_requests":99}`))
+	}
+	f.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	o := c.Read(t.Context(), 1, "studio", a)
+	if o.Version != "0.7.4" || o.TotalRequests != 99 {
+		t.Errorf("Read returned version %q total %d; want the fresh 0.7.4 / 99", o.Version, o.TotalRequests)
+	}
+	// It still honours the caller's deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	c.Read(ctx, 1, "studio", a)
+	if d := time.Since(start); d > staleGrace {
+		t.Errorf("Read ignored the caller's deadline: %v", d)
+	}
+}

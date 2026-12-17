@@ -59,6 +59,12 @@ type Config struct {
 	// user content indefinitely. 0 disables pruning.
 	LogRetentionDays int
 
+	// MonitorIntervalSec is how often the monitor reads the engines and the Mac
+	// (GW42_MONITOR_INTERVAL, seconds, at least 5); MonitorRetentionDays how
+	// long its samples are kept (GW42_MONITOR_RETENTION_DAYS; 0 keeps them).
+	MonitorIntervalSec   int
+	MonitorRetentionDays int
+
 	// MetricsToken, when set, lets a scraper read /metrics with
 	// "Authorization: Bearer <token>". Without it /metrics needs an admin
 	// session cookie, which Prometheus cannot present.
@@ -117,25 +123,27 @@ func Load() Config {
 		}
 	}
 	return Config{
-		DBPath:              getEnv("GW42_DB_PATH", "./db/gateway.db"),
-		AdminPassword:       getEnv("ADMIN_PASSWORD", ""),
-		DefaultRL:           getEnvInt("DEFAULT_RATE_LIMIT", 10),
-		SessionTTL:          getEnvInt("SESSION_TIMEOUT", 3600),
-		MaxMsgLen:           getEnvInt("MAX_MESSAGE_LENGTH", 262144), // ~256KB
-		MaxInputLen:         getEnvInt("GW42_MAX_INPUT_LENGTH", 0),
-		FetchImageURLs:      getEnv("GW42_FETCH_IMAGE_URLS", "true") != "false",
-		UpstreamTimeoutSec:  getEnvInt("GW42_UPSTREAM_TIMEOUT", 600),
-		MCPMode:             strings.ToLower(getEnv("GW42_MCP", "on")),
-		MCPMaxRounds:        getEnvInt("GW42_MCP_MAX_ROUNDS", 8),
-		MaxRequestBytes:     getEnvInt("GW42_MAX_REQUEST_BYTES", DefaultMaxRequestBytes),
-		LogLevel:            getEnv("LOG_LEVEL", "INFO"),
-		LogFile:             getEnv("LOG_FILE", "./logs/gateway.log"),
-		Port:                getEnv("PORT", "4200"),
-		UpstreamConcurrency: getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
-		LogRetentionDays:    getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
-		MetricsToken:        getEnv("GW42_METRICS_TOKEN", ""),
-		SessionKey:          getEnv("GW42_SESSION_KEY", ""),
-		KeyEncryptionKey:    getEnv("GW42_KEY_ENCRYPTION_KEY", ""),
-		TrustedProxies:      trustedProxies,
+		DBPath:               getEnv("GW42_DB_PATH", "./db/gateway.db"),
+		AdminPassword:        getEnv("ADMIN_PASSWORD", ""),
+		DefaultRL:            getEnvInt("DEFAULT_RATE_LIMIT", 10),
+		SessionTTL:           getEnvInt("SESSION_TIMEOUT", 3600),
+		MaxMsgLen:            getEnvInt("MAX_MESSAGE_LENGTH", 262144), // ~256KB
+		MaxInputLen:          getEnvInt("GW42_MAX_INPUT_LENGTH", 0),
+		FetchImageURLs:       getEnv("GW42_FETCH_IMAGE_URLS", "true") != "false",
+		UpstreamTimeoutSec:   getEnvInt("GW42_UPSTREAM_TIMEOUT", 600),
+		MCPMode:              strings.ToLower(getEnv("GW42_MCP", "on")),
+		MCPMaxRounds:         getEnvInt("GW42_MCP_MAX_ROUNDS", 8),
+		MaxRequestBytes:      getEnvInt("GW42_MAX_REQUEST_BYTES", DefaultMaxRequestBytes),
+		LogLevel:             getEnv("LOG_LEVEL", "INFO"),
+		LogFile:              getEnv("LOG_FILE", "./logs/gateway.log"),
+		Port:                 getEnv("PORT", "4200"),
+		UpstreamConcurrency:  getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
+		LogRetentionDays:     getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
+		MonitorIntervalSec:   max(getEnvInt("GW42_MONITOR_INTERVAL", 15), 5),
+		MonitorRetentionDays: getEnvInt("GW42_MONITOR_RETENTION_DAYS", 7),
+		MetricsToken:         getEnv("GW42_METRICS_TOKEN", ""),
+		SessionKey:           getEnv("GW42_SESSION_KEY", ""),
+		KeyEncryptionKey:     getEnv("GW42_KEY_ENCRYPTION_KEY", ""),
+		TrustedProxies:       trustedProxies,
 	}
 }
