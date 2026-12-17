@@ -1,0 +1,387 @@
+package web
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gateway42/internal/alert"
+	"gateway42/internal/engine"
+	"gateway42/internal/host"
+	"gateway42/internal/monitor"
+	"gateway42/internal/store"
+)
+
+// The daily check is the top of the dashboard: what the customer's admin
+// reads first every morning. It is built from the monitor's latest readings
+// and the alert timeline only, so the page never waits on an engine.
+
+// Figure is one big number.
+type Figure struct {
+	Label, Value, Note string
+	Level              string // "", "warn", "crit"
+}
+
+// Action is the one thing that helps with an attention item: a link, or a
+// Start button when StartEngineID > 0.
+type Action struct {
+	Label, Href   string
+	StartEngineID int
+}
+
+// AttentionItem is an open alert, in plain words, with what to do.
+type AttentionItem struct {
+	Severity, Text, Evidence string
+	Action                   Action
+}
+
+// TimelineItem is one alert event since the admin's last visit.
+type TimelineItem struct{ When, Text, Severity string }
+
+// SinceVisit is the timeline since the previous dashboard visit.
+type SinceVisit struct {
+	Label string
+	Items []TimelineItem
+	More  int // events beyond the ones listed
+}
+
+// EngineCard is one engine at a glance.
+type EngineCard struct {
+	ID                                   int
+	Name, State, StateText, Detail, Href string
+}
+
+// DailyCheck is everything the daily check shows.
+type DailyCheck struct {
+	Ready          bool // false before the monitor's first tick
+	Headline, Lede string
+	Figures        []Figure
+	Attention      []AttentionItem
+	Since          SinceVisit
+	Engines        []EngineCard
+}
+
+type dailyInput struct {
+	Snap       monitor.Snapshot
+	Events     []store.AlertEvent // AlertEvents{From: From, To: Now}, newest first
+	From       time.Time          // the previous visit, or Now−24h on the first
+	FirstVisit bool
+	Counts     store.DayCounts
+	CountsOK   bool
+	Now        time.Time
+	Loc        *time.Location
+	Thresholds alert.Thresholds // for the memory figure's colour
+}
+
+// lastVisitKey is the setting that remembers the previous full dashboard load.
+const lastVisitKey = "dashboard_last_visit"
+
+// sinceLimit is how many timeline items the dashboard lists.
+const sinceLimit = 20
+
+// buildDailyCheck is pure: no store, no clock, no I/O.
+func buildDailyCheck(in dailyInput) DailyCheck {
+	if in.Loc == nil {
+		in.Loc = time.Local
+	}
+	c := DailyCheck{Ready: !in.Snap.At.IsZero()}
+	c.Since = sinceVisit(in)
+	if !c.Ready {
+		return c
+	}
+	engines := map[int]monitor.EngineStatus{}
+	for _, e := range in.Snap.Engines {
+		engines[e.Config.ID] = e
+	}
+
+	var open []store.AlertEvent
+	for _, e := range in.Snap.Open {
+		if alert.ParseSeverity(e.Severity) >= alert.Warning {
+			open = append(open, e)
+		}
+	}
+	sort.SliceStable(open, func(i, j int) bool {
+		si, sj := alert.ParseSeverity(open[i].Severity), alert.ParseSeverity(open[j].Severity)
+		if si != sj {
+			return si > sj
+		}
+		return open[i].StartedAt.After(open[j].StartedAt)
+	})
+	c.Headline = "Everything is running."
+	if len(open) > 0 {
+		c.Headline = fmt.Sprintf("%s since %s.", strings.TrimSuffix(open[0].Text, "."), when(open[0].StartedAt, in.Now, in.Loc))
+	}
+	for _, e := range open {
+		c.Attention = append(c.Attention, AttentionItem{
+			Severity: e.Severity,
+			Text:     e.Text,
+			Evidence: "Since " + when(e.StartedAt, in.Now, in.Loc) + ". " + meaning(e.Key),
+			Action:   actionFor(e, engines),
+		})
+	}
+
+	c.Lede = lede(in.Snap.Engines)
+	c.Figures = figures(in)
+	for _, e := range in.Snap.Engines {
+		c.Engines = append(c.Engines, engineCard(e, in.Now, in.Loc))
+	}
+	return c
+}
+
+// meaning says, in plain words, what an alert means for the box.
+func meaning(key string) string {
+	switch key {
+	case alert.KeyEngineDown:
+		return "Requests routed to it fail until it answers again."
+	case alert.KeyEngineStopped:
+		return "It was stopped from this page; requests routed to it fail until it is started."
+	case alert.KeyEngineAuth:
+		return "The API key gateway42 keeps for it is wrong or was changed on the engine."
+	case alert.KeyPressure:
+		return "It is short of memory for its models and may unload them; fewer or smaller models help."
+	case alert.KeyStall:
+		return "Requests are waiting and none finish; the engine may be stuck."
+	case alert.KeySupervisors:
+		return "Two services start the same engine; only one should."
+	case alert.KeyForeignPort:
+		return "A process no service started holds the port, so the service cannot start."
+	case alert.KeyMemory:
+		return "The Mac is short of memory; models may be slow or fail to load."
+	case alert.KeyDisk:
+		return "Little disk space is left; downloads and logs may fail."
+	case alert.KeyThermal:
+		return "The Mac is hot and slowing itself down; generation is slower."
+	case alert.KeyQuota:
+		return "Its requests are refused once the quota is used."
+	case monitor.KeyStorage:
+		return "Readings and alerts are not being kept; the page shows what is in memory."
+	}
+	return ""
+}
+
+func actionFor(e store.AlertEvent, engines map[int]monitor.EngineStatus) Action {
+	id, isEngine := subjectEngineID(e.Subject)
+	switch e.Key {
+	case alert.KeyEngineDown, alert.KeyEngineStopped, alert.KeyEngineAuth:
+		if !isEngine {
+			return Action{}
+		}
+		es := engines[id]
+		if e.Key != alert.KeyEngineAuth && startable(es) {
+			return Action{Label: "Start " + es.Config.Name, StartEngineID: id}
+		}
+		return Action{Label: "Check its connection", Href: fmt.Sprintf("/admin/engines/config?engine=%d#set-connection", id)}
+	case alert.KeyPressure, alert.KeyStall:
+		return Action{Label: "Open the engine", Href: fmt.Sprintf("/admin/engines?engine=%d", id)}
+	case alert.KeySupervisors, alert.KeyForeignPort:
+		return Action{Label: "Open Host & logs", Href: fmt.Sprintf("/admin/engines/service?engine=%d", id)}
+	case alert.KeyMemory, alert.KeyDisk, alert.KeyThermal:
+		return Action{Label: "Open System", Href: "/admin/system"}
+	case alert.KeyQuota:
+		return Action{Label: "Open Clients", Href: "/admin/clients"}
+	}
+	return Action{}
+}
+
+// startable: an oMLX on this Mac whose service the last probe found.
+func startable(es monitor.EngineStatus) bool {
+	return es.Config.Type == engine.TypeOMLX && host.IsLocalURL(es.Config.BaseURL) &&
+		es.Supervisor != nil && es.Supervisor.Active() != nil
+}
+
+func subjectEngineID(subject string) (int, bool) {
+	rest, ok := strings.CutPrefix(subject, "engine:")
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.Atoi(rest)
+	return id, err == nil
+}
+
+func gibs(b int64) string { return fmt.Sprintf("%.1f", float64(b)/float64(int64(1)<<30)) }
+
+func lede(engines []monitor.EngineStatus) string {
+	var have, running, unknown bool
+	var models int
+	var used, ceiling int64
+	for _, e := range engines {
+		if e.Config.Type != engine.TypeOMLX {
+			continue
+		}
+		have = true
+		r := e.Reading
+		if r.State != "running" {
+			continue
+		}
+		running = true
+		if r.Models < 0 || r.MemUsed < 0 || r.MemCeiling <= 0 {
+			unknown = true
+			continue
+		}
+		models += r.Models
+		used += r.MemUsed
+		ceiling += r.MemCeiling
+	}
+	switch {
+	case !have:
+		return ""
+	case !running:
+		return "No oMLX engine is answering."
+	case unknown:
+		return "oMLX is answering; its model figures are not available."
+	}
+	noun := "models"
+	if models == 1 {
+		noun = "model"
+	}
+	return fmt.Sprintf("%d %s loaded, using %s GiB of oMLX's %s GiB.", models, noun, gibs(used), gibs(ceiling))
+}
+
+func figures(in dailyInput) []Figure {
+	na := func(label string) Figure { return Figure{Label: label, Value: "—", Note: "not available"} }
+	var out []Figure
+
+	h := in.Snap.Host
+	if !in.Snap.HasHost || h.MemUsed < 0 || h.MemTotal <= 0 {
+		out = append(out, na("Mac memory"))
+	} else {
+		pct := float64(h.MemUsed) / float64(h.MemTotal) * 100
+		f := Figure{Label: "Mac memory", Value: gibs(h.MemUsed) + " of " + gibs(h.MemTotal) + " GiB", Note: fmt.Sprintf("%.0f%% used", pct)}
+		th := in.Thresholds.Resolve()
+		switch {
+		case pct >= th.MemCritPct:
+			f.Level = "crit"
+		case pct >= th.MemWarnPct:
+			f.Level = "warn"
+		}
+		out = append(out, f)
+	}
+
+	count := func(label string, n int64) Figure {
+		if !in.CountsOK {
+			return na(label)
+		}
+		return Figure{Label: label, Value: compactCount(int(n)), Note: "since 00:00"}
+	}
+	out = append(out, count("Tokens today", in.Counts.Tokens))
+	if in.CountsOK && in.Counts.RendersEver {
+		out = append(out, count("Renders today", in.Counts.Renders))
+	} else {
+		out = append(out, count("Requests today", in.Counts.Requests))
+	}
+	return out
+}
+
+func sinceVisit(in dailyInput) SinceVisit {
+	s := SinceVisit{Label: "In the last 24 hours"}
+	if !in.FirstVisit {
+		s.Label = "Since your last visit (" + in.From.In(in.Loc).Format("Mon 2 Jan, 15:04") + ")"
+	}
+	for i, e := range in.Events {
+		if i == sinceLimit {
+			s.More = len(in.Events) - sinceLimit
+			break
+		}
+		it := TimelineItem{When: when(e.StartedAt, in.Now, in.Loc), Text: e.Text, Severity: e.Severity}
+		if !e.ClearedAt.IsZero() {
+			it.When = span(e.StartedAt, e.ClearedAt, in.Now, in.Loc)
+			switch e.Ended {
+			case store.EndedGatewayStopped:
+				it.Text += " (until gateway42 stopped)"
+			case store.EndedEngineRemoved:
+				it.Text += " (until the engine was removed)"
+			}
+		}
+		s.Items = append(s.Items, it)
+	}
+	return s
+}
+
+func engineCard(e monitor.EngineStatus, now time.Time, loc *time.Location) EngineCard {
+	c := EngineCard{ID: e.Config.ID, Name: e.Config.Name, Href: fmt.Sprintf("/admin/engines?engine=%d", e.Config.ID)}
+	r := e.Reading
+	switch {
+	case !e.StoppedAt.IsZero() && r.State != "running":
+		c.State, c.StateText = "stopped", "Stopped by the admin"
+	case r.State == "running":
+		c.State, c.StateText = "running", "Running"
+		if e.Config.Type == engine.TypeOMLX && r.Models >= 0 && r.MemUsed >= 0 {
+			c.Detail = fmt.Sprintf("%d models · %s GiB", r.Models, gibs(r.MemUsed))
+		}
+	case r.State == "down":
+		c.State, c.StateText = "down", "Not answering"
+		if !e.DownSince.IsZero() {
+			c.StateText += " since " + when(e.DownSince, now, loc)
+		}
+	case r.State == "auth":
+		c.State, c.StateText = "auth", "Key rejected"
+	default:
+		c.State, c.StateText = "unknown", "Checking…"
+	}
+	return c
+}
+
+// when is a time as the timeline says it: "15:04" today, "Mon 15:04" in the
+// last six days, "2 Jan 15:04" before that.
+func when(t, now time.Time, loc *time.Location) string {
+	t, now = t.In(loc), now.In(loc)
+	ty, tm, td := t.Date()
+	ny, nm, nd := now.Date()
+	if ty == ny && tm == nm && td == nd {
+		return t.Format("15:04")
+	}
+	today := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
+	if !t.Before(today.AddDate(0, 0, -6)) {
+		return t.Format("Mon 15:04")
+	}
+	return t.Format("2 Jan 15:04")
+}
+
+// span is a closed event's time: its start as when says it, then its end's
+// clock time on the same day, or the end as when says it on another.
+func span(start, end, now time.Time, loc *time.Location) string {
+	s, e := start.In(loc), end.In(loc)
+	sy, sm, sd := s.Date()
+	ey, em, ed := e.Date()
+	if sy == ey && sm == em && sd == ed {
+		return when(start, now, loc) + "–" + e.Format("15:04")
+	}
+	return when(start, now, loc) + "–" + when(end, now, loc)
+}
+
+// compactCount formats a count for a key figure: exact with thousands
+// separators below 100,000, then rounded to k, then to M with three
+// significant digits (1.84M, 12.4M).
+func compactCount(n int) string {
+	switch {
+	case n <= 0:
+		return "0"
+	case n < 100_000:
+		return groupThousands(n)
+	case n < 1_000_000:
+		return fmt.Sprintf("%dk", (n+500)/1000)
+	default:
+		m := float64(n) / 1e6
+		prec := 2
+		if m >= 100 {
+			prec = 0
+		} else if m >= 10 {
+			prec = 1
+		}
+		out := strconv.FormatFloat(m, 'f', prec, 64)
+		if strings.Contains(out, ".") {
+			out = strings.TrimRight(strings.TrimRight(out, "0"), ".")
+		}
+		return out + "M"
+	}
+}
+
+func groupThousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

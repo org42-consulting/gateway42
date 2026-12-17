@@ -99,38 +99,3 @@ func plural(n int, one, many string) string {
 	}
 	return compactCount(n) + " " + many
 }
-
-// compactCount formats a count for a key-figure tile: exact with thousands
-// separators below 100,000, then rounded to k, then to M with three
-// significant digits (1.84M, 12.4M).
-func compactCount(n int) string {
-	switch {
-	case n <= 0:
-		return "0"
-	case n < 100_000:
-		return groupThousands(n)
-	case n < 1_000_000:
-		return fmt.Sprintf("%dk", (n+500)/1000)
-	default:
-		m := float64(n) / 1e6
-		prec := 2
-		if m >= 100 {
-			prec = 0
-		} else if m >= 10 {
-			prec = 1
-		}
-		out := strconv.FormatFloat(m, 'f', prec, 64)
-		if strings.Contains(out, ".") {
-			out = strings.TrimRight(strings.TrimRight(out, "0"), ".")
-		}
-		return out + "M"
-	}
-}
-
-func groupThousands(n int) string {
-	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
-}

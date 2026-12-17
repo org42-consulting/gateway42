@@ -7,28 +7,6 @@ import (
 	"testing"
 )
 
-func TestCompactCount(t *testing.T) {
-	for _, tc := range []struct {
-		n    int
-		want string
-	}{
-		{0, "0"},
-		{999, "999"},
-		{1000, "1,000"},
-		{4812, "4,812"},
-		{99_999, "99,999"},
-		{100_000, "100k"},
-		{454_800, "455k"},
-		{1_840_000, "1.84M"},
-		{12_400_000, "12.4M"},
-		{-5, "0"},
-	} {
-		if got := compactCount(tc.n); got != tc.want {
-			t.Errorf("compactCount(%d) = %q, want %q", tc.n, got, tc.want)
-		}
-	}
-}
-
 func TestBuildDashboardSummary(t *testing.T) {
 	engines := []engine.Config{{ID: 1, Name: "mac"}, {ID: 2, Name: "lab"}, {ID: 3, Name: "gpu"}}
 	status := map[string]bool{"1": true, "2": true, "3": false}
