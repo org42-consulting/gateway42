@@ -579,10 +579,11 @@ label {
     margin-top: 24px;
 }
 
-/* Small cards (one short form each) pair up on wide screens; tables keep a full-width row. */
+/* Small cards (one short form each) pair up on wide screens; tables keep a full-width row.
+   auto-fill keeps the empty track, so a card left alone in its row stays half width. */
 .card-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr));
     gap: 24px;
     margin-top: 24px;
     align-items: stretch;
@@ -735,6 +736,13 @@ label.inline {
 }
 
 /* ── Clients page: connection card ── */
+/* It sits beside the register card in a .card-row and is often the taller
+   of the two, so its closing paragraph's margin would pad its bottom past
+   the card's own padding. */
+.connect-card > :last-child {
+    margin-bottom: 0;
+}
+
 .connect-list {
     list-style: none;
     margin: 0 0 16px;
