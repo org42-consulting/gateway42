@@ -194,6 +194,15 @@ type LogView struct {
 	Shown, Total int
 	Err          string
 	Levels       []LevelCount
+	// Grouped: Groups instead of Lines, the same problem once with a count.
+	Grouped bool
+	Groups  []GroupRow
+}
+
+// GroupRow is one repeated problem in the log.
+type GroupRow struct {
+	Count, Level                  int
+	Span, Name, Logger, Msg, Hint string
 }
 
 // LevelCount is one entry of the log's level list: how many entries that
@@ -232,6 +241,7 @@ func levelCounts(entries []host.LogEntry, chosen int) []LevelCount {
 // logTailLines and logTailBytes bound what the log section reads and shows.
 const (
 	logTailLines = 200
+	logGroupRows = 50
 	logTailBytes = 1 << 20
 )
 
@@ -300,14 +310,22 @@ func (ws *Server) handleServiceLog(w http.ResponseWriter, r *http.Request) {
 		lvl := logLevel(r.URL.Query().Get("level"))
 		entries = host.FilterLog(entries, host.LevelDebug, r.URL.Query().Get("q"))
 		v.Levels = levelCounts(entries, lvl)
-		entries = host.FilterLog(entries, lvl, "")
-		if len(entries) > logTailLines {
-			entries = entries[len(entries)-logTailLines:]
-		}
-		v.Shown = len(entries)
-		for _, e := range entries {
-			v.Lines = append(v.Lines, LogLine{Time: e.Time, Name: e.Name, Logger: e.Logger, Level: e.Level,
-				Msg: e.Msg, Cont: strings.Join(e.Cont, "\n")})
+		if v.Grouped = r.URL.Query().Get("group") == "1"; v.Grouped {
+			groups := host.GroupLog(entries, lvl)
+			for _, g := range groups[:min(len(groups), logGroupRows)] {
+				v.Groups = append(v.Groups, GroupRow{Count: g.Count, Level: g.Level, Span: g.Span(), Name: g.Name,
+					Logger: g.Logger, Msg: g.Example, Hint: g.Hint()})
+			}
+		} else {
+			entries = host.FilterLog(entries, lvl, "")
+			if len(entries) > logTailLines {
+				entries = entries[len(entries)-logTailLines:]
+			}
+			v.Shown = len(entries)
+			for _, e := range entries {
+				v.Lines = append(v.Lines, LogLine{Time: e.Time, Name: e.Name, Logger: e.Logger, Level: e.Level,
+					Msg: e.Msg, Cont: strings.Join(e.Cont, "\n")})
+			}
 		}
 	}
 	ws.renderFragment(w, "service-log", &v)

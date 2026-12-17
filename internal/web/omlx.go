@@ -77,8 +77,24 @@ func (ws *Server) handleOMLXSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]interface{}{"results": results})
 }
 
-// omlxErrMessage words an engine failure for the admin page.
+// omlxErrMessage words an engine failure for the admin page, with what to do
+// about it when that is known and not already said.
 func omlxErrMessage(err error) string {
+	msg := omlxErrText(err)
+	about := msg
+	var ue *engine.UpstreamStatusError
+	if errors.As(err, &ue) {
+		about = fmt.Sprintf("http %d: %s", ue.Status, ue.Message)
+	}
+	hint := errorHint(about)
+	if hint == "" || saysWhatToDo(msg) {
+		return msg
+	}
+	return strings.TrimRight(msg, ". ") + ". " + hint
+}
+
+// omlxErrText is the failure alone, for use inside another sentence.
+func omlxErrText(err error) string {
 	var ue *engine.UpstreamStatusError
 	if errors.As(err, &ue) {
 		switch {

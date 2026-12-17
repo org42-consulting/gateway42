@@ -717,6 +717,7 @@
             <h2 id="hl-log-h">Server log</h2>
             <div class="hl-log-tools">
                 <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
+                <button type="button" class="btn btn-outline btn-small" id="svc-log-group" aria-pressed="false" title="The same problem once, with how often it came">Repeated problems</button>
                 <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
                 <a class="btn btn-outline btn-small" href="/admin/engines/{{.Selected}}/service/log/download" download title="The whole current log, keys masked">Download</a>
             </div>
@@ -759,11 +760,22 @@
         {{end}}
     </div>
     <div class="hl-log-main">
+        {{if .Grouped}}
+        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · the last {{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}, the same message counted once</p>
+        {{if .Groups}}
+        <ul class="lg-list">
+            {{range .Groups}}<li class="lvl-{{.Level}}"><p class="lg-head"><strong>{{.Count}} ×</strong> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> <span class="svc-t">{{.Span}}</span></p>
+                <p class="lg-msg">{{.Msg}}</p>{{with .Hint}}<p class="text-hint wraps">{{.}}</p>{{end}}</li>
+            {{end}}
+        </ul>
+        {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
+        {{else}}
         <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries</p>
         <div class="svc-log-box" tabindex="0" aria-label="Server log">
             {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
             {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
         </div>
+        {{end}}
     </div>
 </div>
 {{end}}
@@ -1319,7 +1331,8 @@
     const q = document.getElementById('svc-log-q');
     const follow = document.getElementById('svc-log-follow');
     const canCopy = !!(navigator.clipboard && window.isSecureContext);
-    let level = 'info';
+    const group = document.getElementById('svc-log-group');
+    let level = 'info', levelBefore = level; // what Repeated problems goes back to
     async function into(box, path) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/service' + path);
@@ -1340,7 +1353,8 @@
         const keep = logBox.querySelector('.svc-log-box');
         const atEnd = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
         const focused = logBox.contains(document.activeElement) ? document.activeElement.dataset.level : undefined;
-        return into(logBox, '/log?level=' + encodeURIComponent(level) + '&q=' + encodeURIComponent(q.value)).then(function () {
+        const grouped = group.getAttribute('aria-pressed') === 'true' ? '&group=1' : '';
+        return into(logBox, '/log?level=' + encodeURIComponent(level) + '&q=' + encodeURIComponent(q.value) + grouped).then(function () {
             const b = logBox.querySelector('.svc-log-box');
             if (b && atEnd) b.scrollTop = b.scrollHeight;
             if (focused) {
@@ -1351,6 +1365,12 @@
     }
     let qTimer = null;
     q.addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(loadLog, 300); });
+    group.addEventListener('click', function () {
+        const on = group.getAttribute('aria-pressed') !== 'true';
+        group.setAttribute('aria-pressed', String(on));
+        if (on) { levelBefore = level; level = 'warning'; } else { level = levelBefore; }
+        loadLog();
+    });
     logBox.addEventListener('click', function (e) {
         const b = e.target.closest('[data-level]');
         if (!b) return;

@@ -126,7 +126,7 @@ func (ws *Server) handleSubKeyAction(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				slog.Info("omlx admin action", "engine", id, "action", "subkey-rotate", "target", old.Name, "ok", false, "stage", "delete old")
 				httpx.JSON(w, http.StatusBadGateway, subKeyResult{Key: key,
-					Message: "The new key was created but the old one could not be deleted (" + omlxErrMessage(err) + "). Copy the new key now; delete the old one by hand."})
+					Message: "The new key was created but the old one could not be deleted (" + omlxErrText(err) + "). Copy the new key now; delete the old one by hand."})
 				return
 			}
 		}

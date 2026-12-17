@@ -2992,6 +2992,52 @@ label.search-label {
     max-height: none;
 }
 
+#svc-log-group[aria-pressed="true"] {
+    background: var(--md-primary-container);
+    border-color: transparent;
+    color: var(--md-on-primary-container);
+}
+
+/* Repeated problems: how often and when, the message, what to do. */
+.lg-list {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lg-list li {
+    padding-left: 12px;
+    border-left: 3px solid var(--md-outline);
+}
+
+.lg-list .lvl-2 {
+    border-color: var(--gw-warn);
+}
+
+.lg-list .lvl-3 {
+    border-color: var(--md-error);
+}
+
+.lg-list p {
+    margin: 0;
+}
+
+.lg-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    font-size: .8125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.lg-msg {
+    font-family: var(--font-mono);
+    font-size: .8125rem;
+    overflow-wrap: anywhere;
+}
+
 /* ── Models tab ── */
 .models-flash {
     min-height: 1.25em;
