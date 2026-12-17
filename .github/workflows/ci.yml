@@ -91,10 +91,14 @@ jobs:
           done
 
       # plutil is macOS-only, which is why this job is not on ubuntu: a
-      # malformed launchd plist fails silently at load time otherwise.
-      - name: launchd plists
+      # malformed launchd plist fails silently at load time otherwise. The only
+      # plist is the one install.sh writes, so it is read from there.
+      - name: launchd plist
         run: |
-          for f in *.plist; do
-            echo "checking $f"
-            plutil -lint "$f"
-          done
+          plist="$(mktemp)"
+          sed -n '/<< PLIST$/,/^PLIST$/p' install.sh | sed '1d;$d' > "$plist"
+          if [ ! -s "$plist" ]; then
+            echo "No plist found in install.sh"
+            exit 1
+          fi
+          plutil -lint "$plist"

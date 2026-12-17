@@ -1139,7 +1139,7 @@ silently reopening the gap they were ordered to close.
 
 `.github/workflows/ci.yml` runs build, vet, `gofmt`, tests with `-race`, `golangci-lint`, and a
 `go mod tidy` idempotency check. A separate macOS job validates the shell scripts with `bash -n` and
-the launchd plists with `plutil -lint`, both of which need macOS tooling.
+the launchd plist that `install.sh` writes with `plutil -lint`, which needs macOS tooling.
 
 ### Source layout
 
