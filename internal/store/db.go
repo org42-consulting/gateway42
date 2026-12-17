@@ -214,6 +214,45 @@ func (s *Store) createSchema() error {
 			server_version TEXT NOT NULL DEFAULT '',
 			settings       TEXT NOT NULL
 		)`,
+		// The monitor's history (see monitor.go). Times are unix seconds, so
+		// bucketing for the charts is integer division. NULL is a reading the
+		// monitor could not take, never a zero.
+		`CREATE TABLE IF NOT EXISTS host_samples(
+			ts         INTEGER NOT NULL,
+			cpu_pct    REAL,
+			gpu_pct    REAL,
+			mem_used   INTEGER,
+			mem_total  INTEGER,
+			disk_used  INTEGER,
+			disk_total INTEGER,
+			thermal    TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_host_samples_ts ON host_samples(ts)`,
+		`CREATE TABLE IF NOT EXISTS engine_samples(
+			ts             INTEGER NOT NULL,
+			engine_id      INTEGER NOT NULL,
+			state          TEXT,
+			active         INTEGER,
+			waiting        INTEGER,
+			total_requests INTEGER,
+			mem_used       INTEGER,
+			mem_ceiling    INTEGER,
+			pressure       TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_engine_samples_engine_ts ON engine_samples(engine_id, ts)`,
+		`CREATE TABLE IF NOT EXISTS alert_events(
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			key        TEXT NOT NULL,
+			subject    TEXT NOT NULL,
+			severity   TEXT NOT NULL,
+			peak       TEXT NOT NULL,
+			text       TEXT NOT NULL,
+			started_at INTEGER NOT NULL,
+			cleared_at INTEGER,
+			ended      TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_alert_events_started ON alert_events(started_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_alert_events_cleared ON alert_events(cleared_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_logs_user_id ON logs(user_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_api_key ON users(api_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_rate_limit_user_timestamp ON rate_limit_entries(user_id, timestamp)`,
