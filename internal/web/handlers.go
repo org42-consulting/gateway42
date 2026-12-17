@@ -225,6 +225,7 @@ func (ws *Server) dailyCheck(now time.Time, visit string) DailyCheck {
 	}
 	if ws.monitor != nil {
 		in.Snap, in.Interval = ws.monitor.Latest(), ws.monitor.Interval()
+		in.Speeds = ws.modelSpeeds(in.Snap.Engines, now)
 	}
 	events, err := ws.store.AlertEvents(store.AlertQuery{From: in.From, To: now})
 	if err != nil {

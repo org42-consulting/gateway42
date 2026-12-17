@@ -233,6 +233,20 @@
     </div>
 </section>
 
+{{with .Slow}}
+<section class="card ov-card" aria-labelledby="ov-slow-h">
+    <h2 id="ov-slow-h" class="ov-card-h">Why is it slow?</h2>
+    <p class="wraps">{{.Verdict}}</p>
+    {{if .Findings}}
+    <ul class="ov-slow">
+        {{range .Findings}}
+        <li class="is-{{.Level}}"><strong>{{.Title}}</strong> <span>{{.Detail}}</span> <span class="text-hint wraps">{{.Hint}}</span></li>
+        {{end}}
+    </ul>
+    {{end}}
+</section>
+{{end}}
+
 {{with .Turns}}
 <section class="card ov-card" aria-labelledby="ov-turns-h">
     <h2 id="ov-turns-h" class="ov-card-h">Requests</h2>

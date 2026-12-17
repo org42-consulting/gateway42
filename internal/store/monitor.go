@@ -361,6 +361,45 @@ func (s *Store) SpeedSeries(engineName string, since time.Time, bucket time.Dura
 	return out, rows.Err()
 }
 
+// ModelSpeed is one model's output speed in tok/s: the average of the last
+// hour, and that of its best hour in the 24 before it.
+type ModelSpeed struct {
+	Model     string
+	Now, Best float64
+}
+
+// ModelSpeeds is each model's speed on an engine, measured as SpeedSeries
+// does. An hour counts from three requests on; a model without a figure for
+// both is left out, so what is compared is always one model with itself.
+func (s *Store) ModelSpeeds(engineName string, now time.Time) ([]ModelSpeed, error) {
+	rows, err := s.r.Query(`WITH hours AS (
+			SELECT COALESCE(NULLIF(model_served,''), model_requested) AS model,
+				(?1 - CAST(strftime('%s', ts) AS INTEGER)) / 3600 AS ago,
+				AVG(out_tokens * 1000.0 / (duration_ms - ttft_ms)) AS tps
+			FROM request_logs
+			WHERE engine_name = ?2 AND ts > ?3 AND ts <= ?4 AND streamed = 1 AND ttft_ms > 0
+			  AND duration_ms > ttft_ms AND out_tokens > 0
+			GROUP BY model, ago HAVING COUNT(*) >= 3
+		)
+		SELECT model, MAX(CASE WHEN ago = 0 THEN tps END) AS now, MAX(CASE WHEN ago > 0 THEN tps END) AS best
+		FROM hours WHERE model <> '' GROUP BY model
+		HAVING now IS NOT NULL AND best IS NOT NULL ORDER BY model`,
+		now.Unix(), engineName, now.Add(-25*time.Hour).UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ModelSpeed
+	for rows.Next() {
+		var m ModelSpeed
+		if err := rows.Scan(&m.Model, &m.Now, &m.Best); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // CountsSince counts requests, tokens and successful renders in the request
 // log from a time on.
 func (s *Store) CountsSince(since time.Time) (DayCounts, error) {

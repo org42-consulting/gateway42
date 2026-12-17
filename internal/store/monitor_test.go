@@ -338,3 +338,50 @@ func TestLastSampleAtEmpty(t *testing.T) {
 		t.Errorf("LastSampleAt on an empty store = ok %v, err %v; want false, nil", ok, err)
 	}
 }
+
+// speedLog writes n streamed requests of model at tps tokens a second.
+func speedLog(t *testing.T, at time.Time, model string, n int, tps int) {
+	t.Helper()
+	for range n {
+		insertRequestLog(t, at, "/v1/chat/completions", "oMLX", 200, 1, 100, 1100, 10, tps)
+	}
+	if _, err := db.Exec(`UPDATE request_logs SET model_served = ? WHERE model_served = ''`, model); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Switching to a larger model is not a slowdown: each is measured against
+// itself.
+func TestModelSpeedsAreComparedPerModel(t *testing.T) {
+	withTestDB(t)
+	now := monBase
+	speedLog(t, now.Add(-20*time.Hour), "small", 3, 80)
+	speedLog(t, now.Add(-5*time.Minute), "large", 3, 20)
+	got, err := st.ModelSpeeds("oMLX", now)
+	if err != nil || len(got) != 0 {
+		t.Errorf("speeds = %+v, %v; want none, neither model has both", got, err)
+	}
+
+	speedLog(t, now.Add(-10*time.Minute), "small", 3, 30)
+	speedLog(t, now.Add(-3*time.Hour), "small", 3, 50) // its best hour is the older one
+	speedLog(t, now.Add(-30*time.Hour), "small", 3, 200)
+	got, err = st.ModelSpeeds("oMLX", now)
+	if err != nil || len(got) != 1 || got[0] != (ModelSpeed{Model: "small", Now: 30, Best: 80}) {
+		t.Errorf("speeds = %+v, %v; want small at 30, best 80", got, err)
+	}
+	if got, _ := st.ModelSpeeds("other", now); len(got) != 0 {
+		t.Errorf("another engine's speeds = %+v", got)
+	}
+}
+
+func TestModelSpeedsNeedThreeRequests(t *testing.T) {
+	withTestDB(t)
+	now := monBase
+	speedLog(t, now.Add(-10*time.Hour), "a", 3, 80)
+	speedLog(t, now.Add(-5*time.Minute), "a", 2, 10)
+	speedLog(t, now.Add(-10*time.Hour), "b", 2, 80)
+	speedLog(t, now.Add(-5*time.Minute), "b", 3, 10)
+	if got, err := st.ModelSpeeds("oMLX", now); err != nil || len(got) != 0 {
+		t.Errorf("speeds = %+v, %v; want none", got, err)
+	}
+}

@@ -91,13 +91,13 @@ func (e EngineItem) tabHref(tab string) string {
 // selected engine with one of its tabs, or the form that adds an engine.
 type EnginesData struct {
 	BaseData
-	Tab      string         // "overview", "models", "usage", "config", "service" or "add"
-	Engines  []EngineItem   // the list: every configured engine
-	Selected int            // engine ID; 0 when adding or when there is no engine
-	Engine   EngineItem     // the selected engine; zero when Selected is 0
-	Overview *omlx.Overview // Overview tab
-	Models   *ModelsView    // Models tab
-	Usage    *UsageView     // Usage tab
+	Tab      string        // "overview", "models", "usage", "config", "service" or "add"
+	Engines  []EngineItem  // the list: every configured engine
+	Selected int           // engine ID; 0 when adding or when there is no engine
+	Engine   EngineItem    // the selected engine; zero when Selected is 0
+	Overview *OverviewView // Overview tab
+	Models   *ModelsView   // Models tab
+	Usage    *UsageView    // Usage tab
 }
 
 // enginesPageData builds what every address of the Engines page shares: the
@@ -168,7 +168,7 @@ func (ws *Server) handleEnginesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if data.Selected != 0 {
 		if o, ok := ws.overviewFor(r.Context(), data.Selected); ok {
-			data.Overview = &o
+			data.Overview = ws.overviewView(o)
 		}
 	}
 	ws.renderPage(w, "engines", data)
@@ -221,7 +221,7 @@ func (ws *Server) handleEngineOverviewFragment(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	ws.renderFragment(w, "engine-overview", &o)
+	ws.renderFragment(w, "engine-overview", ws.overviewView(o))
 }
 
 // renderFragment renders one named block of the engines template on its own,

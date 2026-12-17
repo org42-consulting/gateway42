@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gateway42/internal/alert"
+	"gateway42/internal/diagnose"
 	"gateway42/internal/engine"
 	"gateway42/internal/host"
 	"gateway42/internal/monitor"
@@ -81,7 +82,8 @@ type dailyInput struct {
 	CountsOK   bool
 	Now        time.Time
 	Loc        *time.Location
-	Thresholds alert.Thresholds // for the memory figure's colour
+	Thresholds alert.Thresholds         // for the memory figure's colour
+	Speeds     map[int][]diagnose.Speed // each oMLX engine's models, by engine id
 }
 
 // The settings that remember the latest full dashboard load, and where the
@@ -142,6 +144,8 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 			Action:   actionFor(e, engines),
 		})
 	}
+	// Below the alerts, and not counted as one.
+	c.Attention = append(c.Attention, slowItems(in)...)
 
 	c.Lede = lede(in.Snap.Engines)
 	c.Figures = figures(in)
@@ -227,7 +231,7 @@ func actionFor(e store.AlertEvent, engines map[int]monitor.EngineStatus) Action 
 		}
 		return Action{Label: "Check its connection", Href: fmt.Sprintf("/admin/engines/config?engine=%d#set-connection", id)}
 	case alert.KeyPressure, alert.KeyStall:
-		return Action{Label: "Open the engine", Href: fmt.Sprintf("/admin/engines?engine=%d", id)}
+		return engineAction(id)
 	case alert.KeySupervisors, alert.KeyForeignPort:
 		return Action{Label: "Open Host & logs", Href: fmt.Sprintf("/admin/engines/service?engine=%d", id)}
 	case alert.KeyMemory, alert.KeyDisk, alert.KeyThermal:
@@ -236,6 +240,10 @@ func actionFor(e store.AlertEvent, engines map[int]monitor.EngineStatus) Action 
 		return Action{Label: "Open Clients", Href: "/admin/clients"}
 	}
 	return Action{}
+}
+
+func engineAction(id int) Action {
+	return Action{Label: "Open the engine", Href: fmt.Sprintf("/admin/engines?engine=%d", id)}
 }
 
 // startable: an oMLX on this Mac whose service the last probe found.
