@@ -6,6 +6,7 @@ import (
 	"gateway42/internal/engine"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -120,6 +121,7 @@ type Overview struct {
 	Turns *TurnStats `json:"turns,omitempty"` // OpenAI-compatible engines that report requests
 
 	Models []LoadedModel     `json:"models"`
+	Splash *Splash           `json:"splash,omitempty"` // only while it serves a model
 	Device *DeviceInfo       `json:"device"`
 	Checks []Check           `json:"checks"`
 	Errors map[string]string `json:"errors,omitempty"`
@@ -194,7 +196,7 @@ func fetch(ctx context.Context, a *engine.OpenAICompatAdapter, path string, out 
 
 // Snapshot reads an oMLX engine's live state. The six calls run at once,
 // each bounded by fetchTimeout, so it returns within about that long even
-// when a route hangs.
+// when a route hangs. Only while Splash serves a model does a seventh follow.
 func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAdapter) Overview {
 	var (
 		st       RuntimeStatus
@@ -299,6 +301,10 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 			o.Models = append(o.Models, lm)
 		}
 		sort.SliceStable(o.Models, func(i, j int) bool { return o.Models[i].ResidentBytes > o.Models[j].ResidentBytes })
+	}
+
+	if slices.ContainsFunc(o.Models, func(m LoadedModel) bool { return m.Splash }) {
+		o.Splash, _ = GetSplash(ctx, a) // an extra: without it the rest still stands
 	}
 
 	if calls["device"].err == nil {

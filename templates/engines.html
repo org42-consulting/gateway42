@@ -275,6 +275,18 @@
     {{end}}
 </section>
 
+{{with .Splash}}{{if .Models}}
+<section class="card ov-card" aria-labelledby="ov-splash-h">
+    <h2 id="ov-splash-h" class="ov-card-h">{{or .Label "Splash"}}{{with .Version}} {{.}}{{end}}</h2>
+    <ul class="ov-models">
+        {{range .Models}}
+        <li><span class="ov-model-id">{{.ID}}</span>{{if .MemoryBytes}} <span class="text-hint">· {{bytes .MemoryBytes}}{{if .Budget}} of its {{bytes .Budget}} budget{{end}}</span>{{end}}</li>
+        {{end}}
+    </ul>
+    <p class="text-hint wraps ov-note">Splash is the faster engine oMLX uses for some models. oMLX starts and stops it by itself.</p>
+</section>
+{{end}}{{end}}
+
 <section class="card ov-card" aria-labelledby="ov-device-h">
     <h2 id="ov-device-h" class="ov-card-h">Device</h2>
     {{with .Device}}<p class="ov-device">{{.ChipName}}{{if .MemoryGB}} · {{.MemoryGB}} GB{{end}}{{if .GPUCores}} · {{.GPUCores}} GPU cores{{end}}</p>
