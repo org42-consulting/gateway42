@@ -12,12 +12,23 @@
     <aside class="eng-side">
         <h2 class="eng-side-h" id="eng-list-h">Engines</h2>
         <nav class="eng-list" aria-labelledby="eng-list-h">
+            {{/* A form cannot sit inside the link, so each row holds both. "selected"
+                 is the engine the page shows: removing another one comes back to it. */}}
             {{range .Engines}}
-            <a href="{{.Href}}" class="eng-item" data-engine="{{.ID}}" data-state="{{.State}}"{{if eq .ID $.Selected}} aria-current="true"{{end}}>
-                <span class="eng-item-name">{{.Name}}</span>
-                <span class="eng-item-type">{{.TypeLabel}}</span>
-                <span class="eng-item-state">{{template "engine-state" .State}}</span>
-            </a>
+            <div class="eng-row">
+                <a href="{{.Href}}" class="eng-item" data-engine="{{.ID}}" data-state="{{.State}}"{{if eq .ID $.Selected}} aria-current="true"{{end}}>
+                    <span class="eng-item-name">{{.Name}}</span>
+                    <span class="eng-item-type">{{.TypeLabel}}</span>
+                    <span class="eng-item-state">{{template "engine-state" .State}}</span>
+                </a>
+                <form action="/admin/engine-remove" method="post" class="eng-remove"
+                      onsubmit="return confirm('Remove {{.Name}}? gateway42 forgets its address and API key. The engine itself keeps running.');">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="engine_id" value="{{.ID}}">
+                    <input type="hidden" name="selected" value="{{$.Selected}}">
+                    <button type="submit" class="btn btn-text btn-small btn-icon eng-remove-btn" aria-label="Remove {{.Name}}" title="Remove engine">{{template "icon-trash"}}</button>
+                </form>
+            </div>
             {{end}}
         </nav>
         <div class="eng-side-acts">
@@ -159,6 +170,8 @@
 {{define "icon-start"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>{{end}}
 {{define "icon-restart"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg>{{end}}
 {{define "icon-stop"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>{{end}}
+{{/* The Clients page's delete icon (its i-trash symbol), for the engine list's remove buttons. */}}
+{{define "icon-trash"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/></svg>{{end}}
 
 {{define "engine-head"}}
 <span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
@@ -1173,7 +1186,7 @@
     // On a narrow screen the engine list and the tabs are scrolling rows: bring
     // the selected one into view.
     document.querySelectorAll('.eng-item[aria-current], .view-tab[aria-current]').forEach(function (el) {
-        const row = el.parentElement;
+        const row = el.closest('.eng-list, .view-tabs');
         row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - 28;
     });
     function say(text, bad) {

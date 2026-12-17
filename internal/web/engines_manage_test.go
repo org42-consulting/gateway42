@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,74 @@ func TestEngineListKeepsTheTab(t *testing.T) {
 	}
 }
 
+// TestEngineListRemoves: every engine in the list has its own remove button,
+// on every tab, and the form says which engine the page shows, so removing
+// another one can come back to it.
+func TestEngineListRemoves(t *testing.T) {
+	enginesSetup(t)
+	for path, shown := range map[string]string{
+		"/admin/engines?engine=2":        "2",
+		"/admin/engines/models?engine=1": "1",
+		"/admin/engines/add":             "0",
+	} {
+		list := engineList(serveEngines(t, adminGet(t, path)).Body.String())
+		for _, n := range []string{`action="/admin/engine-remove"`, `name="_csrf" value="` + testCSRF + `"`} {
+			if got := strings.Count(list, n); got != 2 {
+				t.Errorf("%s: %d of %s in the list, want one per engine", path, got, n)
+			}
+		}
+		for id, name := range map[string]string{"1": "studio", "2": "cloud"} {
+			form := between(list, `name="engine_id" value="`+id+`"`, `</form>`)
+			for _, want := range []string{`name="selected" value="` + shown + `"`, `aria-label="Remove ` + name + `"`} {
+				if !strings.Contains(form, want) {
+					t.Errorf("%s: %s's remove form lacks %s: %s", path, name, want, form)
+				}
+			}
+		}
+	}
+}
+
+// TestRemoveComesBackToShownEngine: removing an engine from the list while
+// another is shown comes back to the shown one; removing the shown one, or
+// naming none or one that is not there, goes to the engines page.
+func TestRemoveComesBackToShownEngine(t *testing.T) {
+	withSessionStore(t)
+	withTestDB(t)
+	for _, c := range []struct{ remove, shown, want string }{
+		{"1", "2", "/admin/engines?engine=2"},
+		{"2", "2", "/admin/engines"},
+		{"1", "", "/admin/engines"},
+		{"1", "0", "/admin/engines"},
+		{"1", "9", "/admin/engines"},
+		{"1", "x", "/admin/engines"},
+	} {
+		if err := engineReg.Save(twoEngines); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		form := url.Values{"engine_id": {c.remove}}
+		if c.shown != "" {
+			form.Set("selected", c.shown)
+		}
+		rr := httptest.NewRecorder()
+		testServer().handleRemoveEngine(rr, adminPost(t, "/admin/engine-remove", form))
+		if loc := rr.Header().Get("Location"); loc != c.want {
+			t.Errorf("remove %s showing %q: redirect to %q, want %q", c.remove, c.shown, loc, c.want)
+		}
+		if got := storedEngines(t); len(got) != 1 || got[0].ID == mustAtoi(t, c.remove) {
+			t.Errorf("remove %s showing %q: stored %+v", c.remove, c.shown, got)
+		}
+	}
+}
+
+func mustAtoi(t *testing.T, s string) int {
+	t.Helper()
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // TestFirstEngineSelected: without ?engine= the first in the list is shown,
 // whatever its type.
 func TestFirstEngineSelected(t *testing.T) {
@@ -80,10 +149,16 @@ func TestEngineSettingsTab(t *testing.T) {
 			`id="eng-name">` + c.name + `</h1>`, `aria-current="page">Settings</a>`,
 			`action="/admin/engine-settings"`, `name="engine_id" value="` + id + `"`, `value="` + c.name + `"`,
 			`<option value="` + c.typ + `" selected>`, "Leave blank to keep the current key",
-			`action="/admin/engine-remove"`, "Remove " + c.name,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: Settings lacks %q", c.name, want)
+			}
+		}
+		// The engine list has remove forms too, so look in the card itself.
+		card := between(body, `id="set-remove"`, `</section>`)
+		for _, want := range []string{`action="/admin/engine-remove"`, "Remove " + c.name} {
+			if !strings.Contains(card, want) {
+				t.Errorf("%s: the Remove card lacks %q", c.name, want)
 			}
 		}
 		if got := strings.Contains(body, `id="config"`) && strings.Contains(body, `href="#set-server"`); got != c.omlx {
@@ -105,7 +180,7 @@ func TestUnusableEngineKeepsSettings(t *testing.T) {
 		t.Fatalf("overview: %d %q, want its Settings", rec.Code, loc)
 	}
 	body := serveEngines(t, adminGet(t, "/admin/engines/config?engine=3")).Body.String()
-	if !strings.Contains(body, "Remove old") || strings.Contains(body, ">Overview</a>") || strings.Contains(body, `id="eng-head-body"`) {
+	if !strings.Contains(between(body, `id="set-remove"`, `</section>`), "Remove old") || strings.Contains(body, ">Overview</a>") || strings.Contains(body, `id="eng-head-body"`) {
 		t.Error("an unusable engine should show Settings alone")
 	}
 }

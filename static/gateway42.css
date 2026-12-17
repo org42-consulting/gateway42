@@ -2120,18 +2120,24 @@ label.search-label {
     gap: 4px;
 }
 
+/* A row is the engine's link and, over its right edge, its remove button. */
+.eng-row {
+    position: relative;
+}
+
 .eng-item {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 12px 16px;
+    padding: 12px 48px 12px 16px;
     border-radius: var(--shape-lg);
     color: var(--md-on-surface);
     text-decoration: none;
     transition: background .2s var(--ease-standard);
 }
 
-.eng-item:hover {
+/* On the row, so the highlight stays while the pointer is on the button. */
+.eng-row:hover > .eng-item {
     background: var(--md-surface-container);
 }
 
@@ -2176,6 +2182,24 @@ label.search-label {
     background: var(--gw-warn);
 }
 
+.eng-remove {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+}
+
+/* Quiet in the list; the danger colour only under the pointer or focus. */
+.eng-remove-btn {
+    --btn-fg: var(--md-on-surface-variant);
+}
+
+.eng-remove-btn:hover,
+.eng-remove-btn:focus-visible {
+    --btn-bg: var(--md-secondary);
+    --btn-fg: var(--md-on-secondary);
+}
+
 .eng-side-acts {
     display: flex;
     flex-wrap: wrap;
@@ -2203,9 +2227,12 @@ label.search-label {
         overflow-x: auto;
     }
 
-    .eng-item {
+    .eng-row {
         flex: 0 0 auto;
-        min-width: 160px;
+    }
+
+    .eng-item {
+        min-width: 192px;
     }
 }
 
