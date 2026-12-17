@@ -1,0 +1,409 @@
+# omlx-manager into gateway42: one page to run the box
+
+Date: 2026-12-17 · Status: approach approved; design awaiting review
+Builds on `2026-12-03-omlx-control-plane-design.md` (its phases 1–5 shipped: live overview, models,
+oMLX usage, server config, host and service) and lifts that design's non-goal "no new alerting".
+
+## Intent
+
+gateway42 becomes the single place to run an AI box: its engines (oMLX first, mfluxible next), their
+models, starting and stopping them (also when they are down), detailed token statistics, the Mac's
+resource use, alerts and logs. omlx-manager, the terminal app that did much of this, is **retired**:
+each of its features either moves into gateway42 or is dropped on purpose (see the parity table).
+
+**Who it is for (user, 2026-12-17):** the customer's own admin, someone in the office, not Org42. They
+open it most days to check the box is healthy. gateway42 is only ever reached from inside the
+customer's network, by design. So the first screen answers "is everything OK, and if not, what do I
+do?" in plain words, and the detail is one click away.
+
+## Goals
+
+- **A daily check.** The dashboard says in one sentence whether everything is running, lists what
+  needs attention (worst first, each with what to do), and shows what happened since the admin's last
+  visit, including what happened while nobody was looking.
+- **Every engine on the box managed from the page**: oMLX (done in part) and mfluxible (new) get
+  status, models, service start/stop/restart (including from down), and logs.
+- **Alerts that run all the time.** A background monitor in gateway42 reads the engines and the Mac
+  every 15 s, keeps a history and records when each alert started and cleared.
+- **System resource use with history**: CPU, GPU, memory, disk and thermal state, now and over days.
+- **Detailed token statistics** from gateway42's own request log: per client, model and engine, over
+  time, with speed and errors.
+- **omlx-manager can be archived**: nothing routine needs a terminal.
+
+## Non-goals
+
+- Sending alerts outside the page (email, Teams/Slack/ntfy). The user picked "on the page, with
+  history" for now; the design leaves a seam so a sender can be added later without rework.
+- Managing engines on other machines. Service control stays for engines on this Mac.
+- Chat, chat templates and profiles: Chat42 covers them.
+- Pricing, cost and a daily money budget: a box has no per-token cost; token quotas already limit use.
+- A Dutch interface. Pages stay in English like the rest of gateway42 (my call; a translation is a
+  separate project).
+- Admin accounts with roles, or an admin-action audit log.
+- Rebuilding the admin as a JavaScript app over a JSON API.
+
+## Anti-goals (a failure even if it technically works)
+
+- **A number nobody reported.** A reading the engine or the Mac did not give shows "not available",
+  never a zero or a guess (omlx-manager's rule, kept).
+- **An alert that clears because a reading failed.** Unknown never raises or clears an alert.
+- **A silent outage.** Something went wrong overnight and the dashboard the next morning does not say so.
+- **An action that takes the box away without saying what it costs**: stopping oMLX, deleting a
+  model, restoring settings, switching the image model.
+- **A switch that leaves the box without images.** Switching mfluxible's model must never start a
+  download or point `config.toml` at a model that is not on disk.
+- **Monitoring you can feel.** The monitor never sits on the request path, a dead engine never slows
+  a page, and the probes put negligible load on the engines.
+- **Breaking the box installer.** `ai-in-a-box/scripts/install-gateway42.sh` drives the admin pages by
+  script (see Constraints).
+- **Engine jargon as the explanation.** "pressure: hard" is evidence; the page also says what it means
+  and what to do.
+
+## Constraints
+
+**The box** (checked on 2026-12-17 against `ai-in-a-box` and a running box):
+
+- One Mac. oMLX on `127.0.0.1:8000` with Splash, mfluxible on `127.0.0.1:8420`, gateway42 the only
+  way in from the network.
+- gateway42 runs as the user LaunchAgent `com.gateway42.service`, in the same `gui/<uid>` domain as
+  the engines, so `launchctl` and `brew services` work without root.
+- oMLX runs under Homebrew's `sh.brew.omlx`; the installer starts it with `omlx start || brew services
+  start omlx`. `omlx start` is oMLX's own "managed background server" command, a possible **third
+  supervisor**: what it registers must be checked before gateway42 offers to install anything
+  (see oMLX gaps).
+- mfluxible runs under **`nl.org42.mfluxible`** (`~/Library/LaunchAgents/nl.org42.mfluxible.plist`,
+  `KeepAlive`, log `~/Library/Logs/mfluxible.log`), not omlx-manager's `com.mfluxible.serve`. Its
+  image model is set in `~/.config/mfluxible/config.toml` (`model`, `quantize`, `host`, `port`).
+  A first start downloads and quantizes the model: the installer waits up to 30 minutes for `/health`.
+- `launchctl bootout` is asynchronous: a bootstrap straight after fails with "Bootstrap failed: 5".
+  The installer waits until `launchctl print` no longer finds the service; gateway42 must too.
+- gateway42 cannot restart itself from its own page; its `KeepAlive` is the only recovery.
+
+**The installer contract.** `install-gateway42.sh` follows `/admin/engines/manage`, takes the CSRF
+token from `/admin/engines/add` and posts `engine_type`, `engine_name`, `base_url`, `api_key` to
+`/admin/engine-settings`. It adds oMLX as `omlx` and mfluxible as `openai_compat` with
+`http://127.0.0.1:8420/v1`. These addresses and fields keep working.
+
+**Engine APIs.**
+
+- oMLX 0.7.x as documented in omlx-manager's README ("Notes on the oMLX API"); `/health` reports no
+  version, the memory ceiling floats and is re-read every time, `stats/clear` clears session counters
+  only.
+- mfluxible: `GET /health` (status, version, `model_loaded`, `available`, `model{…}`, `vlm{…}`,
+  `memory{active,cache,peak}_bytes`, missing numbers as null) and `/v1/models`; images through
+  `/v1/images/generations` as `b64_json`. It keeps **no render counter**, but every render passes
+  through gateway42 and lands in `request_logs`.
+
+**The codebase.** Server-rendered `html/template` pages parsed per page with `base.html`; assets
+embedded and served offline (no CDN); SQLite with one writer and a reader pool (`internal/store`);
+host tools only through `host.Runner`, so tests never touch this Mac; session auth and CSRF on every
+admin POST; state-changing actions logged with `slog` (Logs → System). Engines are stored as JSON under
+the `engines` setting and probed on demand through the registry's cache; there is no background loop
+today.
+
+## Approaches
+
+| | Approach | Trade-off | Verdict |
+|---|---|---|---|
+| A | **A monitor first, then the features in phases.** A background loop reads engines and the Mac, stores history and alert events; pages read from it | Something has to run before most visible change; but it is the only way to show what happened while the page was closed | **Chosen** (user, 2026-12-17) |
+| B | Port each omlx-manager screen as a page that reads the engines when opened, as gateway42 does today | Fast visible progress, but nothing watches while the page is closed, so the "since your last visit" timeline the user chose cannot exist | Rejected |
+| C | Share omlx-manager's packages as a Go module | Pointless once omlx-manager is retired; the 2026-12-03 design already chose copying | Rejected |
+| D | Rebuild the admin as a JavaScript app over a JSON API | Throws away the server-rendered pages just reworked; gains the customer admin nothing | Rejected |
+
+Decided with the user: retire omlx-manager (not keep it as an Org42 tool, not a thin client over a
+gateway42 API); alerts on the page with history, built so a sender can be added later; mfluxible's
+image model can be switched between models already on the box, not downloaded from the page.
+
+## Phases (each ships on its own)
+
+1. **The daily check**: monitor, alert rules and events, the dashboard, a System page with history.
+2. **oMLX gaps**: start-from-nothing, the cost of a stop, will-it-fit before a load, storage view,
+   live activity, "why is it slow?", grouped log problems, error hints, the Splash panel.
+3. **mfluxible**: a small engine-kind layer, the mfluxible kind and its recognition, its pages and
+   service, renders in the statistics, the installer change.
+4. **Statistics and logs**: a Usage page over the request log, and one Logs page for every log.
+5. **Retire omlx-manager**: parity check, docs, archive.
+
+The user named the engine order (oMLX first, mfluxible next). Putting the daily check before the oMLX
+gaps is my call: daily monitoring is what the admin does, and phases 2–4 add to what it shows.
+
+## Phase 1: the daily check
+
+### The monitor (`internal/monitor`, new)
+
+Started from `main` with the registry, the store, `host.Exec` and a clock; stopped on shutdown.
+Every tick (default **15 s**, `GW42_MONITOR_INTERVAL`, minimum 5 s):
+
+1. **The Mac**: one `host.Sample` (CPU, GPU, memory as active + wired + compressed, disk, thermal).
+2. **Each engine**, in parallel with a short timeout: its live reading. For oMLX the same snapshot the
+   Overview uses (up/state, memory used and ceiling, active, waiting, completed total, tok/s, pressure
+   level, loaded models); for others whether `/v1/models` answers. The result also refreshes the
+   registry's probe cache, so the sidebar and routing stop probing on their own while the monitor runs.
+3. **Supervisors of local engines** every fourth tick (about a minute): `brew services` is slow.
+4. **Rules** (below) over the readings, then the alert-event diff, then **one batched write** of
+   samples and event changes through the store's writer.
+
+The latest readings are kept in memory for pages (fresh when younger than two ticks): the dashboard,
+the sidebar and the System page read them. The engine Overview keeps its own live 5 s fetch (with its
+2 s snapshot cache), since it is watched while something is happening. The monitor never blocks a
+request and never holds a lock a request needs.
+
+**History** (two typed tables, `host_samples` and `engine_samples`, a row per tick, indexed on time):
+kept **7 days** (`GW42_MONITOR_RETENTION_DAYS`), pruned with the existing retention pass. About 6,000
+rows a day per subject.
+
+**A gap is a fact.** No samples for more than three ticks means gateway42 was not running; the
+timeline shows "gateway42 was not running 02:10–02:14" from the gap, and alerts open before it are
+closed at the last sample with that reason, never as if they had cleared on their own.
+
+### Alert rules (`internal/alert`, ported from omlx-manager)
+
+Same rules, order and wording as omlx-manager, with the money budget removed:
+
+| Alert | Fires when | Default |
+|---|---|---|
+| engine not answering | N failed reads in a row; **critical for oMLX** (the chat engine), warning for mfluxible, critical when it stays down past a set number of hours | 2 reads; hours: off |
+| engine rejects its key | the engine answers 401/403 | |
+| system memory | percent used | warn 90, critical 95 |
+| disk | percent full | warn 95 |
+| model memory pressure | oMLX reports soft (warning) or hard (critical) | |
+| stalled queue | requests waiting and none completing for N reads | 3 |
+| thermal | macOS reports throttling | |
+| two supervisors / foreign process on the port | `brew` and an agent both loaded, or a process neither started holds the port | |
+| client near its quota (replaces budget) | a client at 90% of its daily token quota (warning); at 100% it is being refused (warning) | |
+
+Every engine is watched, local or not; only engines on this Mac get a Start button. **An engine the
+admin stopped from the page** is not an outage: the stop is recorded, and until it is started again the
+alert reads "oMLX is stopped (by the admin, 10:00)" as a warning instead of "not answering" as critical.
+
+Thresholds live in settings and are editable on a new Alerts card on the Settings page. An alert keeps
+its key, so memory going from warning to critical is one event whose severity rose. A reading that
+could not be taken leaves the alert as it was.
+
+### Alert events (new table `alert_events`)
+
+One row per occurrence: key, subject (engine id or "host"), severity, peak severity, text, started,
+last seen, cleared, and how it ended (cleared, gateway42 stopped, engine removed). Kept **90 days**.
+Delivery goes through a small `Sink` interface; the page is the only sink now, and an email or webhook
+sender later is another `Sink`.
+
+### The dashboard
+
+    Everything is running.                              (or: "oMLX is not answering since 10:02.")
+    2 models loaded, using 38 of 96 GiB.
+
+    [ Memory 38 / 96 GiB ]  [ Tokens today 1.28M ]  [ Renders today 42 ]
+
+    Needs attention                              Since your last visit (Tue 16 Dec, 17:40)
+    ● oMLX is not answering  [Start oMLX]        10:02         oMLX stopped answering
+      Last answered 10:01 · see its log          02:10–02:14   gateway42 was not running
+    ▲ Disk 96% full  [What uses the disk]        Mon 23:05     memory 91% for 12 min
+
+    Engines   [ oMLX · running · 2 models · 38 GiB ]  [ mfluxible · running · flux2-klein-4b ]
+
+    Token usage by client   (existing panel, with a link to the Usage page in phase 4)
+    Token quotas            (existing panel)
+
+- The headline is the worst open alert in plain words, else "Everything is running".
+- **Needs attention**: open alerts worst first (and, from phase 2, "why is it slow?" warnings), each
+  with the evidence and the one action that helps, as a button or a link. Start buttons appear only for
+  engines on this Mac.
+- **Since your last visit**: alert events that started or ended after the admin's previous dashboard
+  view, plus gateway42 gaps. "Last visit" is stored per admin account. More than 20 events collapse to
+  a count and a link to the System page's history.
+- Start runs without asking (except a first install, phase 2); stop and restart always confirm.
+- The big numbers and engine cards come from the monitor's latest readings, so the page never waits
+  on an engine. Tokens and renders "today" count from local midnight on the box. Renders are counted
+  by path (`/v1/images/generations`) in `request_logs`, so they show from phase 1, before mfluxible
+  is its own kind.
+- The headline, Needs attention and the numbers refresh every 30 s while the page is open; "last
+  visit" moves only on a full page load.
+- The current KPI tiles, Engine status card and oMLX tile fold into this; the builder keeps what still
+  earns its place.
+- A small count of open alerts sits beside "Dashboard" in the sidebar, on every page.
+
+### The System page (new, in the sidebar)
+
+- **Now**: processor, graphics, memory and disk as percentages with what they are a percentage of,
+  the thermal state; a number turns amber or red when its own alert would fire. Moves the "This Mac"
+  card off the oMLX Host & logs tab, since the readings are about the whole box.
+- **History**: 24 h and 7 d charts of CPU, GPU, memory, disk, and per engine active requests and
+  generation tok/s, from the sample tables. Server-rendered inline SVG; no chart library (assets
+  must work offline).
+- **Alerts**: the open ones, and the event history (90 days) with filters by subject and severity.
+
+## Phase 2: the oMLX gaps
+
+- **Start from nothing.** Port omlx-manager's start plan (`ui/supervisor.go`): find the binary
+  (`~/.omlx/bin/omlx`, the DMG's `omlx-cli`, `PATH`), trust a launcher only if its `exec` target
+  exists, and when no supervisor is installed write `com.omlx.serve` after a confirm that names the
+  file, binary, address and `KeepAlive`. **First check what `omlx start` registers** and treat it as a
+  supervisor gateway42 knows; never offer an install while any supervisor (brew, the agent, or oMLX's
+  own) is present. Start waits for `/health` (90 s), as today.
+- **Stop says what it costs**: requests in flight, the loaded models that leave memory, how long
+  reloading them takes at the server's own seconds-per-GiB, and whether oMLX stays down at the next
+  login (`brew services stop` unregisters; `bootout` leaves the plist). Port of `stopBlock`.
+- **bootout, then wait** until `launchctl print` no longer finds the service before any bootstrap
+  (restart and start-after-stop), for every engine.
+- **Will it fit, before a load**: the model's size against the live ceiling, the load estimate
+  (`load_seconds_per_gb_estimate`), and when it will not fit the models most likely evicted (oldest
+  `last_access` first, pinned skipped, marked as an assumption).
+- **Storage view** on the Models tab: every model by size with last use, the total on disk, and what
+  could be freed (unloaded, not pinned, not a favourite, unused for 30 days or never). Port of
+  `ui/storage.go`.
+- **Live activity** on the Overview's loaded-models card: per model prefilling, generating or idle,
+  active and waiting, idle time; pressure against the soft and hard limits.
+- **Why is it slow?** Port `diagnose` onto the Overview: findings with evidence and a hint, worst
+  first; warnings feed Needs attention. "The session's best" becomes the best of the last 24 h from
+  `engine_samples`.
+- **Repeated problems** in the server log: port `logtail.Groups` (messages grouped by shape, most
+  frequent first, with hints for the recognised ones) as a toggle on the log view.
+- **Error hints**: port the one-line hint matcher (out of memory, context length, model not found,
+  key rejected, timeout, unreachable) for engine errors shown in flashes.
+- **Splash panel** on the oMLX Overview when Splash answers: served model and draft, speculative
+  decoding yield and acceptance, from Splash's own `/status`. The builder finds Splash's port on the
+  box. No separate Splash engine.
+
+## Phase 3: mfluxible
+
+- **Engine kinds.** Replace the `OMLX` booleans in pages and handlers with a small per-kind
+  description: label, tabs, how to read it for the monitor, and its service (supervisor labels, health
+  path, start wait, log paths, binary paths, install template). Kinds: `omlx`, `mfluxible`,
+  `openai_compat` (no service). `HasTab` reads from it.
+- **Recognition.** Existing boxes have mfluxible saved as `openai_compat`. A local `openai_compat`
+  engine whose `/health` has mfluxible's shape (a JSON object with a boolean `model_loaded`, a `model`
+  object carrying `quantize` or `supports_guidance`, and a `memory` object) is switched to `mfluxible`
+  once, logged, with a line on the timeline. The Settings Type select offers "mfluxible (images)". Routing does not change:
+  `/v1/models` and the `/v1/images/generations` passthrough keep working before and after.
+- **Installer**: `install-gateway42.sh` posts `engine_type=mfluxible` when the add form offers that
+  option, else `openai_compat` (recognition then fixes it). Change in `ai-in-a-box`.
+- **Overview**: running or not, version, the loaded image model (label, quantize, default steps, what
+  it supports), the vision worker, memory active / cache / peak, renders today and the average time
+  per render.
+- **Service**: `nl.org42.mfluxible` (and `com.mfluxible.serve` if found) start, stop, restart with the
+  wait-then-confirm contract: success is `/health` answering, never `launchctl` exiting. A start is
+  "starting" for up to **30 minutes** (first start downloads and quantizes) and the page says so; it is
+  a failure only when the process exits. Its log is `~/Library/Logs/mfluxible.log`.
+- **Image model: switch between models already on the box** (user, 2026-12-17). The page shows the
+  model from `config.toml` and lets the admin pick another that mfluxible lists and that is already
+  on disk. gateway42 backs up `config.toml` (as the installer does, `config.toml.bak-<time>`), writes
+  only the `model` line, restarts the agent and waits for `/health` to report the new model. The
+  confirm says images are unavailable for a few minutes and checks that the new model fits beside
+  oMLX's loaded models in memory. A model not on disk is shown but cannot be picked: downloading
+  image models stays Org42's job. The builder finds how to tell "on disk" from "supported" (the
+  Hugging Face cache, or what mfluxible reports); if it cannot be told, only the current model and
+  the models seen loaded before are offered.
+- **Renders in the statistics**: from `request_logs` (`/v1/images/generations` to the mfluxible
+  engine): per day, per client, failures, average duration. Better than omlx-manager's own tally.
+
+## Phase 4: statistics and logs
+
+**Usage page** (new, in the sidebar), over `request_logs`, labelled "Traffic through gateway42"
+so it is not confused with oMLX's own per-model history on the engine's Usage tab:
+
+- Filters: today, 24 h, 7 d, 30 d; client; model; engine.
+- Totals with the change against the previous period: requests, input and output tokens, renders,
+  errors, and requests whose engine reported no usage ("unreported", never folded into zero).
+- An hour-by-day heatmap (log scale); leaderboards by client, model and engine.
+- Speed: time to first token p50/p95, output tokens per second (p50), duration.
+- Outcomes: completed, engine error, refused by rate limit or quota.
+- CSV export of what is shown (replaces omlx-manager's `--usage-csv`).
+- Days run from local midnight on the box. The quota stays a UTC day as today, and the quota panel
+  says so. The request log is pruned after 30 days (`GW42_LOG_RETENTION_DAYS`), so 30 days is the
+  longest range.
+- Aggregates run on the reader pool. If the 30-day view is slow on a full log, an hourly roll-up the
+  monitor maintains is the fallback (the builder measures first).
+
+**Logs page**: one place for every log, with a source selector: Requests, Gateway (system), oMLX
+server log, mfluxible log. Level filter, text search (words ANDed, `-word` excludes), follow, and
+"repeated problems" for the engine logs. The engine pages keep a short tail with a link here.
+
+## Phase 5: retire omlx-manager
+
+- Walk the parity table below; every row is moved or dropped, with nothing left "later".
+- gateway42: README and Help page cover the new pages and the alert thresholds.
+- `ai-in-a-box`: `docs/tech-stack.md` stops recommending omlx-manager and `--watch`; it points to
+  the System page and alerts. Check whether any box runs omlx-manager `--watch` under launchd and
+  remove it.
+- omlx-manager: the README says it is retired and points to gateway42. Archiving the GitHub
+  repository is the user's own step.
+
+### Parity table
+
+| omlx-manager | Where it goes |
+|---|---|
+| Home (headline, numbers, loaded models, needs attention) | Dashboard (1) |
+| Engines screen: add, remove, switch | Engines page (exists) |
+| Models: load, unload, settings, pin, favourite, hide, fetch, delete | Models tab (exists) |
+| Models: will-it-fit preview, storage view | Models tab (2) |
+| Usage: leaderboard, delta, heatmap | Usage page (4); oMLX's own history stays on the engine Usage tab |
+| Usage: pricing, cost, budget, forecast | Dropped |
+| Usage: clear session counters | Maintenance (exists) |
+| Splash screen | Panel on oMLX Overview (2) |
+| Service: both supervisors, start, stop, restart | Host & logs (exists) |
+| Service: start from nothing, stop cost | (2) |
+| Sub-keys: create, rotate, delete, copy | Settings (exists) |
+| Activity | Overview (2) |
+| System: numbers, history, health checks | System page (1); checks on Overview (exist) |
+| Alerts, macOS notifications, `--watch` | Monitor, dashboard, System page (1); notifications dropped |
+| Why is it slow? | Overview and Needs attention (2) |
+| Config: snapshots, diff, restore, editor | Settings (exists) |
+| Logs: level, filter, follow; repeated problems | Logs page (4); grouping (2) |
+| Error hints | Flashes (2) |
+| Image engine: health, service, renders, checkpoints | mfluxible (3) |
+| Gateway screen | Dropped: gateway42 is the page |
+| Chat, history, templates, profiles | Dropped: Chat42 |
+| `--print`, `--load`, `--unload`, `--models-json`, `--usage-csv` | Dropped; usage CSV on the Usage page (4) |
+| Themes, toolbar, number keys, palette, copy-to-clipboard | Dropped: terminal-only |
+
+## Errors and states
+
+- An engine not answering is a state, not an error page: its cards say "not answering since 10:02"
+  and offer Start when it is on this Mac.
+- The monitor failing to write (disk full) is itself an alert, and the page shows the in-memory
+  readings it still has.
+- Before the first tick (a fresh start), pages say "Reading the box…" instead of empty figures.
+
+## Testing
+
+Follow the existing conventions: fake `host.Runner` for every tool, fake engines over `httptest`,
+an injected clock for the monitor, temp databases. Port omlx-manager's alert and diagnose tests with
+their table cases and keep their mutation checks (remove the safety rule; the test must fail). New
+tests: a reading failure leaves an alert unchanged; a sample gap closes events as "gateway42 stopped";
+since-last-visit picks the right events; the mfluxible recognition switches only a matching local
+engine and leaves routing untouched; bootout-then-wait never bootstraps while `launchctl print` still
+finds the service; the installer's three addresses keep answering as before; an image-model switch
+backs up `config.toml` first, changes only the `model` line, refuses a model not on disk, and
+sends nothing when the backup fails.
+
+## Calls made without asking (check these)
+
+- Pages stay in English.
+- The daily check is phase 1, before the oMLX gaps.
+- Monitor every 15 s, supervisors every minute; samples kept 7 days, alert events 90 days.
+- The money budget is dropped and a "client near its quota" alert takes its place.
+- oMLX down is critical at once; mfluxible down is a warning (images are optional on a box) that
+  turns critical only past a set number of hours.
+- Thresholds are editable on the Settings page.
+- Every engine raises alerts, local or not; a stop made from the page shows as "stopped by the
+  admin" (warning), not as an outage.
+- The dashboard refreshes its live parts every 30 s; Start never asks, stop and restart always do.
+- The engine Overview keeps its own 5 s live fetch; the dashboard, sidebar and System page read the
+  monitor.
+- "Last visit" is per admin account (one account today, so an Org42 visit counts as a visit).
+- The box-wide "This Mac" readings move to the new System page.
+- One Logs page for all logs; engine pages keep a short tail.
+- Statistics days start at local midnight; quotas stay on UTC days.
+- The engine-kind layer arrives with mfluxible, not before.
+- mfluxible saved as `openai_compat` is recognised and switched automatically.
+- Splash is a panel on the oMLX Overview, not an engine of its own.
+- Charts are server-rendered SVG; no new front-end libraries.
+
+## Left to the builder
+
+- Sample table columns, indexes, and the exact SQL for the statistics.
+- Probe timeouts, and whether the 15 s tick needs jitter.
+- The exact dashboard markup within `docs/design/org42-dark.md`, and which existing tiles survive.
+- How the monitor's readings replace the registry's on-demand probes without changing routing.
+- Wording of each alert and hint (start from omlx-manager's).
+- Where Splash listens on the box, and what `omlx start` registers.
