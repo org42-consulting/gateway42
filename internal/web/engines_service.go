@@ -426,8 +426,13 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusGatewayTimeout, actionResult{Message: msg})
 		return
 	}
-	ws.omlx.Invalidate(id)
 	took := time.Since(start).Round(100 * time.Millisecond)
+	ws.omlx.Invalidate(id)
+	if ws.monitor != nil {
+		// Read the box now, not at the next tick: the dashboard refreshes
+		// when this answers and must not show the state from before.
+		ws.monitor.Tick(ctx)
+	}
 	if !wantUp {
 		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: "oMLX stopped. It stays down until it is started again."})
 		return

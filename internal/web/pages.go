@@ -2,7 +2,7 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
+	"gateway42/internal/alert"
 	"gateway42/internal/engine"
 	"gateway42/internal/store"
 	"html/template"
@@ -27,6 +27,10 @@ type BaseData struct {
 	CurrentPath string
 	CSRFToken   string
 	NavEngines  []engine.NavEngine // sidebar engine box; nil when not an admin session
+	// OpenAlerts counts the open warnings and criticals, beside Dashboard in
+	// the sidebar; AlertsCritical says one of them is critical.
+	OpenAlerts     int
+	AlertsCritical bool
 }
 
 // LoginData holds data for the standalone login page. It carries BaseData for
@@ -39,26 +43,15 @@ type LoginData struct {
 // DashboardData holds data for the dashboard page
 type DashboardData struct {
 	BaseData
-	Users        []store.User
-	Engines      []engine.Config
-	EngineURLs   map[string]string   // engineID → "host:port"
-	EngineStatus map[string]bool     // engineID → reachable
-	EngineModels map[string][]string // engineID → model names
+	Check DailyCheck
 	// QuotaRows feeds the token-quota panel: one row per user with a positive
 	// daily token quota. It is nil — not an empty slice — for a fleet with no
 	// quotas set, which is what the template's {{if .QuotaRows}} tests to hide
 	// the whole panel. Populated by buildQuotaRows in the admin handler.
 	QuotaRows []QuotaRow
 	// Usage is nil when the aggregate could not be read. The rest of the page
-	// still renders: a usage query failing should not blank a dashboard whose
-	// only other job is telling the operator whether engines are up.
+	// still renders: a usage query failing should not blank the daily check.
 	Usage *UsagePanel
-	// Summary feeds the header: the lede and the key-figure tiles. Built from
-	// the fields above by buildDashboardSummary (dashboard_summary.go).
-	Summary DashboardSummary
-	// OMLXTile is the "oMLX memory" key figure linking to the Engines page,
-	// built within a short budget so a slow oMLX never holds up the page.
-	OMLXTile OMLXTile
 }
 
 // SettingsData holds data for the settings page
@@ -132,6 +125,17 @@ func (ws *Server) newBaseData(w http.ResponseWriter, r *http.Request) BaseData {
 	// visitors to trigger probes against the upstream engines.
 	if ws.IsAdmin(r) {
 		bd.NavEngines = ws.engines.NavEngines()
+		if ws.monitor != nil {
+			for _, e := range ws.monitor.Latest().Open {
+				switch alert.ParseSeverity(e.Severity) {
+				case alert.Critical:
+					bd.AlertsCritical = true
+					bd.OpenAlerts++
+				case alert.Warning:
+					bd.OpenAlerts++
+				}
+			}
+		}
 	}
 	return bd
 }
@@ -169,15 +173,6 @@ func consumeFlashes(w http.ResponseWriter, r *http.Request, sess *sessions.Sessi
 	sess.Values["flashes"] = ""
 	_ = saveSession(w, r, sess)
 	return flashes
-}
-
-// getEngineURLs returns a map of engineID → "host:port" for all configured engines.
-func getEngineURLs(engines []engine.Config) map[string]string {
-	urls := make(map[string]string)
-	for _, e := range engines {
-		urls[fmt.Sprintf("%d", e.ID)] = engineEndpoint(e)
-	}
-	return urls
 }
 
 // engineEndpoint returns the full endpoint for an engine config.

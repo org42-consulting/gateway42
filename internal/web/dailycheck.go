@@ -57,6 +57,10 @@ type EngineCard struct {
 type DailyCheck struct {
 	Ready          bool // false before the monitor's first tick
 	Headline, Lede string
+	StaleNote      string // set when the readings are older than two ticks
+	VisitFrom      string // the previous visit (RFC 3339) the refresh sends back; "" on the first
+	AlertCount     int    // open warnings and criticals, as the nav badge counts them
+	AlertCritical  bool
 	Figures        []Figure
 	Attention      []AttentionItem
 	Since          SinceVisit
@@ -109,9 +113,11 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 		}
 		return open[i].StartedAt.After(open[j].StartedAt)
 	})
+	c.AlertCount = len(open)
+	c.AlertCritical = len(open) > 0 && open[0].Severity == alert.Critical.String()
 	c.Headline = "Everything is running."
 	if len(open) > 0 {
-		c.Headline = fmt.Sprintf("%s since %s.", strings.TrimSuffix(open[0].Text, "."), when(open[0].StartedAt, in.Now, in.Loc))
+		c.Headline = headline(open[0], in.Now, in.Loc)
 	}
 	for _, e := range open {
 		c.Attention = append(c.Attention, AttentionItem{
@@ -128,6 +134,17 @@ func buildDailyCheck(in dailyInput) DailyCheck {
 		c.Engines = append(c.Engines, engineCard(e, in.Now, in.Loc))
 	}
 	return c
+}
+
+// headline is the alert as a sentence, with the time it started unless its text
+// already gives a time or ends in a clause the "since" would attach to.
+func headline(e store.AlertEvent, now time.Time, loc *time.Location) string {
+	text := strings.TrimSuffix(e.Text, ".")
+	switch e.Key {
+	case alert.KeyEngineStopped, alert.KeySupervisors, alert.KeyForeignPort, alert.KeyQuota, monitor.KeyStorage:
+		return text + "."
+	}
+	return text + " since " + when(e.StartedAt, now, loc) + "."
 }
 
 // meaning says, in plain words, what an alert means for the box.
@@ -340,9 +357,13 @@ func when(t, now time.Time, loc *time.Location) string {
 }
 
 // span is a closed event's time: its start as when says it, then its end's
-// clock time on the same day, or the end as when says it on another.
+// clock time on the same day, or the end as when says it on another. An event
+// that came and went within a minute shows that one time.
 func span(start, end, now time.Time, loc *time.Location) string {
 	s, e := start.In(loc), end.In(loc)
+	if s.Truncate(time.Minute).Equal(e.Truncate(time.Minute)) {
+		return when(start, now, loc)
+	}
 	sy, sm, sd := s.Date()
 	ey, em, ed := e.Date()
 	if sy == ey && sm == em && sd == ed {

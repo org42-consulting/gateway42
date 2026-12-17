@@ -196,6 +196,36 @@ func TestServiceStopRecordsAdminStop(t *testing.T) {
 	}
 }
 
+// The dashboard refreshes right after a Start: the monitor must already have
+// seen the engine answer, or the page says "not answering" again.
+func TestServiceActionRefreshesTheMonitor(t *testing.T) {
+	var up atomic.Bool // down until started
+	f := &svcRunner{after: func(cmd string) { up.Store(strings.HasSuffix(cmd, " start omlx")) }}
+	srv := svcOMLX(t, &up)
+	ws, r := serviceSetup(t, srv.URL, f, "")
+	ws.monitor = monitor.New(monitor.Options{Store: st, Interval: 15 * time.Second, Sources: monitor.Sources{
+		Engines: func() []engine.Config {
+			return []engine.Config{{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL}}
+		},
+		ReadEngine: func(context.Context, engine.Config) monitor.EngineReading {
+			if up.Load() {
+				return monitor.EngineReading{State: "running"}
+			}
+			return monitor.EngineReading{State: "down"}
+		},
+	}})
+	ws.monitor.Tick(context.Background())
+	if got := ws.monitor.Latest().Engines[0].Reading.State; got != "down" {
+		t.Fatalf("before the start the monitor says %q, want down", got)
+	}
+	if rec := serve(r, adminPost(t, "/admin/engines/1/service/start", nil)); rec.Code != 200 {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	if got := ws.monitor.Latest().Engines[0].Reading.State; got != "running" {
+		t.Errorf("after a start the monitor still says %q, want running", got)
+	}
+}
+
 func TestServiceStartTimesOut(t *testing.T) {
 	var up atomic.Bool // stays down
 	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")

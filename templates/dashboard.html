@@ -10,103 +10,7 @@
 <div class="flash flash-{{.Category}}">{{.Message}}</div>
 {{end}}
 
-<!-- Header: headline, lede and key figures (see buildDashboardSummary) -->
-<section class="dash-head">
-    <div class="dash-head-text">
-        <h1 class="page-title">Model and usage statistics</h1>
-    </div>
-    <div class="dash-head-actions">
-        <a href="/admin/clients#register-client" class="btn btn-outline">Register client</a>
-        <a href="/admin/logs" class="btn btn-outline">Open logs</a>
-    </div>
-</section>
-
-<section class="kpi-grid" aria-label="Key figures">
-    <div class="kpi">
-        <span class="kpi-label">Requests{{if .Summary.HasUsage}}, {{.Summary.WindowLabel}}{{end}}</span>
-        <span class="kpi-value">{{if .Summary.HasUsage}}{{.Summary.Requests}}{{else}}—{{end}}</span>
-        <span class="kpi-note">{{if .Summary.HasUsage}}All chat endpoints{{else}}Usage could not be read{{end}}</span>
-    </div>
-    <div class="kpi">
-        <span class="kpi-label">Tokens{{if .Summary.HasUsage}}, {{.Summary.WindowLabel}}{{end}}</span>
-        <span class="kpi-value">{{if .Summary.HasUsage}}{{.Summary.Tokens}}{{else}}—{{end}}</span>
-        <span class="kpi-note">{{if .Summary.HasUsage}}{{.Summary.InTokens}} in · {{.Summary.OutTokens}} out{{else}}Usage could not be read{{end}}</span>
-    </div>
-    <div class="kpi{{if .Summary.EnginesDown}} is-alert{{end}}">
-        <span class="kpi-label">Engines online</span>
-        <span class="kpi-value">{{.Summary.EnginesOnline}} of {{.Summary.EnginesTotal}}</span>
-        <span class="kpi-note">{{if eq .Summary.EnginesTotal 0}}Add one in Settings{{else if .Summary.EnginesDown}}{{.Summary.EnginesDown}} not answering{{else}}All answering{{end}}</span>
-    </div>
-    <a class="kpi kpi-link{{if .OMLXTile.Alert}} is-alert{{end}}" href="/admin/engines">
-        <span class="kpi-label">oMLX memory</span>
-        <span class="kpi-value">{{if .OMLXTile.Has}}{{.OMLXTile.Pct}}%{{else}}—{{end}}</span>
-        <span class="kpi-note">{{if .OMLXTile.Has}}{{.OMLXTile.Value}} · {{end}}{{.OMLXTile.Note}}</span>
-    </a>
-    <div class="kpi">
-        <span class="kpi-label">Active clients</span>
-        <span class="kpi-value">{{.Summary.ActiveClients}} of {{.Summary.TotalClients}}</span>
-        <span class="kpi-note">New clients start disabled</span>
-    </div>
-</section>
-
-<!-- Engine status -->
-<div id="engine-status" class="card">
-    <h2>Engine status</h2>
-    <div class="toolbar-row engine-status-toolbar">
-        <label class="inline" for="engine-refresh-interval">Auto-refresh:</label>
-        <select id="engine-refresh-interval" class="select-sm">
-            <option value="0">Off</option>
-            <option value="5000">5s</option>
-            <option value="10000" selected>10s</option>
-            <option value="30000">30s</option>
-            <option value="60000">60s</option>
-        </select>
-        <span id="engine-refresh-indicator" class="text-hint"></span>
-    </div>
-    <div class="table-wrap">
-        <div class="scroll-x">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th class="col-100">Type</th>
-                        <th>Name</th>
-                        <th class="col-180">Endpoint</th>
-                        <th class="col-100">Status</th>
-                        <th>Models</th>
-                    </tr>
-                </thead>
-                <tbody id="engine-status-body">
-                    {{range .Engines}}
-                    <tr data-engine-id="{{.ID}}">
-                        <td><span class="model-tag">{{.Type}}</span></td>
-                        <td>{{.Name}}</td>
-                        <td class="text-hint wraps">{{index $.EngineURLs (printf "%d" .ID)}}</td>
-                        <td class="engine-status-cell">
-                            {{if index $.EngineStatus (printf "%d" .ID)}}
-                                <span class="badge badge-active">ACTIVE</span>
-                            {{else}}
-                                <span class="badge badge-disabled">INACTIVE</span>
-                            {{end}}
-                        </td>
-                        <td class="engine-models-cell">
-                            {{range index $.EngineModels (printf "%d" .ID)}}
-                            <span class="model-tag">{{.}}</span>
-                            {{end}}
-                            {{if not (index $.EngineModels (printf "%d" .ID))}}
-                                <span class="text-hint">No models</span>
-                            {{end}}
-                        </td>
-                    </tr>
-                    {{else}}
-                    <tr class="engine-empty-row">
-                        <td colspan="5" class="text-hint empty-row">No engines configured. Add one in Settings.</td>
-                    </tr>
-                    {{end}}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
+{{template "daily-check" .Check}}
 
 <!-- Token usage by client -->
 {{with .Usage}}
@@ -238,65 +142,191 @@
 {{define "scripts"}}
 <script src="/static/js/hero-net.js" defer></script>
 <script>
-// ── Engine status auto-refresh ─────────────────────────────────────────────
-// Polls /admin/panel/engines and rebuilds the status table in place, so a
-// long-lived dashboard tab keeps showing current engine state without a full
-// page reload. The server answers from the probe cache (warming behind the
-// response), so a poll never blocks on an upstream.
+// ── Daily check refresh ────────────────────────────────────────────────────
+// Every 30 s the open page swaps in a fresh daily check (the readings come
+// from the monitor's memory, so this costs no engine anything). A Start
+// button posts to the engine's service and shows what came back before the
+// next swap. "Your last visit" moves only on a full page load; the page sends
+// the one it was opened with, so its timeline stays.
 (function () {
-    const body      = document.getElementById('engine-status-body');
-    const select    = document.getElementById('engine-refresh-interval');
-    const indicator = document.getElementById('engine-refresh-indicator');
-    if (!body || !select || !indicator) return;
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    let busy = false;
 
-    let timerId = null;
-
-    function esc(str) {
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    function syncBadge() {
+        const sec = document.getElementById('daily-check');
+        const badge = document.getElementById('nav-alerts');
+        if (!sec || !badge) return;
+        const n = parseInt(sec.dataset.open || '0', 10);
+        badge.textContent = n;
+        badge.hidden = n === 0;
+        badge.classList.toggle('is-crit', sec.dataset.critical === '1');
+        badge.setAttribute('aria-label', n + (n === 1 ? ' open alert' : ' open alerts'));
     }
 
-    function rowHtml(e) {
-        const status = e.status
-            ? '<span class="badge badge-active">ACTIVE</span>'
-            : '<span class="badge badge-disabled">INACTIVE</span>';
-        const models = (e.models || []).length
-            ? e.models.map(m => `<span class="model-tag">${esc(m)}</span>`).join('')
-            : '<span class="text-hint">No models</span>';
-        return `<tr data-engine-id="${esc(e.id)}">
-            <td><span class="model-tag">${esc(e.type)}</span></td>
-            <td>${esc(e.name)}</td>
-            <td class="text-hint wraps">${esc(e.url)}</td>
-            <td class="engine-status-cell">${status}</td>
-            <td class="engine-models-cell">${models}</td>
-        </tr>`;
-    }
-
-    function buildBody(engines) {
-        if (!engines.length) {
-            return '<tr class="engine-empty-row"><td colspan="5" class="text-hint empty-row">No engines configured. Add one in Settings.</td></tr>';
-        }
-        return engines.map(rowHtml).join('');
+    // The sidebar's engine box must not say Online beside "not answering".
+    function syncSidebar() {
+        document.querySelectorAll('#daily-check .dc-engine').forEach((card) => {
+            const state = card.classList.contains('is-running') ? 'online'
+                : card.matches('.is-down, .is-stopped') ? 'offline' : '';
+            const row = document.querySelector('.engine-box .engine-row[href="' + CSS.escape(card.getAttribute('href')) + '"]');
+            if (!state || !row) return;
+            row.className = 'engine-row engine-' + state;
+            row.querySelector('.engine-state').textContent = state;
+        });
     }
 
     async function refresh() {
+        if (busy || document.hidden) return;
         try {
-            const resp = await fetch('/admin/panel/engines');
-            if (!resp.ok) { indicator.textContent = 'Refresh failed'; return; }
-            const data = await resp.json();
-            body.innerHTML = buildBody(data.engines || []);
-            indicator.textContent = 'Updated ' + new Date().toLocaleTimeString();
-        } catch (_) { indicator.textContent = 'Refresh failed'; }
+            const since = document.getElementById('daily-check')?.dataset.since || '';
+            const resp = await fetch('/admin/panel/live' + (since ? '?since=' + encodeURIComponent(since) : ''));
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok || busy) return;
+            const html = await resp.text();
+            const cur = document.getElementById('daily-check');
+            if (!cur) return;
+            // Keep keyboard focus on the same link or button across the swap.
+            const act = document.activeElement;
+            const sel = act && cur.contains(act)
+                ? (act.dataset.start ? '[data-start="' + CSS.escape(act.dataset.start) + '"]'
+                                     : act.getAttribute('href') ? '[href="' + CSS.escape(act.getAttribute('href')) + '"]' : '')
+                : '';
+            cur.outerHTML = html;
+            if (sel) {
+                const again = document.querySelector('#daily-check ' + sel);
+                if (again) again.focus();
+            }
+            syncBadge();
+            syncSidebar();
+            soonIfWaiting();
+        } catch (_) { /* the next refresh tries again */ }
     }
 
-    function applyInterval(ms) {
-        clearInterval(timerId); timerId = null;
-        if (ms > 0) { timerId = setInterval(refresh, ms); indicator.textContent = 'Auto-refresh on'; }
-        else indicator.textContent = '';
+    // Just after gateway42 starts there are no readings yet: look again soon.
+    function soonIfWaiting() {
+        if (document.getElementById('daily-check')?.dataset.waiting) setTimeout(refresh, 3000);
     }
 
-    select.addEventListener('change', () => applyInterval(parseInt(select.value, 10)));
-    refresh();
-    applyInterval(parseInt(select.value, 10));
+    document.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('#daily-check [data-start]');
+        if (!btn || btn.disabled || busy) return;
+        busy = true;
+        btn.disabled = true;
+        const out = btn.parentElement.querySelector('.dc-result');
+        const say = (msg, bad) => { if (out) { out.textContent = msg; out.classList.toggle('is-error', bad); } };
+        say('Starting…', false);
+        let wait = 3000;
+        try {
+            const resp = await fetch('/admin/engines/' + encodeURIComponent(btn.dataset.start) + '/service/start',
+                { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+            if (resp.status === 401) { location.href = '/'; return; }
+            let data = {};
+            try { data = await resp.json(); } catch (_) {}
+            const ok = resp.ok && data.ok !== false;
+            say(data.message || (ok ? 'Started' : 'Could not start it'), !ok);
+            if (!ok) wait = 10000;
+        } catch (_) {
+            say('Could not reach gateway42', true);
+            wait = 10000;
+        }
+        setTimeout(() => { busy = false; btn.disabled = false; refresh(); }, wait);
+    });
+
+    syncBadge();
+    soonIfWaiting();
+    setInterval(refresh, 30000);
 })();
 </script>
+{{end}}
+
+{{/* The daily check: the headline, what needs attention, what happened since
+     the last visit, and the engines. Built by buildDailyCheck (dailycheck.go)
+     from the monitor; /admin/panel/live renders it alone for the refresh. */}}
+{{define "daily-check"}}
+<section id="daily-check" class="daily-check" aria-labelledby="dc-headline" data-open="{{.AlertCount}}"{{if .AlertCritical}} data-critical="1"{{end}}{{if .VisitFrom}} data-since="{{.VisitFrom}}"{{end}}{{if not .Ready}} data-waiting="1"{{end}}>
+    <div class="dash-head">
+        <div class="dash-head-text">
+            {{if .Ready}}
+            <h1 class="page-title" id="dc-headline">{{.Headline}}</h1>
+            {{if .Lede}}<p class="dash-lede">{{.Lede}}</p>{{end}}
+            {{if .StaleNote}}<p class="dc-stale">{{.StaleNote}}</p>{{end}}
+            {{else}}
+            <h1 class="page-title" id="dc-headline">Reading the box…</h1>
+            <p class="dash-lede">gateway42 has just started; the first readings take a few seconds.</p>
+            {{end}}
+        </div>
+        <div class="dash-head-actions">
+            <a href="/admin/clients#register-client" class="btn btn-outline">Register client</a>
+            <a href="/admin/logs" class="btn btn-outline">Open logs</a>
+        </div>
+    </div>
+    {{if .Ready}}
+    <div class="figure-grid">
+        {{range .Figures}}
+        <div class="kpi{{if .Level}} is-{{.Level}}{{end}}">
+            <span class="kpi-label">{{.Label}}</span>
+            <span class="kpi-value">{{.Value}}</span>
+            <span class="kpi-note">{{.Note}}</span>
+        </div>
+        {{end}}
+    </div>
+    {{end}}
+    <div class="dc-columns">
+        {{if .Ready}}
+        <section class="card dc-panel" aria-labelledby="dc-attention-h">
+            <h2 id="dc-attention-h">Needs attention</h2>
+            {{if .Attention}}
+            <ul class="dc-list">
+                {{range .Attention}}
+                <li class="dc-item dc-{{.Severity}}">
+                    <span class="dc-mark" aria-hidden="true"></span>
+                    <div class="dc-body">
+                        <p class="dc-text">{{.Text}}</p>
+                        <p class="dc-evidence">{{.Evidence}}</p>
+                    </div>
+                    {{with .Action}}
+                    {{if .StartEngineID}}
+                    <div class="dc-action">
+                        <button type="button" class="btn btn-small" data-start="{{.StartEngineID}}">{{.Label}}</button>
+                        <span class="dc-result" role="status"></span>
+                    </div>
+                    {{else if .Href}}
+                    <div class="dc-action"><a class="btn btn-outline btn-small" href="{{.Href}}">{{.Label}}</a></div>
+                    {{end}}
+                    {{end}}
+                </li>
+                {{end}}
+            </ul>
+            {{else}}
+            <p class="section-desc flush">Nothing needs attention.</p>
+            {{end}}
+        </section>
+        {{end}}
+        <section class="card dc-panel" aria-labelledby="dc-since-h">
+            <h2 id="dc-since-h">{{.Since.Label}}</h2>
+            {{if .Since.Items}}
+            <ol class="dc-list dc-timeline">
+                {{range .Since.Items}}
+                <li class="dc-{{.Severity}}"><span class="dc-mark" aria-hidden="true"></span><span class="dc-when">{{.When}}</span><span class="dc-text">{{.Text}}</span></li>
+                {{end}}
+            </ol>
+            {{if .Since.More}}<p class="section-desc flush">and {{.Since.More}} more in the <a href="/admin/system#alerts">alert history</a>.</p>{{end}}
+            {{else}}
+            <p class="section-desc flush">No new alerts.</p>
+            {{end}}
+        </section>
+    </div>
+    {{if .Engines}}
+    <ul class="dc-engines" aria-label="Engines">
+        {{range .Engines}}
+        <li><a class="dc-engine is-{{.State}}" href="{{.Href}}">
+            <span class="engine-dot" aria-hidden="true"></span>
+            <span class="dc-engine-name">{{.Name}}</span>
+            <span class="dc-engine-state">{{.StateText}}</span>
+            {{if .Detail}}<span class="dc-engine-detail">{{.Detail}}</span>{{end}}
+        </a></li>
+        {{end}}
+    </ul>
+    {{end}}
+</section>
 {{end}}

@@ -202,7 +202,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	// Admin UI
 	r.HandleFunc("/admin/panel", ws.handleAdminPanel).Methods("GET")
 	r.HandleFunc("/admin/clients", ws.handleAdminClients).Methods("GET")
-	r.HandleFunc("/admin/panel/engines", ws.handleAdminPanelEngines).Methods("GET")
+	r.HandleFunc("/admin/panel/live", ws.handleAdminPanelLive).Methods("GET")
 	r.HandleFunc("/admin/engines", ws.handleEnginesPage).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview", ws.handleEngineOverviewFragment).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/overview.json", ws.handleEngineOverviewJSON).Methods("GET")

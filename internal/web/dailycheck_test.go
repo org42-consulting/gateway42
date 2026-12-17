@@ -120,6 +120,27 @@ func TestDailyCheckMemoryFigureLevel(t *testing.T) {
 	}
 }
 
+// Some alerts already say when, or end in a clause of their own; a "since"
+// after those reads as part of the clause. Their start time is in the evidence.
+func TestDailyCheckHeadlineLeavesOutSinceWhereItMisreads(t *testing.T) {
+	for _, tc := range []struct{ key, subject, text string }{
+		{"foreign-port", "engine:1", "Port 8000 is held by Python (pid 52867), which no service started"},
+		{"supervisors", "engine:1", "oMLX is run by two services (Homebrew and the launchd agent); they fight over the port"},
+		{"engine-stopped", "engine:1", "oMLX is stopped (by the admin, 10:02)"},
+		{"quota", "client:acme", "acme has used its daily token quota and is refused until 00:00 UTC"},
+	} {
+		in := healthy()
+		in.Snap.Open = []store.AlertEvent{event(tc.key, tc.subject, "warning", tc.text, at(15, 10, 2), time.Time{})}
+		c := buildDailyCheck(in)
+		if c.Headline != tc.text+"." {
+			t.Errorf("%s: Headline = %q, want %q", tc.key, c.Headline, tc.text+".")
+		}
+		if len(c.Attention) != 1 || !strings.HasPrefix(c.Attention[0].Evidence, "Since 10:02.") {
+			t.Errorf("%s: Attention = %+v, want the start time in its evidence", tc.key, c.Attention)
+		}
+	}
+}
+
 func TestDailyCheckHeadlineIsWorstOpenAlert(t *testing.T) {
 	in := healthy()
 	in.Snap.Engines = []monitor.EngineStatus{downStatus(localOMLX, at(15, 10, 1), brewLoaded)}
@@ -334,5 +355,15 @@ func TestDailyCheckEngineCards(t *testing.T) {
 		if cards[i] != want[i] {
 			t.Errorf("card %d = %+v, want %+v", i, cards[i], want[i])
 		}
+	}
+}
+
+func TestSpanWithinOneMinuteShowsOneTime(t *testing.T) {
+	start := at(15, 10, 2)
+	if got := span(start, start.Add(20*time.Second), dcNow, dcLoc); got != "10:02" {
+		t.Errorf("same minute: %q, want 10:02", got)
+	}
+	if got := span(start, start.Add(time.Minute), dcNow, dcLoc); got != "10:02–10:03" {
+		t.Errorf("a minute later: %q, want 10:02–10:03", got)
 	}
 }

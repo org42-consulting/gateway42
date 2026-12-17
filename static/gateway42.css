@@ -160,6 +160,29 @@ body {
     color: var(--md-primary);
 }
 
+/* Open alerts, beside Dashboard in the sidebar (base.html). */
+.nav-badge {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: var(--shape-full);
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-surface);
+    background: var(--gw-warn);
+}
+
+.nav-badge.is-crit {
+    background: var(--md-error);
+}
+
+.nav-badge[hidden] {
+    display: none;
+}
+
 /* Engine status from the probe cache (see navEngines). */
 .engine-box {
     margin-top: auto;
@@ -1281,31 +1304,17 @@ html {
     scroll-padding-top: 24px;
 }
 
-/* Key figures: the highest tonal tier, so they sit forward of the cards. */
-.kpi-grid {
+/* The daily check's key figures: the highest tonal tier, so they sit forward
+   of the cards. Three across, stacked on a narrow screen. */
+.figure-grid {
     display: grid;
-    /* Five tiles: 5 across, else 2 + 2 with the last tile spanning the row. */
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 24px;
 }
 
-.kpi-grid > .kpi:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-}
-
-@media (min-width: 1280px) {
-    .kpi-grid {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
-
-    .kpi-grid > .kpi:last-child:nth-child(odd) {
-        grid-column: auto;
-    }
-}
-
-@media (max-width: 520px) {
-    .kpi-grid {
+@media (max-width: 760px) {
+    .figure-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -1317,6 +1326,7 @@ html {
     padding: 22px 24px;
     border-radius: var(--shape-xl);
     min-width: 0;
+    container-type: inline-size;
     background: var(--md-surface-container-highest);
     /*
     */
@@ -1329,7 +1339,8 @@ html {
 }
 
 .kpi-value {
-    font-size: clamp(2rem, 3vw, 2.5rem);
+    /* Sized to the tile, so "467.1 of 512.0 GiB" fits at every width. */
+    font-size: clamp(1.25rem, 11cqi, 2.5rem);
     font-weight: 400;
     letter-spacing: -.02em;
     line-height: 1.1;
@@ -1343,20 +1354,199 @@ html {
     color: var(--md-primary);
 }
 
-.kpi.is-alert .kpi-note {
+.kpi.is-warn .kpi-value,
+.kpi.is-warn .kpi-note {
+    color: var(--gw-warn);
+}
+
+.kpi.is-crit .kpi-value,
+.kpi.is-crit .kpi-note {
     color: var(--md-error);
 }
 
-/* A tile that opens a page (oMLX memory → Engines). */
-.kpi-link {
-    text-decoration: none;
-    transition: background-color .15s ease;
+/* ── Daily check (dashboard.html "daily-check") ── */
+.dc-stale {
+    margin: 12px 0 0;
+    color: var(--gw-warn);
 }
 
-.kpi-link:hover,
-.kpi-link:focus-visible {
-    background: var(--md-surface-container-high, var(--md-surface-container-highest));
-    outline-offset: 2px;
+.dc-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 16px;
+    align-items: start;
+    margin-bottom: 16px;
+}
+
+.dc-columns > .card {
+    margin: 0;
+}
+
+.dc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.dc-item {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    gap: 4px 14px;
+    padding: 14px 0;
+    border-top: 1px solid var(--md-outline-variant);
+}
+
+.dc-item:first-child {
+    padding-top: 2px;
+    border-top: 0;
+}
+
+.dc-text,
+.dc-evidence {
+    margin: 0;
+}
+
+.dc-text {
+    color: var(--md-on-surface);
+    overflow-wrap: anywhere;
+}
+
+.dc-item .dc-text {
+    font-weight: 600;
+}
+
+.dc-evidence {
+    margin-top: 2px;
+    font-size: .875rem;
+    color: var(--md-on-surface-variant);
+}
+
+.dc-action {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.dc-result {
+    max-width: 260px;
+    font-size: .8125rem;
+    text-align: right;
+    color: var(--md-on-surface-variant);
+}
+
+.dc-result.is-error {
+    color: var(--md-error);
+}
+
+/* Severity by shape as well as colour: a disc, a triangle, a ring. */
+.dc-mark {
+    width: 10px;
+    height: 10px;
+    margin-top: 7px;
+    flex: none;
+    background: var(--md-outline);
+}
+
+.dc-critical .dc-mark {
+    border-radius: var(--shape-full);
+    background: var(--md-error);
+}
+
+.dc-warning .dc-mark {
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    background: var(--gw-warn);
+}
+
+.dc-info .dc-mark {
+    border: 2px solid var(--md-outline);
+    border-radius: var(--shape-full);
+    background: none;
+}
+
+.dc-timeline li {
+    display: grid;
+    grid-template-columns: 12px 116px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 6px 0;
+    font-size: .9375rem;
+}
+
+.dc-when {
+    font-variant-numeric: tabular-nums;
+    color: var(--md-on-surface-variant);
+}
+
+@media (max-width: 520px) {
+    .dc-item {
+        grid-template-columns: 12px minmax(0, 1fr);
+    }
+
+    .dc-action {
+        grid-column: 2;
+        align-items: flex-start;
+    }
+
+    .dc-timeline li {
+        grid-template-columns: 12px minmax(0, 1fr);
+    }
+
+    .dc-timeline .dc-text {
+        grid-column: 2;
+    }
+}
+
+.dc-engines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 0 0 24px;
+    padding: 0;
+    list-style: none;
+}
+
+.dc-engine {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: var(--shape-full);
+    color: var(--md-on-surface);
+    text-decoration: none;
+    background: var(--md-surface-container);
+}
+
+.dc-engine:hover .dc-engine-name {
+    text-decoration: underline;
+}
+
+.dc-engine-name {
+    font-weight: 600;
+}
+
+.dc-engine-state,
+.dc-engine-detail {
+    font-size: .875rem;
+    color: var(--md-on-surface-variant);
+}
+
+.dc-engine.is-running .engine-dot {
+    background: var(--md-tertiary);
+}
+
+.dc-engine.is-down .engine-dot,
+.dc-engine.is-auth .engine-dot {
+    background: var(--md-error);
+}
+
+.dc-engine.is-down .dc-engine-state,
+.dc-engine.is-auth .dc-engine-state {
+    color: var(--md-error);
+}
+
+.dc-engine.is-stopped .engine-dot {
+    background: var(--gw-warn);
 }
 
 .data-table .empty-row {
@@ -1668,10 +1858,6 @@ label.search-label {
 
 .logs-search {
     margin-bottom: 20px;
-}
-
-.engine-status-toolbar {
-    margin-bottom: 14px;
 }
 
 .toolbar-row {

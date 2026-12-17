@@ -227,9 +227,15 @@ func (ws *Server) handleEngineOverviewFragment(w http.ResponseWriter, r *http.Re
 // renderFragment renders one named block of the engines template on its own,
 // for the tabs' in-place refreshes.
 func (ws *Server) renderFragment(w http.ResponseWriter, name string, data any) {
-	t := ws.tmpls["engines"]
+	ws.renderPageFragment(w, "engines", name, data)
+}
+
+// renderPageFragment renders one named template of a page alone, for a script
+// that swaps it into the open page.
+func (ws *Server) renderPageFragment(w http.ResponseWriter, page, name string, data any) {
+	t := ws.tmpls[page]
 	if ws.devDir != "" {
-		fresh, err := parsePage(ws.assetFS(ws.templateFS), "engines")
+		fresh, err := parsePage(ws.assetFS(ws.templateFS), page)
 		if err != nil {
 			http.Error(w, "template parse error: "+err.Error(), 500)
 			return

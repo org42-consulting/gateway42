@@ -8,7 +8,6 @@ package web
 // client belongs there.
 
 import (
-	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -16,6 +15,8 @@ import (
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
+	"gateway42/internal/monitor"
+	"gateway42/internal/store"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -122,7 +123,9 @@ func (ws *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Admin panel ──────────────────────────────────
 
-// handleAdminPanel renders the admin panel page
+// handleAdminPanel renders the dashboard: the daily check, then the token
+// tables. Only this full page load moves "your last visit" on; the live
+// refresh reads it.
 func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -138,66 +141,37 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The oMLX tile reads live engines within its own budget; started first so
-	// it runs alongside the probe warm below instead of adding to it.
-	tileCh := make(chan OMLXTile, 1)
-	go func() { tileCh <- ws.buildOMLXTile(r.Context()) }()
-
-	engines := ws.engines.Configs()
-	enginesURLs := getEngineURLs(engines)
-	enginesStatus := make(map[string]bool)
-	enginesModels := make(map[string][]string)
-
-	// Render from whatever the probe cache holds; one bounded warm only on a
-	// completely cold cache. The old warm-then-probe loop advertised a "hard
-	// 3s budget" but could take far longer: engineReg.Probe blocks on a probe
-	// another request started earlier, and that wait had no deadline. Expired
-	// data still renders here, with the refresh running behind it.
-	snap, stale := ws.engines.ProbeSnapshot()
-	if len(snap) == 0 {
-		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		ws.engines.WarmProbes(warmCtx)
-		warmCancel()
-		snap, stale = ws.engines.ProbeSnapshot()
+	now := time.Now()
+	visit, _, err := ws.store.Setting(lastVisitKey)
+	if err != nil {
+		slog.Warn("dashboard: last visit not read", "err", err)
 	}
-	if stale {
-		go ws.engines.WarmProbes(context.Background())
-	}
-
-	for _, e := range engines {
-		pd := snap[e.ID]
-		enginesStatus[fmt.Sprintf("%d", e.ID)] = pd.Status
-		enginesModels[fmt.Sprintf("%d", e.ID)] = pd.Models
+	check := ws.dailyCheck(now, visit)
+	if err := ws.store.SetSetting(lastVisitKey, now.Format(time.RFC3339)); err != nil {
+		slog.Warn("dashboard: last visit not saved", "err", err)
 	}
 
 	// Window comes from a query-string link, so it is validated against
 	// usageWindows rather than parsed — the value reaches a SQL comparison.
 	window := usageWindowFor(r.URL.Query().Get("usage"))
-	since := time.Now().UTC().Add(-24 * time.Hour * time.Duration(usageWindows[window].days)).Format(time.RFC3339)
+	since := now.UTC().Add(-24 * time.Hour * time.Duration(usageWindows[window].days)).Format(time.RFC3339)
 	usage, err := ws.store.UsageByClient(since)
 
 	var panel *UsagePanel
 	if err != nil {
 		// Leave the panel nil rather than rendering an empty one: a nil panel
 		// says "usage unavailable", where an empty one would claim nobody
-		// spent any tokens. The engine-status table on this page is the
-		// operational signal, and losing it to a failed aggregate would be the
-		// worse trade, so the page still renders.
+		// spent any tokens. The daily check above is the operational signal,
+		// so the page still renders.
 		slog.Error("getUsageByClient", "err", err, "window", window)
 	} else {
 		panel = buildUsagePanel(usage, window, len(users))
 	}
 
 	ws.renderPage(w, "dashboard", DashboardData{
-		BaseData:     ws.newBaseData(w, r),
-		Users:        users,
-		Engines:      engines,
-		EngineURLs:   enginesURLs,
-		EngineStatus: enginesStatus,
-		EngineModels: enginesModels,
-		Usage:        panel,
-		Summary:      buildDashboardSummary(engines, enginesStatus, users, panel),
-		OMLXTile:     <-tileCh,
+		BaseData: ws.newBaseData(w, r),
+		Check:    check,
+		Usage:    panel,
 		// Nil — not an empty slice — when no user has a budget: the template
 		// tests {{if .QuotaRows}}, and a fully unlimited fleet renders no
 		// panel at all. buildQuotaRows also returns nil on a pre-migration
@@ -208,51 +182,55 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleAdminPanelEngines serves the dashboard's engine-status card as JSON.
-// The dashboard polls it on a timer so the status stays accurate without a
-// full page reload; the same peek-first policy as the page itself applies —
-// answer from the probe cache, warm behind the response.
-func (ws *Server) handleAdminPanelEngines(w http.ResponseWriter, r *http.Request) {
+// handleAdminPanelLive is the daily check alone, for the dashboard's 30 s
+// refresh. It never moves the last visit, and the page says where its timeline
+// starts (?since=): the stored visit is already this page's own load.
+func (ws *Server) handleAdminPanelLive(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
 		return
 	}
-	engines := ws.engines.Configs()
-	snap, stale := ws.engines.ProbeSnapshot()
-	if len(snap) == 0 {
-		warmCtx, warmCancel := context.WithTimeout(r.Context(), 3*time.Second)
-		ws.engines.WarmProbes(warmCtx)
-		warmCancel()
-		snap, stale = ws.engines.ProbeSnapshot()
+	ws.renderPageFragment(w, "dashboard", "daily-check", ws.dailyCheck(time.Now(), r.URL.Query().Get("since")))
+}
+
+// dailyCheck builds the daily check from the monitor's latest readings, the
+// alert timeline since visit (RFC 3339; the last 24 hours when it is empty,
+// unreadable or not in the past) and today's request log. Anything it cannot read is said to be not available; it never waits on an
+// engine.
+func (ws *Server) dailyCheck(now time.Time, visit string) DailyCheck {
+	in := dailyInput{Now: now, Loc: time.Local, FirstVisit: true, From: now.Add(-24 * time.Hour),
+		Thresholds: monitor.LoadThresholds(ws.store)}
+	if t, err := time.Parse(time.RFC3339, visit); err == nil && t.Before(now) {
+		in.FirstVisit, in.From = false, t
 	}
-	if stale {
-		go ws.engines.WarmProbes(context.Background())
+	var interval time.Duration
+	if ws.monitor != nil {
+		in.Snap, interval = ws.monitor.Latest(), ws.monitor.Interval()
 	}
-	type engineStatus struct {
-		ID     int      `json:"id"`
-		Name   string   `json:"name"`
-		Type   string   `json:"type"`
-		URL    string   `json:"url"`
-		Status bool     `json:"status"`
-		Models []string `json:"models"`
+	events, err := ws.store.AlertEvents(store.AlertQuery{From: in.From, To: now})
+	if err != nil {
+		slog.Error("dashboard: alert events", "err", err)
 	}
-	out := make([]engineStatus, 0, len(engines))
-	for _, e := range engines {
-		pd := snap[e.ID]
-		models := pd.Models
-		if models == nil {
-			models = []string{}
-		}
-		out = append(out, engineStatus{
-			ID:     e.ID,
-			Name:   e.Name,
-			Type:   e.Type,
-			URL:    engineEndpoint(e),
-			Status: pd.Status,
-			Models: models,
-		})
+	in.Events = events
+
+	y, m, d := now.In(in.Loc).Date()
+	counts, err := ws.store.CountsSince(time.Date(y, m, d, 0, 0, 0, 0, in.Loc))
+	if err != nil {
+		slog.Error("dashboard: counts", "err", err)
+	} else {
+		in.Counts, in.CountsOK = counts, true
 	}
-	httpx.JSON(w, 200, map[string]interface{}{"engines": out})
+
+	c := buildDailyCheck(in)
+	if !in.FirstVisit {
+		c.VisitFrom = visit
+	}
+	// The monitor ticks in this process, so an old reading means a tick is
+	// stuck: say when the figures are from rather than show them as current.
+	if c.Ready && interval > 0 && now.Sub(in.Snap.At) > 2*interval {
+		c.StaleNote = "These readings are from " + when(in.Snap.At, now, in.Loc) + "; the next check is late."
+	}
+	return c
 }
 
 // ─────────────────────────────── Settings page ────────────────────────────────
