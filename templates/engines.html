@@ -312,8 +312,13 @@
 <div id="models" class="card-stack" data-engine-id="{{.Selected}}">
     <section class="card" aria-labelledby="models-list-h">
     <h2 id="models-list-h">Models on this server</h2>
+    <div class="ml-views" role="group" aria-label="Show">
+        <button type="button" class="btn btn-outline btn-small" data-mview="list" aria-pressed="true">All models</button>
+        <button type="button" class="btn btn-outline btn-small" data-mview="disk" aria-pressed="false">Disk space</button>
+    </div>
     <p id="models-flash" class="models-flash" role="status" aria-live="polite"></p>
     <div id="models-list" aria-busy="true">{{with .Models}}{{template "models-list" .}}{{else}}<p class="text-hint">Loading models…</p>{{end}}</div>
+    <div id="models-storage" hidden><p class="text-hint">Adding up the model folders…</p></div>
     </section>
     <!-- MLX models on Hugging Face, downloaded by oMLX. -->
     <section class="card hf-section" aria-labelledby="hf-h">
@@ -420,6 +425,31 @@
     </ul>
     {{end}}
 </div>
+{{end}}
+
+{{/* What the models take on disk. Its rows are the list's, so the same
+     script asks before a delete and runs it. */}}
+{{define "models-storage"}}
+{{if .Err}}<p class="ml-err">{{.Err}}</p>{{else}}
+<p class="wraps ml-sum">{{.Sentence}}</p>
+{{if .Suggested}}<p class="text-hint wraps">A model that was downloaded recently and not tried yet counts as unused too.</p>{{end}}
+<ul class="ml-rows">
+    {{range .Rows}}
+    <li class="ml-row" data-model="{{.ID}}">
+        <div class="ml-main">
+            <span class="ov-model-id">{{.ID}}</span>
+            {{with .Keep}}<span class="model-tag">{{.}}</span>{{end}}
+            {{if .Unused}}<span class="model-tag is-unused">unused</span>{{end}}
+            <span class="ml-used text-hint">{{bytes .Size}} · {{.SharePct}}%</span>
+            <progress class="mem-fill ml-share" max="100" value="{{.SharePct}}" aria-hidden="true"></progress>
+            <span class="ml-when text-hint">{{.Use}}</span>
+            <span class="ml-actions">{{if and (ne .Keep "loaded") (ne .Keep "loading")}}<button type="button" class="btn btn-outline btn-small" data-act="predelete" aria-label="Delete {{.ID}}">Delete…</button>{{end}}</span>
+        </div>
+        <div class="ml-confirm" hidden></div>
+    </li>
+    {{end}}
+</ul>
+{{end}}
 {{end}}
 
 {{define "model-settings"}}
@@ -837,6 +867,7 @@
     if (!root) return;
     const id = root.dataset.engineId;
     const list = document.getElementById('models-list');
+    const disk = document.getElementById('models-storage');
     const flash = document.getElementById('models-flash');
     const token = document.querySelector('meta[name="csrf-token"]').content;
     const hidden = new URLSearchParams(location.search).get('hidden') === '1' ? '?hidden=1' : '';
@@ -881,7 +912,27 @@
             say('Could not reach the gateway.', true);
         }
         refresh();
+        if (!disk.hidden) loadDisk();
     }
+    // Reading the folders takes oMLX a while, so this loads only when opened.
+    async function loadDisk() {
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/models/storage');
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            disk.innerHTML = await resp.text();
+        } catch (e) {
+            disk.textContent = 'Could not reach the gateway. Choose Disk space again to retry.';
+        }
+    }
+    root.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-mview]');
+        if (!btn) return;
+        root.querySelectorAll('[data-mview]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+        disk.hidden = btn.dataset.mview !== 'disk';
+        list.hidden = !disk.hidden;
+        if (!disk.hidden) loadDisk();
+    });
     function confirmBox(row, text, warn, yesAct, yesLabel) {
         const box = row.querySelector('.ml-confirm');
         box.replaceChildren();

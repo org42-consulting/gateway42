@@ -3028,6 +3028,38 @@ label.search-label {
     gap: 6px;
 }
 
+/* "All models" or "Disk space": the pressed one says which shows. */
+.ml-views {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.ml-views [aria-pressed="true"] {
+    background: var(--md-primary-container);
+    border-color: transparent;
+    color: var(--md-on-primary-container);
+}
+
+.ml-sum {
+    margin: 0 0 8px;
+}
+
+.ml-share {
+    width: 96px;
+    height: 8px;
+    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
+}
+
+.ml-when {
+    width: 13em;
+}
+
+.model-tag.is-unused {
+    border-color: color-mix(in srgb, var(--gw-warn) 55%, transparent);
+    color: var(--gw-warn);
+}
+
 .ml-more {
     position: relative;
 }

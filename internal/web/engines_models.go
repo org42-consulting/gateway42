@@ -356,3 +356,72 @@ func markInflight(v *ModelsView, inflight map[string]bool) {
 		}
 	}
 }
+
+// StorageView is the Models tab's "Disk space" body.
+type StorageView struct {
+	Err, Sentence string
+	omlx.Storage
+}
+
+// handleModelsStorage answers what each model takes on disk. The list must be
+// readable; without the folder sizes or the usage history it says less.
+func (ws *Server) handleModelsStorage(w http.ResponseWriter, r *http.Request) {
+	_, a, ok := ws.omlxTarget(w, r)
+	if !ok {
+		return
+	}
+	var (
+		ms       omlx.ModelsStatus
+		err      error
+		disk     map[string]int64
+		u30, u90 *omlx.Usage
+		wg       sync.WaitGroup
+	)
+	usage := func(rng string) *omlx.Usage {
+		u, err := omlx.GetUsage(r.Context(), a, rng)
+		if err != nil {
+			return nil
+		}
+		return &u
+	}
+	wg.Go(func() { ms, err = omlx.Models(r.Context(), a) })
+	wg.Go(func() { disk, _ = omlx.DiskSizes(r.Context(), a) })
+	wg.Go(func() { u30 = usage("30d") })
+	wg.Go(func() { u90 = usage("90d") })
+	wg.Wait()
+
+	v := StorageView{}
+	if err != nil {
+		v.Err = omlxErrMessage(err)
+	} else {
+		v.Storage = omlx.BuildStorage(ms, disk, u30, u90, time.Now())
+		v.Sentence = storageSentence(v.Storage)
+	}
+	ws.renderFragment(w, "models-storage", &v)
+}
+
+// storageSentence sums the view up: what the models take and what could go.
+func storageSentence(s omlx.Storage) string {
+	n := len(s.Rows)
+	if n == 0 {
+		return "No model on this server yet."
+	}
+	total := fmt.Sprintf("%d models take %s. ", n, engine.FormatBytes(s.Total))
+	every := "Every model"
+	if n == 1 {
+		total, every = fmt.Sprintf("1 model takes %s. ", engine.FormatBytes(s.Total)), "It"
+	}
+	switch {
+	case !s.Known:
+		return total + s.WhyUnknown
+	case s.Suggested == 0:
+		return total + every + " was used in the last 30 days or is kept for another reason."
+	case s.Suggested == 1:
+		one := "1"
+		if n == 1 {
+			one = "It"
+		}
+		return total + fmt.Sprintf("%s was not used in the last 30 days: deleting it frees %s.", one, engine.FormatBytes(s.Reclaim))
+	}
+	return total + fmt.Sprintf("%d were not used in the last 30 days: deleting them frees %s.", s.Suggested, engine.FormatBytes(s.Reclaim))
+}

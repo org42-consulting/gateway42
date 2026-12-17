@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,10 +25,10 @@ func omlxAnswers(t *testing.T, bodies map[string]string) *httptest.Server {
 }
 
 // plain is a fragment's text with every run of white space as one space.
-func plain(html string) string {
+func plain(fragment string) string {
 	var b strings.Builder
 	in := false
-	for _, r := range html {
+	for _, r := range fragment {
 		switch {
 		case r == '<':
 			in = true
@@ -37,7 +38,7 @@ func plain(html string) string {
 			b.WriteRune(r)
 		}
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	return strings.Join(strings.Fields(html.UnescapeString(b.String())), " ")
 }
 
 func TestOverviewShowsWhatEachModelDoes(t *testing.T) {
