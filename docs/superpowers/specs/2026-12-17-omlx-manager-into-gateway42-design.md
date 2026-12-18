@@ -324,7 +324,10 @@ left out, and the kind carries no install template. The text below is as built.
   value, atomically and with the file's mode kept, and restarts the agent. The switch is a
   background job: done when `/health` reports the new model loaded; when a new process reports
   another model, the process exits, or 10 minutes pass, the backup is put back and mfluxible
-  restarted again. No switch is offered when the agent's environment sets `MFLUXIBLE_MODEL`, when no
+  restarted again, and the job (chip *Switching*, *Putting … back*, the dashboard's "starting") runs on
+  until the old model answers, or says that it did not. While a start or a switch runs, the header's
+  chip and the engine lists read *Starting* or *Switching*, not *Not answering*, and the Models tab
+  reloads when it ends. No switch is offered when the agent's environment sets `MFLUXIBLE_MODEL`, when no
   file is read (`MFLUXIBLE_CONFIG=none`), when `lora_paths` or `MFLUXIBLE_LORA_PATHS` is set, or when
   the model line cannot be read; the tab says which. Downloading image models stays Org42's job.
 - **Renders in the statistics**: from `request_logs` (`/v1/images/generations` to the mfluxible

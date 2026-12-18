@@ -281,13 +281,14 @@ request log), so its log carries one status line per read:
   `config.toml.bak-YYYYMMDD-HHMMSS` (gateway42 never deletes a backup), rewrites only its top-level
   `model` value, atomically, and restarts the launchd agent. When the new model does not report
   loaded within 10 minutes — or its process exits, or it starts with another model — gateway42 puts
-  the old file back and restarts mfluxible again. No switch is offered when the agent's environment
+  the old file back and restarts mfluxible again; the header reads *Putting … back* until the old model
+  answers. No switch is offered when the agent's environment
   sets `MFLUXIBLE_MODEL` (the environment beats the file), when no `config.toml` is read
   (`MFLUXIBLE_CONFIG=none`), when a LoRA is baked into the saved models, or when the model line cannot
   be read. `MFLUXIBLE_CONFIG`, `XDG_CONFIG_HOME`, `MFLUXIBLE_MODEL_DIR`, `XDG_CACHE_HOME` and
   `MFLUXIBLE_QUANTIZE` in the agent's environment are followed.
 - **Host & logs**: the `nl.org42.mfluxible` launchd agent (or an older `com.mfluxible.serve`; two
-  loaded at once are flagged), its pid, launchd's run count and last exit code, and
+  loaded at once are flagged), its pid and its plist, and
   `~/Library/Logs/mfluxible.log` with the status checks from this Mac left out and counted. Start,
   Stop and Restart work as for oMLX and say what they take away: the render that is running, and the
   model's memory. A first start downloads and prepares the model, which can take half an hour: after

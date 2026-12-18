@@ -241,7 +241,8 @@
             as <code>config.toml.bak-</code> with the date and time, then changes only the model line and restarts
             mfluxible. Backups are never deleted.</li>
         <li><strong>When it does not work</strong> — if the new model has not loaded after 10 minutes, or mfluxible
-            stops, Gateway42 puts the old file back and starts mfluxible again with the old model.</li>
+            stops, Gateway42 puts the old file back and starts mfluxible again with the old model. The header says
+            <em>Putting … back</em> until the old model answers.</li>
         <li><strong>No switch</strong> is offered when mfluxible's service sets the model itself, when it reads no
             <code>config.toml</code>, when a LoRA is set, or when the model line cannot be read. The tab says which.</li>
     </ul>
