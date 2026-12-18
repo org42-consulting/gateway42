@@ -8,45 +8,34 @@
 <div class="flash flash-{{.Category}}">{{.Message}}</div>
 {{end}}
 {{if .Engines}}
-<div class="eng-layout">
-    <aside class="eng-side">
-        <h2 class="eng-side-h" id="eng-list-h">Engines</h2>
-        <nav class="eng-list" aria-labelledby="eng-list-h">
-            {{/* A form cannot sit inside the link, so each row holds both. "selected"
-                 is the engine the page shows: removing another one comes back to it. */}}
-            {{range .Engines}}
-            <div class="eng-row">
-                <a href="{{.Href}}" class="eng-item" data-engine="{{.ID}}" data-state="{{.State}}"{{if eq .ID $.Selected}} aria-current="true"{{end}}>
-                    <span class="eng-item-name">{{.Name}}</span>
-                    <span class="eng-item-type">{{.TypeLabel}}</span>
-                    <span class="eng-item-state">{{template "engine-state" .State}}</span>
-                </a>
-                <form action="/admin/engine-remove" method="post" class="eng-remove"
-                      onsubmit="return confirm('Remove {{.Name}}? gateway42 forgets its address and API key. The engine itself keeps running.');">
-                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                    <input type="hidden" name="engine_id" value="{{.ID}}">
-                    <input type="hidden" name="selected" value="{{$.Selected}}">
-                    <button type="submit" class="btn btn-text btn-small btn-icon eng-remove-btn" aria-label="Remove {{.Name}}" title="Remove engine">{{template "icon-trash"}}</button>
-                </form>
-            </div>
-            {{end}}
-        </nav>
-        <div class="eng-side-acts">
-            <a href="/admin/engines/add" class="btn btn-outline btn-small"{{if eq .Tab "add"}} aria-current="page"{{end}}>Add engine</a>
-            <a href="/admin/engine-test" class="btn btn-text btn-small" title="Checks that every engine answers">Test all</a>
-        </div>
-    </aside>
-    <div class="eng-main">
-        {{if eq .Tab "add"}}{{template "engine-add" .}}{{else}}{{template "engine-page" .}}{{end}}
-    </div>
+<div class="eng-main">
+    {{if eq .Tab "add"}}{{template "engine-add" .}}{{else}}{{template "engine-page" .}}{{end}}
 </div>
 {{else}}{{template "engine-add" .}}{{end}}
 {{end}}
 
-{{define "engine-state"}}{{if eq . "online"}}Running{{else if eq . "offline"}}Not answering{{else if eq . "auth"}}Key rejected{{else if eq . "starting"}}Starting…{{else}}Checking…{{end}}{{end}}
+{{/* The engines as chips, the engine card's first row: each links to that
+     engine on the current tab and says how it is, in the Dashboard's words.
+     The header refresh keeps the dots and the words current. */}}
+{{define "engine-strip"}}
+<nav class="eng-strip" aria-labelledby="eng-strip-h">
+    <span class="eng-strip-h" id="eng-strip-h">Engines</span>
+    {{range .Engines}}
+    <a href="{{.Href}}" class="eng-chip" data-engine="{{.ID}}" data-state="{{.State}}"{{if eq .ID $.Selected}} aria-current="true"{{end}}>
+        <span class="eng-chip-dot" aria-hidden="true"></span>
+        <span class="eng-chip-text"><span class="eng-chip-name">{{.Name}} <small>{{.TypeLabel}}</small></span><span class="eng-chip-brief">{{.Brief}}</span></span>
+    </a>
+    {{end}}
+    <span class="eng-strip-acts">
+        <a href="/admin/engine-test" class="btn btn-text btn-small" title="Checks that every engine answers">Test all</a>
+        <a href="/admin/engines/add" class="btn btn-outline btn-small"{{if eq .Tab "add"}} aria-current="page"{{end}}>Add engine</a>
+    </span>
+</nav>
+{{end}}
 
 {{define "engine-page"}}
 <section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" data-service="{{with .Engine.Kind.Service}}{{.Name}}{{end}}" aria-labelledby="eng-name">
+    {{template "engine-strip" .}}
     <div class="eng-head-top">
         <h1 class="eng-name" id="eng-name">{{.Engine.Name}}</h1>
         <p class="eng-where">{{.Engine.TypeLabel}} · {{if .Engine.Local}}This Mac{{else}}Remote{{end}} · {{.Engine.Address}}</p>
@@ -90,6 +79,7 @@
 {{end}}
 
 {{define "engine-add"}}
+{{if .Engines}}<section class="card eng-head" aria-label="Engines">{{template "engine-strip" .}}</section>{{end}}
 <h1 class="page-title eng-add-h">Add an engine</h1>
 {{if not .Engines}}<p class="section-desc">No engine configured yet. Add the first one here.</p>{{end}}
 <section class="card" aria-label="Connection">
@@ -171,8 +161,6 @@
 {{define "icon-start"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5v14l11-7z"/></svg>{{end}}
 {{define "icon-restart"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 3.5v5h-5"/></svg>{{end}}
 {{define "icon-stop"}}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>{{end}}
-{{/* The Clients page's delete icon (its i-trash symbol), for the engine list's remove buttons. */}}
-{{define "icon-trash"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/></svg>{{end}}
 
 {{define "engine-head"}}
 {{with .Starting}}<span class="eh-chip eh-starting"><span class="eh-dot" aria-hidden="true"></span>{{.}}</span>{{else}}<span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>{{end}}
@@ -1371,7 +1359,8 @@
     load();
 })();
 // Engine header (every tab): status and the service controls, every 10 s. The
-// answer also carries every engine's state, for the engine list. Start runs at once; Restart and Stop say what they will do and
+// answer also carries every engine's state and status line, for the engine
+// chips. Start runs at once; Restart and Stop say what they will do and
 // ask in place first. After an action the Host & logs tab reloads too.
 (function () {
     const head = document.getElementById('eng-head');
@@ -1381,10 +1370,10 @@
     const body = document.getElementById('eng-head-body');
     const confirmBox = document.getElementById('svc-confirm');
     let running = false;
-    // On a narrow screen the engine list and the tabs are scrolling rows: bring
-    // the selected one into view.
-    document.querySelectorAll('.eng-item[aria-current], .view-tab[aria-current]').forEach(function (el) {
-        const row = el.closest('.eng-list, .view-tabs');
+    // On a narrow screen the tabs are a scrolling row: bring the selected one
+    // into view.
+    document.querySelectorAll('.view-tab[aria-current]').forEach(function (el) {
+        const row = el.closest('.view-tabs');
         row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - 28;
     });
     function say(text, bad) {
@@ -1404,10 +1393,10 @@
             body.removeAttribute('aria-busy');
             document.dispatchEvent(new CustomEvent('engine:header', { detail: { job: !!body.querySelector('[data-job="running"]') } }));
             body.querySelectorAll('[data-list-engine]').forEach(function (s) {
-                const item = document.querySelector('.eng-item[data-engine="' + s.dataset.listEngine + '"]');
+                const item = document.querySelector('.eng-chip[data-engine="' + s.dataset.listEngine + '"]');
                 if (!item) return;
                 item.dataset.state = s.dataset.state;
-                item.querySelector('.eng-item-state').textContent = s.textContent;
+                item.querySelector('.eng-chip-brief').textContent = s.textContent;
             });
         } catch (e) {
             if (body.getAttribute('aria-busy') === 'true') body.textContent = 'Could not reach the gateway — retrying…';

@@ -36,7 +36,8 @@ type EngineItem struct {
 	Type    string // one of engine.Kinds
 	Kind    engine.Kind
 	BaseURL string
-	State   string // from the probe cache: "online", "offline" or "unknown"
+	State   string // the chip's: running, down, auth, starting, stopped or unknown
+	Brief   string // the chip's status line, in the Dashboard's words
 	Href    string // the current tab for this engine, or the nearest it has
 	Local   bool   // runs on this Mac
 	Usable  bool   // has an adapter; without one only Settings works
@@ -112,8 +113,10 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	}
 	data := EnginesData{Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
+	cards := ws.engineCards(time.Now())
 	for _, c := range ws.engines.Configs() {
-		e := EngineItem{ID: c.ID, Name: c.Name, Type: c.Type, Kind: engine.KindOf(c.Type), BaseURL: c.BaseURL, State: "unknown",
+		chip := chipFor(cards, c.ID)
+		e := EngineItem{ID: c.ID, Name: c.Name, Type: c.Type, Kind: engine.KindOf(c.Type), BaseURL: c.BaseURL, State: chip.State, Brief: chip.Brief,
 			Local: host.IsLocalURL(c.BaseURL), Usable: ws.engineAdapter(c.ID) != nil}
 		e.Href = e.tabHref(tab)
 		data.Engines = append(data.Engines, e)
@@ -137,13 +140,6 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	// After the redirect: newBaseData consumes the flashes, which belong on
 	// the page that is shown.
 	data.BaseData = ws.newBaseData(w, r)
-	for i := range data.Engines {
-		for _, n := range data.NavEngines {
-			if n.ID == data.Engines[i].ID {
-				data.Engines[i].State = n.State
-			}
-		}
-	}
 	return data, true
 }
 

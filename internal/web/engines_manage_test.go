@@ -18,66 +18,6 @@ func enginesSetup(t *testing.T) {
 	withLiveEngines(t, newLiveOMLX(t)) // 1 studio (oMLX, this Mac), 2 cloud (OpenAI-compatible)
 }
 
-// engineList is the list of engines beside the selected one.
-func engineList(body string) string { return between(body, `class="eng-list"`, `</nav>`) }
-
-// TestEngineListKeepsTheTab: the list has every engine, marks the selected
-// one, and links each engine to the current tab when it has that tab.
-func TestEngineListKeepsTheTab(t *testing.T) {
-	enginesSetup(t)
-	for _, c := range []struct{ path, selected, studio, cloud string }{
-		{"/admin/engines", "1", "/admin/engines?engine=1", "/admin/engines?engine=2"},
-		{"/admin/engines?engine=2", "2", "/admin/engines?engine=1", "/admin/engines?engine=2"},
-		{"/admin/engines/models?engine=1", "1", "/admin/engines/models?engine=1", "/admin/engines?engine=2"},
-		{"/admin/engines/config?engine=2", "2", "/admin/engines/config?engine=1", "/admin/engines/config?engine=2"},
-		{"/admin/engines/service?engine=1", "1", "/admin/engines/service?engine=1", "/admin/engines?engine=2"},
-		{"/admin/engines/add", "", "/admin/engines?engine=1", "/admin/engines?engine=2"},
-	} {
-		list := engineList(serveEngines(t, adminGet(t, c.path)).Body.String())
-		for _, want := range []string{`href="` + c.studio + `"`, `href="` + c.cloud + `"`, "studio", "cloud", "oMLX", "OpenAI-compatible"} {
-			if !strings.Contains(list, want) {
-				t.Errorf("%s: list lacks %s: %s", c.path, want, list)
-			}
-		}
-		selected := ""
-		for _, item := range strings.Split(list, "<a ")[1:] {
-			if strings.Contains(item, `aria-current="true"`) {
-				selected += between(item, `data-engine="`, `" data-state`)
-			}
-		}
-		if !strings.HasSuffix(selected, c.selected) || (c.selected == "") != (selected == "") {
-			t.Errorf("%s: selected %q, want %q", c.path, selected, c.selected)
-		}
-	}
-}
-
-// TestEngineListRemoves: every engine in the list has its own remove button,
-// on every tab, and the form says which engine the page shows, so removing
-// another one can come back to it.
-func TestEngineListRemoves(t *testing.T) {
-	enginesSetup(t)
-	for path, shown := range map[string]string{
-		"/admin/engines?engine=2":        "2",
-		"/admin/engines/models?engine=1": "1",
-		"/admin/engines/add":             "0",
-	} {
-		list := engineList(serveEngines(t, adminGet(t, path)).Body.String())
-		for _, n := range []string{`action="/admin/engine-remove"`, `name="_csrf" value="` + testCSRF + `"`} {
-			if got := strings.Count(list, n); got != 2 {
-				t.Errorf("%s: %d of %s in the list, want one per engine", path, got, n)
-			}
-		}
-		for id, name := range map[string]string{"1": "studio", "2": "cloud"} {
-			form := between(list, `name="engine_id" value="`+id+`"`, `</form>`)
-			for _, want := range []string{`name="selected" value="` + shown + `"`, `aria-label="Remove ` + name + `"`} {
-				if !strings.Contains(form, want) {
-					t.Errorf("%s: %s's remove form lacks %s: %s", path, name, want, form)
-				}
-			}
-		}
-	}
-}
-
 // TestRemoveComesBackToShownEngine: removing an engine from the list while
 // another is shown comes back to the shown one; removing the shown one, or
 // naming none or one that is not there, goes to the engines page.
@@ -200,7 +140,7 @@ func TestEngineAddPage(t *testing.T) {
 	for _, p := range []string{"/admin/engines", "/admin/engines/models", "/admin/engines/config?engine=1", "/admin/engines/add"} {
 		rec := serveEngines(t, adminGet(t, p))
 		body := rec.Body.String()
-		if rec.Code != 200 || !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(body, "No engine configured") || strings.Contains(body, `class="eng-list"`) {
+		if rec.Code != 200 || !strings.Contains(body, `id="engine-settings-form"`) || !strings.Contains(body, "No engine configured") || strings.Contains(body, `class="eng-strip"`) {
 			t.Errorf("%s without engines: %d, not the add form alone", p, rec.Code)
 		}
 	}
