@@ -479,3 +479,20 @@ func TestStartingCard(t *testing.T) {
 		t.Errorf("attention = %+v", a)
 	}
 }
+
+// TestEngineCardBrief: the engine chips' status line is the card's state text,
+// then its detail when there is one.
+func TestEngineCardBrief(t *testing.T) {
+	for _, c := range []struct {
+		card EngineCard
+		want string
+	}{
+		{EngineCard{StateText: "Running", Detail: "2 models · 38.0 GiB"}, "Running · 2 models · 38.0 GiB"},
+		{EngineCard{StateText: "Running", Detail: "flux2-klein-4b"}, "Running · flux2-klein-4b"},
+		{EngineCard{StateText: "Not answering since 10:02"}, "Not answering since 10:02"},
+	} {
+		if got := c.card.Brief(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.card, got, c.want)
+		}
+	}
+}

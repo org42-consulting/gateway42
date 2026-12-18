@@ -156,8 +156,8 @@ func TestStartingChip(t *testing.T) {
 		chip, item string
 	}{
 		{serviceJob{Verb: "start", Since: time.Now(), State: "running"}, `<span class="eh-chip eh-starting">`, `data-state="starting">Starting…</span>`},
-		{serviceJob{Verb: "restart", Model: "flux2-klein-9b", Since: time.Now(), State: "running"}, `Switching</span>`, `data-state="starting">Starting…</span>`},
-		{serviceJob{Verb: "start", Since: time.Now(), State: "failed", Message: "x", Ended: time.Now()}, `Not answering</span>`, `data-state="offline">Not answering</span>`},
+		{serviceJob{Verb: "restart", Model: "flux2-klein-9b", Since: time.Now(), State: "running"}, `Switching</span>`, `data-state="starting">Switching…</span>`},
+		{serviceJob{Verb: "start", Since: time.Now(), State: "failed", Message: "x", Ended: time.Now()}, `Not answering</span>`, `data-state="down">Not answering</span>`},
 	} {
 		j := c.job
 		ws.svc.mu.Lock()

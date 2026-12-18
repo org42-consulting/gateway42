@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"gateway42/internal/monitor"
+	"gateway42/internal/omlx"
 )
 
 // svcButton returns the opening tag of the header's service button for verb.
@@ -29,7 +32,7 @@ func TestEngineHeaderLocalRunning(t *testing.T) {
 		t.Fatalf("header: %d %s", rec.Code, body)
 	}
 	for _, want := range []string{"Running", "v0.7.3", "up 3d 4h", "Homebrew service",
-		`data-list-engine="1" data-state="online"`} {
+		`data-list-engine="1" data-state="running">Running</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("header lacks %q", want)
 		}
@@ -56,7 +59,7 @@ func TestEngineHeaderDownKeepsRestart(t *testing.T) {
 	var up atomic.Bool // down
 	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
 	body := serve(r, adminGet(t, "/admin/engines/1/header")).Body.String()
-	if !strings.Contains(body, "Not answering") || !strings.Contains(body, `data-list-engine="1" data-state="offline"`) {
+	if !strings.Contains(body, "Not answering") || !strings.Contains(body, `data-list-engine="1" data-state="down">Not answering</span>`) {
 		t.Errorf("down header: %s", body)
 	}
 	for _, verb := range []string{"start", "restart", "stop"} {
@@ -141,5 +144,66 @@ func TestServiceSupervisorCopyButtons(t *testing.T) {
 	}
 	if strings.Contains(body, "data-svc") {
 		t.Error("the supervisor card still carries the service buttons; they live in the header")
+	}
+}
+
+// TestChipAgreesWithLiveReading: the selected engine's chip never contradicts
+// the header's live reading, but keeps words that say more about a down engine.
+func TestChipAgreesWithLiveReading(t *testing.T) {
+	run, auth, down := omlx.StateRunning, omlx.StateAuth, omlx.StateDown
+	for _, c := range []struct {
+		chip       ChipState
+		live       omlx.State
+		state, brf string
+	}{
+		{ChipState{1, "running", "Running · 2 models · 38.0 GiB"}, run, "running", "Running · 2 models · 38.0 GiB"},
+		{ChipState{1, "running", "Running · 2 models · 38.0 GiB"}, down, "down", "Not answering"},
+		{ChipState{1, "unknown", "Checking…"}, down, "down", "Not answering"},
+		{ChipState{1, "down", "Not answering since 10:02"}, down, "down", "Not answering since 10:02"},
+		{ChipState{1, "stopped", "Stopped by the admin"}, down, "stopped", "Stopped by the admin"},
+		{ChipState{1, "starting", "Starting since 10:02"}, down, "starting", "Starting since 10:02"},
+		{ChipState{1, "down", "Not answering since 10:02"}, run, "running", "Running"},
+		{ChipState{1, "unknown", "Checking…"}, run, "running", "Running"},
+		{ChipState{1, "running", "Running"}, auth, "auth", "Key rejected"},
+		{ChipState{1, "auth", "Key rejected"}, auth, "auth", "Key rejected"},
+	} {
+		if got := c.chip.agreeWith(c.live); got.State != c.state || got.Brief != c.brf || got.ID != 1 {
+			t.Errorf("%+v live %s: %+v, want %s %q", c.chip, c.live, got, c.state, c.brf)
+		}
+	}
+}
+
+func TestChipForUnreadEngine(t *testing.T) {
+	if got := chipFor(map[int]EngineCard{}, 3); got != (ChipState{3, "unknown", "Checking…"}) {
+		t.Errorf("unread engine: %+v", got)
+	}
+}
+
+// TestEngineHeaderCarriesEveryBrief: the header refresh sends every engine's
+// state and status line as the monitor's last check read them.
+func TestEngineHeaderCarriesEveryBrief(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	withLiveEngines(t, newLiveOMLX(t))
+	ws, r := oneServer(t)
+	ws.runner = &svcRunner{}
+	b := newMonBox()
+	b.cfgs = engineReg.Configs()
+	b.readings = map[int]monitor.EngineReading{
+		1: {State: "running", Models: 2, MemUsed: 38 * gib, MemCeiling: 96 * gib, Pressure: "ok"},
+		2: {State: "down", Active: -1, Waiting: -1, MemUsed: -1, MemCeiling: -1, Models: -1},
+	}
+	m := b.monitor()
+	ws.monitor = m
+	b.tick(m, 1)
+	body := serve(r, adminGet(t, "/admin/engines/1/header")).Body.String()
+	for _, want := range []string{
+		`data-list-engine="1" data-state="running">Running · 2 models · 38.0 GiB</span>`,
+		`data-list-engine="2" data-state="down">Not answering since `,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("header lacks %s: %s", want, body)
+		}
 	}
 }

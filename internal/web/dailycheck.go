@@ -56,6 +56,15 @@ type EngineCard struct {
 	Name, State, StateText, Detail, Href string
 }
 
+// Brief is the card in one line, as the Engines page's chips say it: the state
+// text, then the detail when there is one.
+func (c EngineCard) Brief() string {
+	if c.Detail == "" {
+		return c.StateText
+	}
+	return c.StateText + " · " + c.Detail
+}
+
 // DailyCheck is everything the daily check shows.
 type DailyCheck struct {
 	Ready          bool // false before the monitor's first tick
