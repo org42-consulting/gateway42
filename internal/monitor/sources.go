@@ -47,7 +47,7 @@ func NewSources(reg *engine.Registry, cache *omlx.Cache, runner host.Runner, st 
 		},
 		ReadHost: func(ctx context.Context) host.Reading { return host.Sample(ctx, runner, home) },
 		ProbeSupervisor: func(ctx context.Context, c engine.Config) *host.Service {
-			if c.Type != engine.TypeOMLX || !host.IsLocalURL(c.BaseURL) {
+			if engine.KindOf(c.Type).Service == nil || !host.IsLocalURL(c.BaseURL) {
 				return nil
 			}
 			svc := host.Probe(ctx, runner, host.PortOf(c.BaseURL))

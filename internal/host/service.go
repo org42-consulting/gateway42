@@ -75,6 +75,16 @@ var Exec Runner = execRunner{}
 // agentLabel is the hand-written user LaunchAgent (com.omlx.serve.plist).
 const agentLabel = "com.omlx.serve"
 
+// ServiceSpec is how one kind of engine is run on this Mac.
+type ServiceSpec struct {
+	Name        string   // how the copy names it: "oMLX"
+	BrewFormula string   // the Homebrew formula; "" = no Homebrew service
+	Agents      []string // user LaunchAgent labels, preferred first
+}
+
+// OMLXService is oMLX: Homebrew's service, or the hand-written agent.
+var OMLXService = ServiceSpec{Name: "oMLX", BrewFormula: "omlx", Agents: []string{agentLabel}}
+
 // Supervisor is one launchd-managed way of running oMLX.
 type Supervisor struct {
 	Kind      string // "brew" or "launchd"

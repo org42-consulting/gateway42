@@ -323,3 +323,29 @@ func TestOverviewSectionsAreCards(t *testing.T) {
 		t.Error("the Overview tab is still wrapped in one card")
 	}
 }
+
+func TestHasTabFollowsTheKind(t *testing.T) {
+	item := func(typ string, local bool) EngineItem {
+		return EngineItem{Type: typ, Kind: engine.KindOf(typ), Local: local, Usable: true}
+	}
+	for _, c := range []struct {
+		name string
+		e    EngineItem
+		tabs []string
+	}{
+		{"local oMLX", item(engine.TypeOMLX, true), []string{"overview", "models", "usage", "service", "config"}},
+		{"remote oMLX", item(engine.TypeOMLX, false), []string{"overview", "models", "usage", "config"}},
+		{"OpenAI-compatible", item(engine.TypeOpenAICompat, true), []string{"overview", "config"}},
+		{"no adapter", EngineItem{Type: engine.TypeOMLX, Kind: engine.KindOf(engine.TypeOMLX), Local: true}, []string{"config"}},
+	} {
+		var got []string
+		for _, tab := range []string{"overview", "models", "usage", "service", "config"} {
+			if c.e.HasTab(tab) {
+				got = append(got, tab)
+			}
+		}
+		if strings.Join(got, ",") != strings.Join(c.tabs, ",") {
+			t.Errorf("%s: tabs %v, want %v", c.name, got, c.tabs)
+		}
+	}
+}

@@ -335,7 +335,7 @@ func (m *Monitor) tick(ctx context.Context) {
 		}
 
 		in.Engines = append(in.Engines, alert.Engine{
-			Subject: alert.EngineSubject(c.ID), Name: c.Name, IsOMLX: c.Type == engine.TypeOMLX,
+			Subject: alert.EngineSubject(c.ID), Name: c.Name, CriticalWhenDown: engine.KindOf(c.Type).CriticalWhenDown,
 			State: r.State, Fails: st.fails, DownSince: st.downSince, StoppedAt: stoppedAt,
 			Pressure: r.Pressure, PressureCalm: st.calm, Waiting: r.Waiting, WaitStreak: st.waitStreak,
 			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: probed,

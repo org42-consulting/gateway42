@@ -286,3 +286,43 @@ func TestSettingsPageHasNoEngineSections(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineFormTakesMfluxible(t *testing.T) {
+	withSessionStore(t)
+	withTestDB(t)
+	testServer().handleEngineSettings(httptest.NewRecorder(), adminPost(t, "/admin/engine-settings", url.Values{
+		"engine_type": {engine.TypeMfluxible}, "engine_name": {"mfluxible"},
+		"base_url": {"http://127.0.0.1:8420/v1"},
+	}))
+	if got := storedEngines(t); len(got) != 1 || got[0].Type != engine.TypeMfluxible || got[0].BaseURL != "http://127.0.0.1:8420/v1" {
+		t.Fatalf("stored %+v, want one mfluxible engine", got)
+	}
+
+	rr := httptest.NewRecorder()
+	testServer().handleEngineSettings(rr, adminPost(t, "/admin/engine-settings", url.Values{
+		"engine_type": {"ollama"}, "engine_name": {"old"}, "base_url": {"http://127.0.0.1:11434"},
+	}))
+	if f := flashesFrom(t, rr); !strings.Contains(f, "Invalid engine type") {
+		t.Errorf("flash = %q, want Invalid engine type", f)
+	}
+	if got := storedEngines(t); len(got) != 1 {
+		t.Errorf("stored %d engines after a rejected type, want 1", len(got))
+	}
+}
+
+func TestAddFormOffersMfluxible(t *testing.T) {
+	withSessionStore(t)
+	withTestDB(t)
+	initTemplates()
+	rr := httptest.NewRecorder()
+	testServer().handleEngineAdd(rr, adminGet(t, "/admin/engines/add"))
+	body := rr.Body.String()
+	if !strings.Contains(body, `<option value="mfluxible">mfluxible (images)</option>`) {
+		t.Errorf("the add form offers no mfluxible option:\n%s", body)
+	}
+	for _, want := range []string{`<option value="omlx"`, `<option value="openai_compat"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the add form lost %s", want)
+		}
+	}
+}

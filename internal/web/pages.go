@@ -187,14 +187,15 @@ func engineEndpoint(cfg engine.Config) string {
 }
 
 var templateFuncs = template.FuncMap{
-	"hasPrefix":  strings.HasPrefix,
-	"humanNum":   humanNum,
-	"bytes":      engine.FormatBytes,
-	"dur":        humanDuration,
-	"pctOf":      pctOf,
-	"jsonAttr":   jsonAttr,
-	"fmtVal":     fmtVal,
-	"int64ToInt": func(n int64) int { return int(n) },
+	"hasPrefix":   strings.HasPrefix,
+	"humanNum":    humanNum,
+	"bytes":       engine.FormatBytes,
+	"engineKinds": engine.Kinds,
+	"dur":         humanDuration,
+	"pctOf":       pctOf,
+	"jsonAttr":    jsonAttr,
+	"fmtVal":      fmtVal,
+	"int64ToInt":  func(n int64) int { return int(n) },
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.

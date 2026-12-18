@@ -111,8 +111,8 @@
         <div>
             <label for="engine-type">Type</label>
             <select name="engine_type" id="engine-type" class="select-sm">
-                <option value="omlx"{{if eq .Engine.Type "omlx"}} selected{{end}}>oMLX</option>
-                <option value="openai_compat"{{if eq .Engine.Type "openai_compat"}} selected{{end}}>OpenAI-compatible</option>
+                {{range engineKinds}}<option value="{{.Type}}"{{if eq $.Engine.Type .Type}} selected{{end}}>{{.Label}}</option>
+                {{end}}
             </select>
         </div>
         <div>

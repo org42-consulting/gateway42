@@ -449,3 +449,24 @@ func TestSlowNonStreamingEngineNotCutByHeaderLimit(t *testing.T) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRoutingIgnoresTheKind(t *testing.T) {
+	for _, typ := range []string{engine.TypeOpenAICompat, engine.TypeMfluxible} {
+		var path, model string
+		post := engineFixture(t, typ, "flux2-klein-4b", func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			path, _ = r.URL.Path, r.Header.Get("Authorization")
+			model, _ = body["model"].(string)
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"created":1,"data":[{"b64_json":"aGk="}]}`))
+		})
+		if a := engineReg.RouteModel("flux2-klein-4b"); len(a) != 1 || a[0].Name() != "gap3" {
+			t.Errorf("%s: RouteModel = %v", typ, a)
+		}
+		rec := post("POST", "/v1/images/generations", "application/json", `{"model":"flux2-klein-4b","prompt":"a cat"}`)
+		if rec.Code != 200 || path != "/v1/images/generations" || model != "flux2-klein-4b" {
+			t.Errorf("%s: images → %d %s, engine saw %s %q", typ, rec.Code, rec.Body.String(), path, model)
+		}
+	}
+}

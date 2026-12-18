@@ -437,7 +437,7 @@ func engineFormFields(r *http.Request) (engineType, baseURL string, port int, ms
 	engineType = r.FormValue("engine_type")
 	baseURL = strings.TrimSpace(r.FormValue("base_url"))
 
-	if engineType != engine.TypeOMLX && engineType != engine.TypeOpenAICompat {
+	if !engine.KnownType(engineType) {
 		return "", "", 0, "Invalid engine type"
 	}
 	if baseURL == "" {

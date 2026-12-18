@@ -43,9 +43,9 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o, _ := ws.overviewFor(r.Context(), id)
-	// The supervisor and its controls are oMLX's launchd service: another
+	// The supervisor and its controls are for a kind gateway42 runs: another
 	// engine on this Mac gets the figures only.
-	local := a.Config().Type == engine.TypeOMLX && host.IsLocalURL(a.Config().BaseURL)
+	local := engine.KindOf(a.Config().Type).Service != nil && host.IsLocalURL(a.Config().BaseURL)
 	v := HeaderView{O: o, List: ws.listStates(o), Port: portOf(a.Config().BaseURL), Local: local}
 	if v.Local {
 		v.Svc = ws.serviceView(r, id, v.Port)

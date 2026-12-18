@@ -16,7 +16,7 @@ func mac(mem, disk int64) *host.Reading {
 
 // oMLX is a local oMLX engine whose supervisors were probed and are fine.
 func oMLX(state string, fails int) Engine {
-	return Engine{Subject: EngineSubject(1), Name: "oMLX", IsOMLX: true, State: state, Fails: fails,
+	return Engine{Subject: EngineSubject(1), Name: "oMLX", CriticalWhenDown: true, State: state, Fails: fails,
 		DownSince: now.Add(-time.Minute), SupervisorProbed: true}
 }
 
@@ -401,5 +401,20 @@ func TestAlertEndsBelowItsLimit(t *testing.T) {
 	got := Evaluate(Input{Now: now, Host: mac(89, 50), Open: open}, Thresholds{})
 	if len(got.Alerts) != 1 || got.Alerts[0].Severity != Warning || got.Alerts[0].Text != "System memory 89% used" {
 		t.Errorf("just under the limit = %+v, want a warning with the current figure", got.Alerts)
+	}
+}
+
+func TestImageEngineDownIsAWarning(t *testing.T) {
+	img := Engine{Subject: EngineSubject(2), Name: "mfluxible", State: "down", Fails: 2,
+		DownSince: now.Add(-3 * time.Hour), SupervisorProbed: true}
+	chat := img
+	chat.Subject, chat.Name, chat.CriticalWhenDown = EngineSubject(1), "oMLX", true
+	got := Evaluate(Input{Now: now, Engines: []Engine{chat, img}}, Thresholds{})
+	if len(got.Alerts) != 2 || got.Alerts[0].Severity != Critical || got.Alerts[1].Severity != Warning {
+		t.Fatalf("alerts = %+v, want the chat engine critical and the image engine a warning", got.Alerts)
+	}
+	got = Evaluate(Input{Now: now, Engines: []Engine{img}}, Thresholds{EngineCritAfterHours: 2})
+	if len(got.Alerts) != 1 || got.Alerts[0].Severity != Critical {
+		t.Errorf("down 3h past a 2h limit = %+v, want critical", got.Alerts)
 	}
 }

@@ -552,7 +552,7 @@ func (reg *Registry) Save(engines []Config) error {
 // NewEngine creates an Engine implementation from a config.
 func (reg *Registry) NewEngine(cf Config) (Engine, error) {
 	switch cf.Type {
-	case TypeOMLX, TypeOpenAICompat:
+	case TypeOMLX, TypeMfluxible, TypeOpenAICompat:
 		a := NewAdapter(cf, reg.concurrency)
 		a.timeout = reg.UpstreamChatTimeout()
 		return a, nil

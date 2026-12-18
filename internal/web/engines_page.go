@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -32,25 +33,21 @@ const overviewBudget = 3 * time.Second
 type EngineItem struct {
 	ID      int
 	Name    string
-	Type    string // engine.TypeOMLX or engine.TypeOpenAICompat
+	Type    string // one of engine.Kinds
+	Kind    engine.Kind
 	BaseURL string
 	State   string // from the probe cache: "online", "offline" or "unknown"
 	Href    string // the current tab for this engine, or the nearest it has
-	OMLX    bool
-	Local   bool // runs on this Mac
-	Usable  bool // has an adapter; without one only Settings works
+	Local   bool   // runs on this Mac
+	Usable  bool   // has an adapter; without one only Settings works
 }
 
 // TypeLabel is the engine's type in words.
-func (e EngineItem) TypeLabel() string {
-	switch e.Type {
-	case engine.TypeOMLX:
-		return "oMLX"
-	case engine.TypeOpenAICompat:
-		return "OpenAI-compatible"
-	}
-	return e.Type
-}
+func (e EngineItem) TypeLabel() string { return e.Kind.Label }
+
+// OMLX reports an oMLX engine: its server settings, sub-keys, snapshots and
+// maintenance are oMLX's admin API.
+func (e EngineItem) OMLX() bool { return e.Type == engine.TypeOMLX }
 
 // Address is the host and port of the engine's base URL.
 func (e EngineItem) Address() string {
@@ -60,20 +57,17 @@ func (e EngineItem) Address() string {
 	return e.BaseURL
 }
 
-// HasTab reports whether the engine has tab. Models, Usage and Host & logs
-// read oMLX's admin API; the last one also needs the engine on this Mac.
+// HasTab reports whether the engine has tab: Settings always, the others as
+// its kind says when it has an adapter. Host & logs also needs the engine on
+// this Mac.
 func (e EngineItem) HasTab(tab string) bool {
-	switch tab {
-	case "config":
+	if tab == "config" {
 		return true
-	case "overview":
-		return e.Usable
-	case "models", "usage":
-		return e.Usable && e.OMLX
-	case "service":
-		return e.Usable && e.OMLX && e.Local
 	}
-	return false
+	if !e.Usable || !slices.Contains(e.Kind.Tabs, tab) {
+		return false
+	}
+	return tab != "service" || (e.Local && e.Kind.Service != nil)
 }
 
 // tabHref is the address of tab for the engine, or of the nearest tab it has.
@@ -117,8 +111,8 @@ func (ws *Server) enginesPageData(w http.ResponseWriter, r *http.Request, tab st
 	data := EnginesData{Tab: tab}
 	want, _ := strconv.Atoi(r.URL.Query().Get("engine"))
 	for _, c := range ws.engines.Configs() {
-		e := EngineItem{ID: c.ID, Name: c.Name, Type: c.Type, BaseURL: c.BaseURL, State: "unknown",
-			OMLX: c.Type == engine.TypeOMLX, Local: host.IsLocalURL(c.BaseURL), Usable: ws.engineAdapter(c.ID) != nil}
+		e := EngineItem{ID: c.ID, Name: c.Name, Type: c.Type, Kind: engine.KindOf(c.Type), BaseURL: c.BaseURL, State: "unknown",
+			Local: host.IsLocalURL(c.BaseURL), Usable: ws.engineAdapter(c.ID) != nil}
 		e.Href = e.tabHref(tab)
 		data.Engines = append(data.Engines, e)
 	}

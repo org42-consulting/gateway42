@@ -246,9 +246,10 @@ func engineAction(id int) Action {
 	return Action{Label: "Open the engine", Href: fmt.Sprintf("/admin/engines?engine=%d", id)}
 }
 
-// startable: an oMLX on this Mac whose service the last probe found.
+// startable: an engine on this Mac, of a kind gateway42 runs, whose service
+// the last probe found.
 func startable(es monitor.EngineStatus) bool {
-	return es.Config.Type == engine.TypeOMLX && host.IsLocalURL(es.Config.BaseURL) &&
+	return engine.KindOf(es.Config.Type).Service != nil && host.IsLocalURL(es.Config.BaseURL) &&
 		es.Supervisor != nil && es.Supervisor.Active() != nil
 }
 

@@ -147,7 +147,7 @@ type Supervisor struct {
 // Engine is one engine's state this tick.
 type Engine struct {
 	Subject, Name        string
-	IsOMLX               bool
+	CriticalWhenDown     bool        // the chat engine: not answering is critical at once
 	State                string      // "running", "down", "auth"; "" = unknown this tick
 	Fails                int         // consecutive "down" reads
 	DownSince, StoppedAt time.Time   // StoppedAt non-zero = stopped from the page
@@ -306,7 +306,7 @@ func evalEngine(e Engine, in Input, t Thresholds,
 			add(KeyEngineStopped, s, Warning, "%s is stopped (by the admin, %s)", e.Name, e.StoppedAt.Local().Format("15:04"))
 		case e.State == "down" && e.Fails >= t.DownAfter:
 			sev := Warning
-			if e.IsOMLX {
+			if e.CriticalWhenDown {
 				sev = Critical
 			} else if t.EngineCritAfterHours > 0 && !e.DownSince.IsZero() &&
 				in.Now.Sub(e.DownSince) >= time.Duration(t.EngineCritAfterHours*float64(time.Hour)) {
