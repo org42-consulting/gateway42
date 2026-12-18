@@ -56,6 +56,7 @@ type mfluxMac struct {
 	up               *atomic.Bool
 	logPath          string
 	runs, lastExit   int
+	upAfter          time.Duration // a start answers this long after the command
 }
 
 func (*mfluxMac) LookPath(string) (string, error) { return "", exec.ErrNotFound }
@@ -99,11 +100,19 @@ func (m *mfluxMac) Run(_ context.Context, name string, args ...string) ([]byte, 
 	case "bootstrap":
 		m.foundAtBootstrap = m.loaded
 		m.loaded, m.booted = true, false
-		m.up.Store(true)
+		m.comeUp()
 	case "kickstart":
-		m.up.Store(true)
+		m.comeUp()
 	}
 	return nil, nil
+}
+
+func (m *mfluxMac) comeUp() {
+	if m.upAfter <= 0 {
+		m.up.Store(true)
+		return
+	}
+	time.AfterFunc(m.upAfter, func() { m.up.Store(true) })
 }
 
 func (m *mfluxMac) commands() []string {

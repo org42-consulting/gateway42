@@ -28,11 +28,13 @@ import (
 // acting on a local process for a remote engine would be wrong.
 
 // serviceState is the Service tab's per-server state: one action at a time
-// (host-wide: launchd and brew are this Mac's, whichever engine asks), the
-// folder of each oMLX engine's models, and the last log path a probe found.
+// (host-wide: launchd and brew are this Mac's, whichever engine asks), each
+// engine's background job (see jobs.go), the folder of each oMLX engine's
+// models, and the last log path a probe found.
 type serviceState struct {
 	mu      sync.Mutex
 	busy    bool
+	jobs    map[int]*serviceJob
 	logPath map[int]string
 	models  map[int]modelsDirAt
 }
@@ -43,7 +45,7 @@ type modelsDirAt struct {
 }
 
 func newServiceState() *serviceState {
-	return &serviceState{logPath: map[int]string{}, models: map[int]modelsDirAt{}}
+	return &serviceState{jobs: map[int]*serviceJob{}, logPath: map[int]string{}, models: map[int]modelsDirAt{}}
 }
 
 // modelsDirTTL: where oMLX keeps its models changes rarely.
@@ -160,7 +162,8 @@ type ServiceView struct {
 	Active   *host.Supervisor
 	Port     int
 	Up       bool
-	Busy     bool
+	Busy     bool        // an action runs, here or on this engine in the background
+	Job      *serviceJob // this engine's background job, while it runs and a minute after
 
 	// Where the models are and how full that volume is: it may not be the one
 	// the System page reads. Set for the supervisor card only.
@@ -198,6 +201,16 @@ func (ws *Server) serviceView(r *http.Request, id, port int, spec host.ServiceSp
 	v.Active = v.Svc.Active()
 	ws.svc.mu.Lock()
 	v.Busy = ws.svc.busy
+	if j := ws.svc.jobs[id]; j != nil {
+		switch c := *j; {
+		case j.State == "running":
+			v.Busy, v.Job = true, &c
+		case time.Since(j.Ended) < jobShown:
+			v.Job = &c
+		default:
+			delete(ws.svc.jobs, id)
+		}
+	}
 	if v.Active != nil && v.Active.LogPath != "" {
 		ws.svc.logPath[id] = v.Active.LogPath
 	}
@@ -374,6 +387,11 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.svc.mu.Lock()
+	if j := ws.svc.jobs[id]; j != nil && j.State == "running" {
+		ws.svc.mu.Unlock()
+		httpx.JSON(w, http.StatusConflict, actionResult{Message: spec.Name + " is still starting"})
+		return
+	}
 	if ws.svc.busy {
 		ws.svc.mu.Unlock()
 		httpx.JSON(w, http.StatusConflict, actionResult{Message: "Another service action is still running"})
@@ -441,6 +459,14 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	err = waitHealth(ctx, a, wantUp, ws.svcWait, ws.svcTick)
 	if ws.monitor != nil && wantUp {
 		ws.monitor.ClearAdminStop(id)
+	}
+	if err != nil && wantUp && ws.startWait(spec) > ws.svcWait {
+		// Not an outage yet: this kind may take far longer to come up.
+		ws.handOver(id, a, spec, *sup, verb, start)
+		httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: fmt.Sprintf(
+			"%s is starting. A first start downloads and prepares the image model, which can take up to %s. This page says when it answers.",
+			spec.Name, waitWords(ws.startWait(spec)))})
+		return
 	}
 	if err != nil {
 		msg := fmt.Sprintf("%s did not answer within %s — check the log below", spec.Name, ws.svcWait.Round(time.Second))

@@ -25,7 +25,7 @@ type HostSample struct {
 type EngineSample struct {
 	At                  time.Time
 	EngineID            int
-	State               string // "running", "down", "auth", "stopped"; "" = unknown
+	State               string // "running", "down", "auth", "stopped", "starting"; "" = unknown
 	Active, Waiting     int    // negative = unknown
 	TotalRequests       int64  // negative = unknown
 	MemUsed, MemCeiling int64  // negative = unknown

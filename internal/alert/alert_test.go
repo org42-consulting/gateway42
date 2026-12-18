@@ -432,3 +432,41 @@ func TestTwoAgentsConflictNamesThem(t *testing.T) {
 	}
 	t.Error("no supervisor alert")
 }
+
+func TestStartingIsNotAnOutage(t *testing.T) {
+	since := now.Add(-10 * time.Minute)
+	alerts := func(e Engine) (texts, sevs map[string]string) {
+		texts, sevs = map[string]string{}, map[string]string{}
+		for _, a := range Evaluate(Input{Now: now, Engines: []Engine{e}}, Thresholds{}).Alerts {
+			texts[a.Key], sevs[a.Key] = a.Text, a.Severity.String()
+		}
+		return texts, sevs
+	}
+	e := Engine{Subject: EngineSubject(3), Name: "mfluxible", State: "down", Fails: 9, DownSince: since,
+		StartingSince: since, StartingUntil: now.Add(20 * time.Minute), SupervisorProbed: true}
+	texts, sevs := alerts(e)
+	if want := "mfluxible is starting (since " + since.Local().Format("15:04") + ")"; texts[KeyEngineStarting] != want || sevs[KeyEngineStarting] != "warning" {
+		t.Errorf("starting = %q (%s), want %q as a warning", texts[KeyEngineStarting], sevs[KeyEngineStarting], want)
+	}
+	if _, ok := texts[KeyEngineDown]; ok {
+		t.Error("a starting engine is called not answering")
+	}
+
+	stopped := e
+	stopped.StoppedAt = now.Add(-time.Hour) // a restart: stopped, then starting
+	if texts, _ := alerts(stopped); texts[KeyEngineStarting] == "" || texts[KeyEngineStopped] != "" {
+		t.Errorf("a restart that is starting = %v", texts)
+	}
+
+	late := e
+	late.StartingUntil = now.Add(-time.Second)
+	if texts, _ := alerts(late); texts[KeyEngineStarting] != "" || texts[KeyEngineDown] == "" {
+		t.Errorf("past its wait = %v, want not answering", texts)
+	}
+
+	up := e
+	up.State, up.Fails = "running", 0
+	if texts, _ := alerts(up); texts[KeyEngineStarting] != "" || texts[KeyEngineDown] != "" {
+		t.Errorf("running = %v, want neither", texts)
+	}
+}

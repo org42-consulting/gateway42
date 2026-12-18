@@ -167,7 +167,7 @@
     function syncSidebar() {
         document.querySelectorAll('#daily-check .dc-engine').forEach((card) => {
             const state = card.classList.contains('is-running') ? 'online'
-                : card.matches('.is-down, .is-stopped') ? 'offline' : '';
+                : card.matches('.is-down, .is-stopped, .is-starting') ? 'offline' : '';
             const row = document.querySelector('.engine-box .engine-row[href="' + CSS.escape(card.getAttribute('href')) + '"]');
             if (!state || !row) return;
             row.className = 'engine-row engine-' + state;

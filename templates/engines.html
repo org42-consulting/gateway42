@@ -189,6 +189,7 @@
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
+{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note">Starting… since {{.Since.Format "15:04"}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
 {{if .Svc.Svc.Conflict}}<p class="eh-warn">{{if .Svc.Svc.Brew.Loaded}}Both the Homebrew service and the com.omlx.serve agent{{else}}Both {{.Svc.Svc.ConflictNames}}{{end}} are loaded: they fight over the port. Unload one of them.</p>{{end}}
 {{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}

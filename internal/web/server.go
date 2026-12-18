@@ -88,6 +88,7 @@ type Server struct {
 	svcWait     time.Duration
 	svcTick     time.Duration
 	omlxLogPath string
+	longWait    time.Duration // replaces a kind's StartWait when set (tests)
 	svc         *serviceState
 	home        string // what "~" means in a service's log path
 }

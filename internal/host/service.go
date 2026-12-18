@@ -376,6 +376,14 @@ func brewError(err error) bool {
 	return errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "Error:")
 }
 
+// ReadAgent is what launchd knows about the user agent label now; ok is
+// false when launchctl did not answer.
+func ReadAgent(ctx context.Context, r Runner, label string) (Supervisor, bool) {
+	var s Service
+	a := probeAgent(ctx, r, label, &s)
+	return a, !s.Unread
+}
+
 // probeAgent reads the user agent label: its plist, and what launchd knows.
 func probeAgent(ctx context.Context, r Runner, label string, s *Service) Supervisor {
 	a := Supervisor{Kind: "launchd", Label: label, PlistFile: agentPlistPath(label), Runs: -1, LastExit: -1}

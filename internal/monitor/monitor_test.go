@@ -861,3 +861,45 @@ func TestHoveringReadingIsOneEvent(t *testing.T) {
 		t.Errorf("a minute of good readings later %q is still open", s)
 	}
 }
+
+func TestStartingIsKeptUntilItRuns(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	b.set(1, down())
+	m := newMon(fs, b, clk)
+	m.RecordStarting(1, t0.Add(-time.Minute), t0.Add(30*time.Minute)) // started a minute before
+	tickEvery(m, clk, 3)
+	if got := fs.find(alert.KeyEngineDown, "engine:1"); len(got) != 0 {
+		t.Errorf("a starting engine raised engine-down: %+v", got)
+	}
+	if got := fs.find(alert.KeyEngineStarting, "engine:1"); len(got) != 1 || got[0].Text != "oMLX is starting (since 09:59)" {
+		t.Fatalf("engine-starting = %+v", got)
+	}
+	if s := m.Latest().Engines[0]; !s.StartingSince.Equal(t0.Add(-time.Minute)) {
+		t.Errorf("status starting since %v, want %v", s.StartingSince, t0.Add(-time.Minute))
+	}
+	if st := fs.engines[len(fs.engines)-1].State; st != "starting" {
+		t.Errorf("sample state = %q, want starting", st)
+	}
+
+	b.set(1, running())
+	clk.advance(15 * time.Second)
+	m.Tick(context.Background())
+	if s := m.Latest().Engines[0]; !s.StartingSince.IsZero() {
+		t.Errorf("still starting after it runs: %v", s.StartingSince)
+	}
+	if got := fs.find(alert.KeyEngineStarting, "engine:1"); got[0].Ended != store.EndedCleared {
+		t.Errorf("engine-starting after it runs = %+v, want cleared", got[0])
+	}
+}
+
+func TestClearStarting(t *testing.T) {
+	fs, b, clk := newFakeStore(), newBox(), &clock{t: t0}
+	b.set(1, down())
+	m := newMon(fs, b, clk)
+	m.RecordStarting(1, t0, t0.Add(30*time.Minute))
+	m.ClearStarting(1)
+	m.Tick(context.Background())
+	if s := m.Latest().Engines[0]; !s.StartingSince.IsZero() {
+		t.Errorf("starting after ClearStarting: %v", s.StartingSince)
+	}
+}

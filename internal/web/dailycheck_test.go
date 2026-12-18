@@ -460,3 +460,22 @@ func TestImageEngineCard(t *testing.T) {
 		t.Errorf("loading card = %+v", c)
 	}
 }
+
+func TestStartingCard(t *testing.T) {
+	cfg := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: "http://127.0.0.1:8420/v1"}
+	in := healthy()
+	in.Snap.Engines = []monitor.EngineStatus{{Config: cfg, Reading: monitor.EngineReading{State: "down", Active: -1, Waiting: -1,
+		TotalRequests: -1, MemUsed: -1, MemCeiling: -1, Models: -1}, DownSince: at(15, 10, 2), StartingSince: at(15, 10, 2)}}
+	if c := buildDailyCheck(in).Engines[0]; c.State != "starting" || c.StateText != "Starting since 10:02" {
+		t.Errorf("card = %+v", c)
+	}
+	in.Snap.Open = []store.AlertEvent{{Key: alert.KeyEngineStarting, Subject: "engine:3", Severity: "warning", Peak: "warning",
+		Text: "mfluxible is starting (since 10:02)", StartedAt: at(15, 10, 2)}}
+	c := buildDailyCheck(in)
+	if c.Headline != "mfluxible is starting (since 10:02)." {
+		t.Errorf("headline = %q", c.Headline)
+	}
+	if a := c.Attention[0]; a.Action.Href != "/admin/engines/service?engine=3" || !strings.Contains(a.Evidence, "first start") {
+		t.Errorf("attention = %+v", a)
+	}
+}

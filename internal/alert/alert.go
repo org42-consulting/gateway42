@@ -48,18 +48,19 @@ func ParseSeverity(s string) Severity {
 // Alert keys. An alert keeps its key (and subject), so memory going from
 // warning to critical is one event whose severity rose.
 const (
-	KeyEngineDown    = "engine-down"
-	KeyEngineStopped = "engine-stopped"
-	KeyEngineAuth    = "engine-auth"
-	KeyMemory        = "memory"
-	KeyDisk          = "disk"
-	KeyThermal       = "thermal"
-	KeyPressure      = "pressure"
-	KeyStall         = "stall"
-	KeySupervisors   = "supervisors"
-	KeyForeignPort   = "foreign-port"
-	KeyQuota         = "quota"
-	KeyGap           = "gap"
+	KeyEngineDown     = "engine-down"
+	KeyEngineStopped  = "engine-stopped"
+	KeyEngineStarting = "engine-starting"
+	KeyEngineAuth     = "engine-auth"
+	KeyMemory         = "memory"
+	KeyDisk           = "disk"
+	KeyThermal        = "thermal"
+	KeyPressure       = "pressure"
+	KeyStall          = "stall"
+	KeySupervisors    = "supervisors"
+	KeyForeignPort    = "foreign-port"
+	KeyQuota          = "quota"
+	KeyGap            = "gap"
 )
 
 // Subjects: what an alert is about.
@@ -148,14 +149,17 @@ type Supervisor struct {
 // Engine is one engine's state this tick.
 type Engine struct {
 	Subject, Name        string
-	CriticalWhenDown     bool        // the chat engine: not answering is critical at once
-	State                string      // "running", "down", "auth"; "" = unknown this tick
-	Fails                int         // consecutive "down" reads
-	DownSince, StoppedAt time.Time   // StoppedAt non-zero = stopped from the page
-	Pressure             string      // "" = not reported
-	PressureCalm         int         // good Pressure reads in a row
-	Waiting, WaitStreak  int         // Waiting negative = not reported; WaitStreak as Stall counts it
-	Supervisor           *Supervisor // nil = nothing to report
+	CriticalWhenDown     bool      // the chat engine: not answering is critical at once
+	State                string    // "running", "down", "auth"; "" = unknown this tick
+	Fails                int       // consecutive "down" reads
+	DownSince, StoppedAt time.Time // StoppedAt non-zero = stopped from the page
+	// StartingSince non-zero: started from the page, and still loading until
+	// StartingUntil (a first mfluxible start prepares its model for minutes).
+	StartingSince, StartingUntil time.Time
+	Pressure                     string      // "" = not reported
+	PressureCalm                 int         // good Pressure reads in a row
+	Waiting, WaitStreak          int         // Waiting negative = not reported; WaitStreak as Stall counts it
+	Supervisor                   *Supervisor // nil = nothing to report
 	// SupervisorProbed false means the services were not looked at this
 	// tick, so their families are unknown. The monitor sets it true (with a
 	// nil Supervisor) for engines that are not on this Mac.
@@ -299,10 +303,13 @@ func evalEngine(e Engine, in Input, t Thresholds,
 	unknown func(subject string, keys ...string)) {
 	s := e.Subject
 	if e.State == "" {
-		unknown(s, KeyEngineStopped, KeyEngineDown, KeyEngineAuth, KeyPressure, KeyStall)
+		unknown(s, KeyEngineStarting, KeyEngineStopped, KeyEngineDown, KeyEngineAuth, KeyPressure, KeyStall)
 	} else {
+		starting := !e.StartingSince.IsZero() && e.State != "running" && in.Now.Before(e.StartingUntil)
 		stopped := !e.StoppedAt.IsZero() && e.State != "running"
 		switch {
+		case starting:
+			add(KeyEngineStarting, s, Warning, "%s is starting (since %s)", e.Name, e.StartingSince.Local().Format("15:04"))
 		case stopped:
 			add(KeyEngineStopped, s, Warning, "%s is stopped (by the admin, %s)", e.Name, e.StoppedAt.Local().Format("15:04"))
 		case e.State == "down" && e.Fails >= t.DownAfter:

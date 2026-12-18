@@ -86,6 +86,7 @@ type EngineStatus struct {
 	Config               engine.Config
 	Reading              EngineReading
 	DownSince, StoppedAt time.Time
+	StartingSince        time.Time     // started from the page and not answering yet; zero = not
 	Supervisor           *host.Service // last probe; nil when never probed or not on this Mac
 }
 
@@ -133,13 +134,17 @@ type Monitor struct {
 
 	stopsMu sync.Mutex // admin-stops read-modify-write
 
+	startMu  sync.Mutex
+	starting map[int]startWindow // engines started from the page, still loading
+
 	mu   sync.RWMutex
 	snap Snapshot
 }
 
 // New makes a Monitor; Run starts it.
 func New(o Options) *Monitor {
-	m := &Monitor{o: o, interval: o.Interval, running: make(chan struct{}, 1), engines: map[int]*engineState{}}
+	m := &Monitor{o: o, interval: o.Interval, running: make(chan struct{}, 1), engines: map[int]*engineState{},
+		starting: map[int]startWindow{}}
 	if m.interval < minInterval {
 		m.interval = minInterval
 	}
@@ -334,17 +339,23 @@ func (m *Monitor) tick(ctx context.Context) {
 			m.ClearAdminStop(c.ID)
 			stoppedAt = time.Time{}
 		}
+		start := m.startingFor(c.ID, r.State, now)
 
 		in.Engines = append(in.Engines, alert.Engine{
 			Subject: alert.EngineSubject(c.ID), Name: c.Name, CriticalWhenDown: engine.KindOf(c.Type).CriticalWhenDown,
 			State: r.State, Fails: st.fails, DownSince: st.downSince, StoppedAt: stoppedAt,
+			StartingSince: start.since, StartingUntil: start.until,
 			Pressure: r.Pressure, PressureCalm: st.calm, Waiting: r.Waiting, WaitStreak: st.waitStreak,
 			Supervisor: toAlertSupervisor(rd.sups[i], host.PortOf(c.BaseURL)), SupervisorProbed: probed,
 		})
-		statuses[i] = EngineStatus{Config: c, Reading: r, DownSince: st.downSince, StoppedAt: stoppedAt, Supervisor: st.supervisor}
+		statuses[i] = EngineStatus{Config: c, Reading: r, DownSince: st.downSince, StoppedAt: stoppedAt,
+			StartingSince: start.since, Supervisor: st.supervisor}
 
 		state := r.State
-		if !stoppedAt.IsZero() && state == "down" {
+		switch {
+		case !start.since.IsZero() && state == "down":
+			state = "starting"
+		case !stoppedAt.IsZero() && state == "down":
 			state = "stopped"
 		}
 		samples = append(samples, store.EngineSample{At: now, EngineID: c.ID, State: state,
@@ -537,6 +548,44 @@ func SaveThresholds(st Store, t alert.Thresholds) error {
 		return err
 	}
 	return st.SetSetting(ThresholdsKey, string(b))
+}
+
+// ── starting ─────────────────────────────────────────────────────────────────
+
+// startWindow is a start from the page: since when, and how long it may take.
+type startWindow struct{ since, until time.Time }
+
+// RecordStarting notes that an engine was started from the page at since and
+// may take until until to answer: not answering meanwhile is not an outage.
+// It is kept in memory only; after a gateway42 restart the usual rules apply.
+func (m *Monitor) RecordStarting(engineID int, since, until time.Time) {
+	m.startMu.Lock()
+	m.starting[engineID] = startWindow{since: since.Round(0), until: until.Round(0)}
+	m.startMu.Unlock()
+	slog.Info("monitor: engine starting", "engine_id", engineID, "until", until.Format(time.RFC3339))
+}
+
+// ClearStarting forgets a start: it answered, failed or gave up.
+func (m *Monitor) ClearStarting(engineID int) {
+	m.startMu.Lock()
+	delete(m.starting, engineID)
+	m.startMu.Unlock()
+}
+
+// startingFor is engine id's start this tick, forgotten once the engine runs
+// or its time is up; zero when there is none.
+func (m *Monitor) startingFor(id int, state string, now time.Time) startWindow {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	w, ok := m.starting[id]
+	if !ok {
+		return startWindow{}
+	}
+	if state == "running" || !now.Before(w.until) {
+		delete(m.starting, id)
+		return startWindow{}
+	}
+	return w
 }
 
 // ── admin stops ──────────────────────────────────────────────────────────────

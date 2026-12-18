@@ -1547,7 +1547,8 @@ html {
     color: var(--md-error);
 }
 
-.dc-engine.is-stopped .engine-dot {
+.dc-engine.is-stopped .engine-dot,
+.dc-engine.is-starting .engine-dot {
     background: var(--gw-warn);
 }
 

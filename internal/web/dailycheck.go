@@ -181,7 +181,7 @@ func allClear(engines []monitor.EngineStatus) string {
 func headline(e store.AlertEvent, now time.Time, loc *time.Location) string {
 	text := strings.TrimSuffix(e.Text, ".")
 	switch e.Key {
-	case alert.KeyEngineStopped, alert.KeySupervisors, alert.KeyForeignPort, alert.KeyQuota, monitor.KeyStorage:
+	case alert.KeyEngineStopped, alert.KeyEngineStarting, alert.KeySupervisors, alert.KeyForeignPort, alert.KeyQuota, monitor.KeyStorage:
 		return text + "."
 	}
 	return text + " since " + when(e.StartedAt, now, loc) + "."
@@ -194,6 +194,8 @@ func meaning(key string) string {
 		return "Requests routed to it fail until it answers again."
 	case alert.KeyEngineStopped:
 		return "It was stopped from this page; requests routed to it fail until it is started."
+	case alert.KeyEngineStarting:
+		return "It was started from this page. A first start downloads and prepares its model; requests routed to it fail until it answers."
 	case alert.KeyEngineAuth:
 		return "The API key gateway42 keeps for it is wrong or was changed on the engine."
 	case alert.KeyPressure:
@@ -232,7 +234,7 @@ func actionFor(e store.AlertEvent, engines map[int]monitor.EngineStatus) Action 
 		return Action{Label: "Check its connection", Href: fmt.Sprintf("/admin/engines/config?engine=%d#set-connection", id)}
 	case alert.KeyPressure, alert.KeyStall:
 		return engineAction(id)
-	case alert.KeySupervisors, alert.KeyForeignPort:
+	case alert.KeyEngineStarting, alert.KeySupervisors, alert.KeyForeignPort:
 		return Action{Label: "Open Host & logs", Href: fmt.Sprintf("/admin/engines/service?engine=%d", id)}
 	case alert.KeyMemory, alert.KeyDisk, alert.KeyThermal:
 		return Action{Label: "Open System", Href: "/admin/system"}
@@ -391,6 +393,8 @@ func engineCard(e monitor.EngineStatus, now time.Time, loc *time.Location) Engin
 	c := EngineCard{ID: e.Config.ID, Name: e.Config.Name, Href: fmt.Sprintf("/admin/engines?engine=%d", e.Config.ID)}
 	r := e.Reading
 	switch {
+	case !e.StartingSince.IsZero() && r.State != "running":
+		c.State, c.StateText = "starting", "Starting since "+when(e.StartingSince, now, loc)
 	case !e.StoppedAt.IsZero() && r.State != "running":
 		c.State, c.StateText = "stopped", "Stopped by the admin"
 	case r.State == "running":
