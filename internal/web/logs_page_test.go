@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gateway42/internal/engine"
 	"gateway42/internal/logging"
 )
 
@@ -144,5 +145,104 @@ func TestGatewayLogFilter(t *testing.T) {
 	}
 	if got := getLogsJSON(t, r, "/admin/logs/system?page=2"); got.Pages != 2 || len(got.Logs) != 5 || got.Logs[0]["msg"] != "line 4" {
 		t.Errorf("page 2 of 30: %d pages, %d rows, first %v; want 2, 5, line 4", got.Pages, len(got.Logs), got.Logs)
+	}
+}
+
+// logsEngines serves the console with a local oMLX (1), a local mfluxible
+// (2) and a remote OpenAI-compatible engine (3). Nothing here contacts them.
+func logsEngines(t *testing.T) http.Handler {
+	t.Helper()
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	cfgs := []engine.Config{
+		{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:1"},
+		{ID: 2, Name: "images", Type: engine.TypeMfluxible, BaseURL: "http://127.0.0.1:2/v1"},
+		{ID: 3, Name: "cloud", Type: engine.TypeOpenAICompat, BaseURL: "http://192.168.1.20:9000/v1"},
+	}
+	adapters := map[int]engine.Engine{}
+	for _, c := range cfgs {
+		adapters[c.ID] = engine.NewAdapter(c, 2)
+	}
+	useEngines(t, cfgs, adapters)
+	_, r := oneServer(t)
+	return r
+}
+
+func TestLogsPageListsEverySource(t *testing.T) {
+	r := logsEngines(t)
+	body := usageGet(t, r, "/admin/logs")
+	var at []int
+	for _, want := range []string{
+		`<a href="/admin/logs?source=requests" class="view-tab" data-source="requests" aria-current="page">Requests</a>`,
+		`<a href="/admin/logs?source=gateway" class="view-tab" data-source="gateway">Gateway</a>`,
+		`<a href="/admin/logs?source=engine-1" class="view-tab" data-source="engine-1">studio</a>`,
+		`<a href="/admin/logs?source=engine-2" class="view-tab" data-source="engine-2">images</a>`,
+	} {
+		i := strings.Index(body, want)
+		if i < 0 {
+			t.Errorf("no source %s", want)
+		}
+		at = append(at, i)
+	}
+	if !slices.IsSorted(at) {
+		t.Errorf("sources out of order (requests, gateway, then the engine list): %v", at)
+	}
+	if strings.Contains(body, "source=engine-3") || strings.Contains(body, `data-source="engine-3"`) {
+		t.Error("the remote engine is offered: its log is not on this Mac")
+	}
+	for _, want := range []string{`id="logs" data-source="requests"`, `href="/admin/export-logs"`, `form="reset-system-form"`,
+		`placeholder="Filter: words, -exclude"`, `id="logs-follow" checked`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("requests: no %s", want)
+		}
+	}
+
+	body = usageGet(t, r, "/admin/logs?source=gateway")
+	for _, want := range []string{`data-source="gateway" aria-current="page">Gateway</a>`, `href="/admin/logs/system/export"`, `id="logs-clear"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("gateway: no %s", want)
+		}
+	}
+
+	body = usageGet(t, r, "/admin/logs?source=engine-1")
+	for _, want := range []string{
+		`data-source="engine-1" aria-current="page">studio</a>`,
+		`id="logs" data-source="engine-1" data-engine-id="1"`,
+		`id="logs-group"`, `href="/admin/engines/1/service/log/download"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("engine source: no %s", want)
+		}
+	}
+	if strings.Contains(body, `href="/admin/export-logs"`) || strings.Contains(body, `id="logs-clear"`) {
+		t.Error("the engine source shows another source's tools")
+	}
+}
+
+func TestLogsPageFallsBackForAnUnknownSource(t *testing.T) {
+	r := logsEngines(t)
+	const flash = "There is no log for that engine on this Mac."
+	for _, target := range []string{"/admin/logs?source=engine-99", "/admin/logs?source=engine-3", "/admin/logs?source=bogus"} {
+		body := usageGet(t, r, target)
+		if !strings.Contains(body, `data-source="requests" aria-current="page">Requests</a>`) || !strings.Contains(body, flash) {
+			t.Errorf("%s: want Requests with the flash", target)
+		}
+	}
+	if body := usageGet(t, r, "/admin/logs"); strings.Contains(body, flash) {
+		t.Error("no source asked for, yet the flash shows")
+	}
+}
+
+func TestLogsPageKeepsTheSearch(t *testing.T) {
+	r := logsEngines(t)
+	body := usageGet(t, r, "/admin/logs?q=req_0123456789abcdef&level=warning")
+	for _, want := range []string{`id="logs-q" value="req_0123456789abcdef"`, `data-level="warning"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	if body := usageGet(t, r, "/admin/logs?level=loud"); !strings.Contains(body, `data-level=""`) {
+		t.Error("an unknown level is passed on to the script")
 	}
 }

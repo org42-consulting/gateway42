@@ -6,75 +6,37 @@
 
 <section class="dash-head">
     <div class="dash-head-text">
-        <h1 class="page-title">Request and system logs</h1>
+        <h1 class="page-title">Logs</h1>
     </div>
 </section>
 
-<div class="card card-mt">
-    <h2>Request Logs</h2>
-    <!-- Search + refresh control -->
-    <form method="get" action="/admin/logs" class="logs-search">
-        <div class="toolbar-row">
-            <input type="text" name="q" id="search-input" value="{{.Search}}" placeholder="Search client, path, IP, model or engine…" class="search-input">
-            <button class="btn" type="submit">Search</button>
-            {{if .Search}}
-                <a href="/admin/logs" class="btn btn-outline">Clear</a>
-            {{end}}
-            <a href="/admin/export-logs" class="btn">Export CSV</a>
-            <button type="submit" form="reset-system-form" class="btn btn-danger"
-                    onclick="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?')">Reset System</button>
-            <div class="toolbar-right">
-                <label class="inline">Auto-refresh:</label>
-                <select id="refresh-interval" class="select-md">
-                    <option value="0">Off</option>
-                    <option value="5000">5s</option>
-                    <option value="10000" selected>10s</option>
-                    <option value="30000">30s</option>
-                    <option value="60000">60s</option>
-                </select>
-                <span id="refresh-indicator" class="text-hint"></span>
-            </div>
-        </div>
-    </form>
+<div class="card card-mt logs-card" id="logs" data-source="{{.Source}}"{{with .EngineID}} data-engine-id="{{.}}"{{end}} data-level="{{.Level}}">
+    <nav class="view-tabs logs-sources" aria-label="Logs">
+        {{range .Sources}}<a href="{{.Href}}" class="view-tab" data-source="{{.Key}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+        {{end}}
+    </nav>
+    <div class="hl-log-tools logs-tools">
+        <input type="search" id="logs-q" value="{{.Search}}" placeholder="Filter: words, -exclude" aria-label="Filter the log">
+        {{if eq .Source "requests"}}
+        <a href="/admin/export-logs" class="btn btn-outline btn-small">Export CSV</a>
+        <button type="submit" form="reset-system-form" class="btn btn-danger btn-small"
+                onclick="return confirm('This will permanently delete all logs and reset all rate-limit counters. This cannot be undone. Continue?')">Reset System</button>
+        {{else if eq .Source "gateway"}}
+        <a href="/admin/logs/system/export" id="logs-export" class="btn btn-outline btn-small" title="What the filter and level show">Export CSV</a>
+        <button type="button" id="logs-clear" class="btn btn-danger btn-small">Clear</button>
+        {{else}}
+        <button type="button" class="btn btn-outline btn-small" id="logs-group" aria-pressed="false" title="The same problem once, with how often it came">Repeated problems</button>
+        <a class="btn btn-outline btn-small" href="/admin/engines/{{.EngineID}}/service/log/download" download title="The whole current log, keys masked">Download</a>
+        {{end}}
+        <label class="svc-follow"><input type="checkbox" id="logs-follow" checked> Follow</label>
+    </div>
+    {{if eq .Source "requests"}}
     <form id="reset-system-form" action="/admin/reset-system" method="post" class="is-hidden">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
         <input type="hidden" name="next" value="admin_logs">
     </form>
-
-    <div id="logs-table" class="table-wrap">
-        <div class="table-empty">Loading…</div>
-    </div>
-    <div id="logs-pagination" class="pagination"></div>
-    <p id="logs-count" class="table-count"></p>
-</div>
-
-
-<div class="card card-mt">
-    <h2>System Logs</h2>
-    <div class="toolbar">
-        <input type="text" id="syslog-search" placeholder="Search message…" class="search-input">
-        <button class="btn" id="syslog-search-btn">Search</button>
-        <button class="btn btn-outline is-hidden" id="syslog-clear-btn">Clear</button>
-        <a href="/admin/logs/system/export" id="syslog-export-btn" class="btn">Export CSV</a>
-        <button class="btn btn-danger" id="syslog-reset-btn">Reset Logs</button>
-        <div class="toolbar-right">
-            <label class="inline">Auto-refresh:</label>
-            <select id="syslog-refresh-interval" class="select-md">
-                <option value="0">Off</option>
-                <option value="5000">5s</option>
-                <option value="10000" selected>10s</option>
-                <option value="30000">30s</option>
-                <option value="60000">60s</option>
-            </select>
-            <span id="syslog-refresh-indicator" class="text-hint"></span>
-        </div>
-    </div>
-
-    <div id="syslog-table" class="table-wrap">
-        <div class="table-empty">Loading…</div>
-    </div>
-    <div id="syslog-pagination" class="pagination"></div>
-    <p id="syslog-count" class="table-count"></p>
+    {{end}}
+    <div id="logs-body" class="logs-body" aria-busy="true"><p class="text-hint">Loading the log…</p></div>
 </div>
 
 {{end}}
@@ -82,55 +44,85 @@
 {{define "scripts"}}
 <script src="/static/js/pagination.js"></script>
 <script>
-// ── Request Logs ──────────────────────────────────────────────────────────────
+// The Logs page: one log at a time. Requests and the gateway log come as JSON
+// and are drawn here; an engine's log comes as the fragment the engine page
+// also uses. The filter, the level and the source stay in the address, so a
+// reload or a link (?q=req_…) lands on the same view. Follow reloads every
+// 3 s and turns itself off on a page past the first.
 (function () {
-    const tableWrap  = document.getElementById('logs-table');
-    const paginEl    = document.getElementById('logs-pagination');
-    const countEl    = document.getElementById('logs-count');
-    const select     = document.getElementById('refresh-interval');
-    const indicator  = document.getElementById('refresh-indicator');
-    const searchEl   = document.getElementById('search-input');
-
-    let timerId = null;
-    let currentPage = 1;
-    // Request IDs whose detail row is open. Auto-refresh rebuilds the table,
-    // and losing an open row mid-read on the next tick is maddening, so the
-    // expanded state outlives the DOM it was set in.
+    const root = document.getElementById('logs');
+    if (!root) return;
+    const source = root.dataset.source;
+    const engineId = root.dataset.engineId;
+    const body = document.getElementById('logs-body');
+    const q = document.getElementById('logs-q');
+    const follow = document.getElementById('logs-follow');
+    const group = document.getElementById('logs-group');
+    const exportLink = document.getElementById('logs-export');
+    const clearBtn = document.getElementById('logs-clear');
+    const pageSize = 25;
+    let level = root.dataset.level || 'info';
+    let levelBefore = level; // what Repeated problems goes back to
+    let page = 1;
+    // Request IDs whose detail row is open: Follow rebuilds the table, and an
+    // open row must survive that.
     const expanded = new Set();
 
     function esc(str) {
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
-                          .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    // Class for the status cell's colour; 2xx and anything else is the default.
+    function filterParams() {
+        const p = new URLSearchParams();
+        const term = q.value.trim();
+        if (term) p.set('q', term);
+        if (level !== 'info') p.set('level', level);
+        return p;
+    }
+
+    function keepAddress() {
+        const p = filterParams();
+        if (source !== 'requests') p.set('source', source);
+        const s = p.toString();
+        history.replaceState(null, '', '/admin/logs' + (s ? '?' + s : ''));
+        if (exportLink) {
+            const e = filterParams().toString();
+            exportLink.href = '/admin/logs/system/export' + (e ? '?' + e : '');
+        }
+    }
+
+    function levelsHTML(levels) {
+        return '<div class="hl-levels" role="group" aria-label="Minimum level">' + levels.map(function (l) {
+            return '<button type="button" class="hl-level hl-level-' + esc(l.key) + '" data-level="' + esc(l.key) +
+                '" aria-pressed="' + l.on + '">' + esc(l.label) + '<span>' + l.n + '</span></button>';
+        }).join('') + '</div>';
+    }
+
+    // ── Requests ──
     function statusClass(code) {
         if (code >= 500) return ' is-5xx';
         if (code >= 400) return ' is-4xx';
         if (code >= 300) return ' is-3xx';
         return '';
     }
-
     function fmtMs(ms) {
         if (!ms) return '—';
         return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms';
     }
-
     function fmtTokens(r) {
         if (!r.InTokens && !r.OutTokens) return '—';
-        return `${r.InTokens || 0} → ${r.OutTokens || 0}`;
+        return (r.InTokens || 0) + ' → ' + (r.OutTokens || 0);
     }
-
-    // Detail row: the facts that would not fit the table, shown on click.
-    // Everything is escaped the same way as the cells above.
+    // The facts that do not fit the table, shown on click.
     function detailRow(r) {
         const model = r.ModelServed && r.ModelServed !== r.ModelRequested
-            ? `${esc(r.ModelRequested)} → ${esc(r.ModelServed)}`
+            ? esc(r.ModelRequested) + ' → ' + esc(r.ModelServed)
             : esc(r.ModelRequested || r.ModelServed || '—');
         const engine = r.EngineName
-            ? `${esc(r.EngineName)} <span class="detail-dim">(${esc(r.EngineType)})</span>` : '—';
+            ? esc(r.EngineName) + ' <span class="detail-dim">(' + esc(r.EngineType) + ')</span>' : '—';
         const items = [
-            ['Request ID', `<code>${esc(r.RequestID || '—')}</code>`],
+            ['Request ID', '<code>' + esc(r.RequestID || '—') + '</code>'],
             ['Model', model],
             ['Engine', engine],
             ['Streamed', r.Streamed ? 'yes' : 'no'],
@@ -138,217 +130,188 @@
             ['Duration', fmtMs(r.DurationMs)],
             ['Tokens in → out', fmtTokens(r)],
             ['Stop reason', esc(r.StopReason || '—')],
-            ['Outcome', r.Outcome ? `<span class="is-4xx">${esc(r.Outcome)}</span>` : '—'],
-            ['Upstream error', r.UpstreamError ? `<span class="is-5xx">${esc(r.UpstreamError)}</span>` : '—'],
+            ['Outcome', r.Outcome ? '<span class="is-4xx">' + esc(r.Outcome) + '</span>' : '—'],
+            ['Upstream error', r.UpstreamError ? '<span class="is-5xx">' + esc(r.UpstreamError) + '</span>' : '—'],
             ['User agent', esc(r.UserAgent || '—')],
         ];
-        const cells = items.map(([k, v]) =>
-            `<div class="detail-item"><span class="detail-key">${k}</span><span class="detail-val">${v}</span></div>`
-        ).join('');
-        return `<tr class="log-detail-row${expanded.has(r.RequestID) ? '' : ' is-hidden'}"><td colspan="10"><div class="detail-grid">${cells}</div></td></tr>`;
-    }
-
-    function buildTable(logs, q) {
-        if (!logs.length) return `<div class="table-empty">${
-            q ? `No logs match <strong class="empty-term">${esc(q)}</strong>.`
-              : 'No requests logged yet.'}</div>`;
-        const rows = logs.map(r => {
-            const ts = (r.TS || '').slice(0, 19).replace('T', ' ');
-            return `<tr class="log-row" tabindex="0" title="Click for details" data-rid="${esc(r.RequestID || '')}">
-                <td class="log-ts">${esc(ts)}</td>
-                <td class="log-client">${esc(r.Name || '—')}</td>
-                <td class="log-ip">${esc(r.ClientIP || '')}</td>
-                <td class="log-method">${esc(r.Method || '')}</td>
-                <td class="log-path">${esc(r.Path || '')}</td>
-                <td class="log-model">${esc(r.ModelServed || r.ModelRequested || '—')}</td>
-                <td class="log-engine">${esc(r.EngineName || '—')}</td>
-                <td class="log-code${statusClass(r.Status)}">${esc(String(r.Status || ''))}</td>
-                <td class="log-ms">${fmtMs(r.DurationMs)}</td>
-                <td class="log-tokens">${fmtTokens(r)}</td>
-            </tr>` + detailRow(r);
+        const cells = items.map(function (kv) {
+            return '<div class="detail-item"><span class="detail-key">' + kv[0] + '</span><span class="detail-val">' + kv[1] + '</span></div>';
         }).join('');
-        return `<div class="scroll-x"><table class="data-table">
-            <thead><tr>
-                <th class="col-160">Time</th><th class="col-140">Client</th>
-                <th class="col-140">IP</th><th class="col-80">Method</th>
-                <th>Path</th><th class="col-160">Model</th>
-                <th class="col-120">Engine</th><th class="col-80">Status</th>
-                <th class="col-80">Time</th><th class="col-110">Tokens</th>
-            </tr></thead><tbody>${rows}</tbody></table></div>`;
+        return '<tr class="log-detail-row' + (expanded.has(r.RequestID) ? '' : ' is-hidden') + '"><td colspan="10"><div class="detail-grid">' + cells + '</div></td></tr>';
+    }
+    function requestTable(logs) {
+        const rows = logs.map(function (r) {
+            const ts = (r.TS || '').slice(0, 19).replace('T', ' ');
+            return '<tr class="log-row" tabindex="0" title="Click for details" data-rid="' + esc(r.RequestID || '') + '">' +
+                '<td class="log-ts">' + esc(ts) + '</td>' +
+                '<td class="log-client">' + esc(r.Name || '—') + '</td>' +
+                '<td class="log-ip">' + esc(r.ClientIP || '') + '</td>' +
+                '<td class="log-method">' + esc(r.Method || '') + '</td>' +
+                '<td class="log-path">' + esc(r.Path || '') + '</td>' +
+                '<td class="log-model">' + esc(r.ModelServed || r.ModelRequested || '—') + '</td>' +
+                '<td class="log-engine">' + esc(r.EngineName || '—') + '</td>' +
+                '<td class="log-code' + statusClass(r.Status) + '">' + esc(String(r.Status || '')) + '</td>' +
+                '<td class="log-ms">' + fmtMs(r.DurationMs) + '</td>' +
+                '<td class="log-tokens">' + fmtTokens(r) + '</td>' +
+                '</tr>' + detailRow(r);
+        }).join('');
+        return '<div class="scroll-x"><table class="data-table"><thead><tr>' +
+            '<th class="col-160">Time</th><th class="col-140">Client</th>' +
+            '<th class="col-140">IP</th><th class="col-80">Method</th>' +
+            '<th>Path</th><th class="col-160">Model</th>' +
+            '<th class="col-120">Engine</th><th class="col-80">Status</th>' +
+            '<th class="col-80">Time</th><th class="col-110">Tokens</th>' +
+            '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
-    // One delegated listener survives table rebuilds; Enter mirrors click for
-    // keyboard users (rows are focusable via tabindex).
-    if (tableWrap) {
-        const toggle = row => {
-            const detail = row.nextElementSibling;
-            if (!detail || !detail.classList.contains('log-detail-row')) return;
-            const hidden = detail.classList.toggle('is-hidden');
-            const rid = row.dataset.rid;
-            if (!rid) return;
-            if (hidden) expanded.delete(rid);
-            else expanded.add(rid);
-        };
-        tableWrap.addEventListener('click', e => {
-            const row = e.target.closest('.log-row');
-            if (row) toggle(row);
-        });
-        tableWrap.addEventListener('keydown', e => {
-            if (e.key === 'Enter') {
-                const row = e.target.closest('.log-row');
-                if (row) toggle(row);
-            }
-        });
-    }
-
-    function goTo(p) { currentPage = p; refresh(); }
-
-    async function refresh() {
-        const q = searchEl ? searchEl.value.trim() : '';
-        const params = new URLSearchParams({ page: currentPage });
-        if (q) params.set('q', q);
-        try {
-            const resp = await fetch('/admin/logs/data?' + params);
-            if (!resp.ok) return;
-            const data = await resp.json();
-            if (tableWrap) tableWrap.innerHTML = buildTable(data.logs || [], q);
-            buildPagination(paginEl, data.page, data.pages, goTo);
-            if (countEl) {
-                const {total, page, pages} = data;
-                const from = (page - 1) * 10 + 1, to = Math.min(page * 10, total);
-                countEl.textContent = total
-                    ? `Showing ${from}–${to} of ${total} entr${total === 1 ? 'y' : 'ies'}.`
-                    : 'No entries.';
-            }
-            indicator.textContent = 'Updated ' + new Date().toLocaleTimeString();
-        } catch (_) { indicator.textContent = 'Refresh failed'; }
-    }
-
-    function applyInterval(ms) {
-        clearInterval(timerId); timerId = null;
-        if (ms > 0) { timerId = setInterval(refresh, ms); indicator.textContent = 'Auto-refresh on'; }
-        else indicator.textContent = '';
-    }
-
-    const form = document.querySelector('form[action="/admin/logs"]');
-    if (form) form.addEventListener('submit', () => { currentPage = 1; });
-
-    select.addEventListener('change', () => applyInterval(parseInt(select.value, 10)));
-    refresh();
-    applyInterval(parseInt(select.value, 10));
-})();
-
-// ── System Logs ───────────────────────────────────────────────────────────────
-(function () {
-    const tableWrap  = document.getElementById('syslog-table');
-    const paginEl    = document.getElementById('syslog-pagination');
-    const countEl    = document.getElementById('syslog-count');
-    const select     = document.getElementById('syslog-refresh-interval');
-    const indicator  = document.getElementById('syslog-refresh-indicator');
-    const searchEl   = document.getElementById('syslog-search');
-    const searchBtn  = document.getElementById('syslog-search-btn');
-    const clearBtn   = document.getElementById('syslog-clear-btn');
-    const exportBtn  = document.getElementById('syslog-export-btn');
-    const resetBtn   = document.getElementById('syslog-reset-btn');
-
-    let timerId = null;
-    let currentQ = '';
-    let currentPage = 1;
-
-    function esc(str) {
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
-                          .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    }
-
-    // Class for the level cell's colour.
-    function levelClass(level) {
-        if (level === 'ERROR' || level === 'ERROR+4') return ' is-error';
-        if (level === 'WARN'  || level === 'WARN+4')  return ' is-warn';
+    // ── Gateway ──
+    function levelClass(name) {
+        if (name.indexOf('ERROR') === 0) return ' is-error';
+        if (name.indexOf('WARN') === 0) return ' is-warn';
         return ' is-info';
     }
-
-    function buildTable(logs, q) {
-        if (!logs.length) return `<div class="table-empty">${
-            q ? `No entries match <strong class="empty-term">${esc(q)}</strong>.`
-              : 'No system log entries yet.'}</div>`;
-        const rows = logs.map(r => `<tr>
-            <td class="log-ts">${esc(r.ts || '')}</td>
-            <td class="log-code${levelClass(r.level)}">${esc(r.level || '')}</td>
-            <td class="log-logger">${esc(r.name || '')}</td>
-            <td>${esc(r.msg || '')}</td>
-        </tr>`).join('');
-        return `<div class="scroll-x"><table class="data-table">
-            <thead><tr>
-                <th class="col-160">Time</th><th class="col-90">Level</th>
-                <th class="col-200">Logger</th><th>Message</th>
-            </tr></thead><tbody>${rows}</tbody></table></div>`;
+    function gatewayTable(logs) {
+        const rows = logs.map(function (r) {
+            return '<tr><td class="log-ts">' + esc(r.ts || '') + '</td>' +
+                '<td class="log-code' + levelClass(r.level || '') + '">' + esc(r.level || '') + '</td>' +
+                '<td class="log-logger">' + esc(r.name || '') + '</td>' +
+                '<td>' + esc(r.msg || '') + '</td></tr>';
+        }).join('');
+        return '<div class="scroll-x"><table class="data-table"><thead><tr>' +
+            '<th class="col-160">Time</th><th class="col-90">Level</th>' +
+            '<th class="col-200">Logger</th><th>Message</th>' +
+            '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
-    function updateExportUrl(q) {
-        exportBtn.href = '/admin/logs/system/export' + (q ? '?q=' + encodeURIComponent(q) : '');
+    function emptyText(data) {
+        const term = q.value.trim();
+        if (term) return 'Nothing matches <strong class="empty-term">' + esc(term) + '</strong>.';
+        if (data.levels.length && data.levels[0].n) return 'Nothing at this level.';
+        return source === 'gateway' ? 'No gateway log entries yet.' : 'No requests logged yet.';
     }
 
-    function goTo(p) { currentPage = p; refresh(); }
+    function countText(data) {
+        if (!data.total) return '';
+        const from = (data.page - 1) * pageSize + 1, to = Math.min(data.page * pageSize, data.total);
+        return 'Showing ' + from + '–' + to + ' of ' + data.total + ' entr' + (data.total === 1 ? 'y' : 'ies') + '.';
+    }
 
-    async function refresh() {
-        const params = new URLSearchParams({ page: currentPage });
-        if (currentQ) params.set('q', currentQ);
+    function focusedLevel() {
+        return body.contains(document.activeElement) ? document.activeElement.dataset.level : undefined;
+    }
+    function refocus(key) {
+        if (!key) return;
+        const again = body.querySelector('[data-level="' + key + '"]');
+        if (again) again.focus();
+    }
+
+    function failed() {
+        if (body.getAttribute('aria-busy') === 'true') body.textContent = 'Could not reach the gateway — retrying…';
+    }
+
+    async function loadTable() {
+        const params = filterParams();
+        params.set('level', level);
+        params.set('page', page);
+        let data;
         try {
-            const resp = await fetch('/admin/logs/system?' + params);
-            if (!resp.ok) return;
-            const data = await resp.json();
-            if (tableWrap) tableWrap.innerHTML = buildTable(data.logs || [], currentQ);
-            buildPagination(paginEl, data.page, data.pages, goTo);
-            if (countEl) {
-                const {total, page} = data;
-                const from = (page - 1) * 10 + 1, to = Math.min(page * 10, total);
-                countEl.textContent = total
-                    ? `Showing ${from}–${to} of ${total} entr${total === 1 ? 'y' : 'ies'}.`
-                    : 'No entries.';
-            }
-            indicator.textContent = 'Updated ' + new Date().toLocaleTimeString();
-        } catch (_) { indicator.textContent = 'Refresh failed'; }
+            const resp = await fetch((source === 'gateway' ? '/admin/logs/system?' : '/admin/logs/data?') + params);
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            data = await resp.json();
+        } catch (e) { failed(); return; }
+        const focused = focusedLevel();
+        page = data.page;
+        const table = data.logs.length
+            ? (source === 'gateway' ? gatewayTable(data.logs) : requestTable(data.logs))
+            : '<div class="table-empty">' + emptyText(data) + '</div>';
+        body.innerHTML = '<div class="hl-log-body">' + levelsHTML(data.levels) +
+            '<div class="hl-log-main">' + table +
+            '<div id="logs-pagination" class="pagination"></div>' +
+            '<p class="table-count">' + countText(data) + '</p></div></div>';
+        body.removeAttribute('aria-busy');
+        buildPagination(document.getElementById('logs-pagination'), data.page, data.pages, goTo);
+        refocus(focused);
     }
 
-    function applyInterval(ms) {
-        clearInterval(timerId); timerId = null;
-        if (ms > 0) { timerId = setInterval(refresh, ms); indicator.textContent = 'Auto-refresh on'; }
-        else indicator.textContent = '';
+    async function loadEngine() {
+        const keep = body.querySelector('.svc-log-box');
+        const atEnd = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
+        const focused = focusedLevel();
+        const params = new URLSearchParams({ level: level, q: q.value });
+        if (group.getAttribute('aria-pressed') === 'true') params.set('group', '1');
+        try {
+            const resp = await fetch('/admin/engines/' + engineId + '/service/log?' + params);
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            body.innerHTML = await resp.text();
+            body.removeAttribute('aria-busy');
+        } catch (e) { failed(); return; }
+        const b = body.querySelector('.svc-log-box');
+        if (b && atEnd) b.scrollTop = b.scrollHeight;
+        refocus(focused);
     }
 
-    function doSearch() {
-        currentQ = searchEl.value.trim();
-        currentPage = 1;
-        clearBtn.classList.toggle('is-hidden', !currentQ);
-        updateExportUrl(currentQ);
-        refresh();
+    function load() { return engineId ? loadEngine() : loadTable(); }
+
+    function goTo(p) {
+        page = p;
+        if (p > 1) follow.checked = false; // new rows would push this page along
+        load();
     }
 
-    searchBtn.addEventListener('click', doSearch);
-    searchEl.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-
-    clearBtn.addEventListener('click', () => {
-        searchEl.value = ''; currentQ = ''; currentPage = 1;
-        clearBtn.classList.add('is-hidden');
-        updateExportUrl('');
-        refresh();
+    let qTimer = null;
+    q.addEventListener('input', function () {
+        clearTimeout(qTimer);
+        qTimer = setTimeout(function () { page = 1; keepAddress(); load(); }, 300);
     });
-
-    resetBtn.addEventListener('click', async () => {
-        if (!confirm('This will permanently clear all in-memory system log entries. Continue?')) return;
+    body.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-level]');
+        if (b) {
+            level = b.dataset.level;
+            page = 1;
+            keepAddress();
+            load();
+            return;
+        }
+        const row = e.target.closest('.log-row');
+        if (row) toggleRow(row);
+    });
+    body.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        const row = e.target.closest('.log-row');
+        if (row) toggleRow(row);
+    });
+    function toggleRow(row) {
+        const detail = row.nextElementSibling;
+        if (!detail || !detail.classList.contains('log-detail-row')) return;
+        const hidden = detail.classList.toggle('is-hidden');
+        const rid = row.dataset.rid;
+        if (!rid) return;
+        if (hidden) expanded.delete(rid); else expanded.add(rid);
+    }
+    if (group) group.addEventListener('click', function () {
+        const on = group.getAttribute('aria-pressed') !== 'true';
+        group.setAttribute('aria-pressed', String(on));
+        if (on) { levelBefore = level; level = 'warning'; } else { level = levelBefore; }
+        keepAddress();
+        load();
+    });
+    if (clearBtn) clearBtn.addEventListener('click', async function () {
+        if (!confirm('This will permanently clear all in-memory gateway log entries. Continue?')) return;
         try {
             await fetch('/admin/logs/system/reset', {
                 method: 'POST',
-                headers: {'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
+                headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content },
             });
-            currentPage = 1;
-            refresh();
-        } catch (_) { indicator.textContent = 'Reset failed'; }
+        } catch (e) { /* the next load shows what is there */ }
+        page = 1;
+        load();
     });
 
-    select.addEventListener('change', () => applyInterval(parseInt(select.value, 10)));
-    refresh();
-    applyInterval(parseInt(select.value, 10));
+    keepAddress();
+    load();
+    setInterval(function () { if (follow.checked) load(); }, 3000);
 })();
 </script>
 {{end}}

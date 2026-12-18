@@ -232,6 +232,9 @@ type LogView struct {
 	Quiet        int // status checks left out (see host.ServiceSpec.Quiet)
 	Err          string
 	Levels       []LevelCount
+	// Short: the engine page's tail, the last logShortLines entries at info
+	// and up, without levels; the Logs page has the rest.
+	Short bool
 	// Grouped: Groups instead of Lines, the same problem once with a count.
 	Grouped bool
 	Groups  []GroupRow
@@ -277,11 +280,24 @@ func levelCounts(entries []host.LogEntry, chosen int) []LevelCount {
 	return out
 }
 
-// logTailLines and logTailBytes bound what the log section reads and shows.
+// logLines is the last limit entries as the log shows them, and how many.
+func logLines(entries []host.LogEntry, limit int) ([]LogLine, int) {
+	entries = entries[len(entries)-min(len(entries), limit):]
+	out := make([]LogLine, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, LogLine{Time: e.Time, Name: e.Name, Logger: e.Logger, Level: e.Level,
+			Msg: e.Msg, Cont: strings.Join(e.Cont, "\n")})
+	}
+	return out, len(out)
+}
+
+// logTailLines and logTailBytes bound what the log section reads and shows;
+// logShortLines is the engine page's tail.
 const (
-	logTailLines = 200
-	logGroupRows = 50
-	logTailBytes = 1 << 20
+	logShortLines = 20
+	logTailLines  = 200
+	logGroupRows  = 50
+	logTailBytes  = 1 << 20
 )
 
 // serverLogPath is the log to show for engine a: for oMLX its own
@@ -353,6 +369,11 @@ func (ws *Server) handleServiceLog(w http.ResponseWriter, r *http.Request) {
 				entries[i].Cont[j] = host.MaskSecrets(entries[i].Cont[j])
 			}
 		}
+		if v.Short = r.URL.Query().Get("short") == "1"; v.Short {
+			v.Lines, v.Shown = logLines(host.FilterLog(entries, host.LevelInfo, ""), logShortLines)
+			ws.renderFragment(w, "service-log", &v)
+			return
+		}
 		lvl := logLevel(r.URL.Query().Get("level"))
 		entries = host.FilterLog(entries, host.LevelDebug, r.URL.Query().Get("q"))
 		v.Levels = levelCounts(entries, lvl)
@@ -363,15 +384,7 @@ func (ws *Server) handleServiceLog(w http.ResponseWriter, r *http.Request) {
 					Logger: g.Logger, Msg: g.Example, Hint: g.Hint()})
 			}
 		} else {
-			entries = host.FilterLog(entries, lvl, "")
-			if len(entries) > logTailLines {
-				entries = entries[len(entries)-logTailLines:]
-			}
-			v.Shown = len(entries)
-			for _, e := range entries {
-				v.Lines = append(v.Lines, LogLine{Time: e.Time, Name: e.Name, Logger: e.Logger, Level: e.Level,
-					Msg: e.Msg, Cont: strings.Join(e.Cont, "\n")})
-			}
+			v.Lines, v.Shown = logLines(host.FilterLog(entries, lvl, ""), logTailLines)
 		}
 	}
 	ws.renderFragment(w, "service-log", &v)

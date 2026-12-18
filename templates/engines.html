@@ -821,13 +821,12 @@
         <div class="hl-head hl-log-head">
             <h2 id="hl-log-h">Server log</h2>
             <div class="hl-log-tools">
-                <input type="search" id="svc-log-q" placeholder="Filter: words, -exclude" aria-label="Filter the log">
-                <button type="button" class="btn btn-outline btn-small" id="svc-log-group" aria-pressed="false" title="The same problem once, with how often it came">Repeated problems</button>
                 <label class="svc-follow"><input type="checkbox" id="svc-log-follow" checked> Follow</label>
                 <a class="btn btn-outline btn-small" href="/admin/engines/{{.Selected}}/service/log/download" download title="The whole current log, keys masked">Download</a>
             </div>
         </div>
         <div id="svc-log"><p class="text-hint">Loading the log…</p></div>
+        <p class="section-desc flush">Search, levels and repeated problems: <a href="/admin/logs?source=engine-{{.Selected}}">Logs page</a></p>
     </section>
 </div>
 {{end}}
@@ -860,6 +859,11 @@
 
 {{define "service-log"}}
 {{if .Err}}<p class="text-hint">{{.Err}}</p>
+{{else if .Short}}
+<p class="text-hint svc-log-meta"><code>{{.Path}}</code> · the last {{.Shown}} entr{{if eq .Shown 1}}y{{else}}ies{{end}} at info and up{{template "log-quiet" .}}</p>
+<div class="svc-log-box" tabindex="0" aria-label="Server log">
+    {{template "log-lines" .}}
+</div>
 {{else}}
 <div class="hl-log-body">
     <div class="hl-levels" role="group" aria-label="Minimum level">
@@ -879,14 +883,16 @@
         {{else}}
         <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries{{template "log-quiet" .}}</p>
         <div class="svc-log-box" tabindex="0" aria-label="Server log">
-            {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
-            {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
+            {{template "log-lines" .}}
         </div>
         {{end}}
     </div>
 </div>
 {{end}}
 {{end}}
+
+{{define "log-lines"}}{{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
+{{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else if .Short}}Nothing at info and up in the last {{.Total}} entries.{{else}}No entries match.{{end}}</p>{{end}}{{end}}
 
 {{define "scripts"}}
 {{if or (eq .Tab "add") (eq .Tab "config")}}<script>
@@ -1513,19 +1519,17 @@
         yes.focus();
     });
 })();
-// Host & logs tab: the supervisor card and the log (every 3 s while Follow is
-// on) load after the page.
+// Host & logs tab: the supervisor card and the log's last entries (every 3 s
+// while Follow is on) load after the page. Search, levels and Repeated
+// problems are on the Logs page.
 (function () {
     const root = document.getElementById('service');
     if (!root) return;
     const id = root.dataset.engineId;
     const status = document.getElementById('svc-status');
     const logBox = document.getElementById('svc-log');
-    const q = document.getElementById('svc-log-q');
     const follow = document.getElementById('svc-log-follow');
     const canCopy = !!(navigator.clipboard && window.isSecureContext);
-    const group = document.getElementById('svc-log-group');
-    let level = 'info', levelBefore = level; // what Repeated problems goes back to
     async function into(box, path) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/service' + path);
@@ -1545,31 +1549,11 @@
     function loadLog() {
         const keep = logBox.querySelector('.svc-log-box');
         const atEnd = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
-        const focused = logBox.contains(document.activeElement) ? document.activeElement.dataset.level : undefined;
-        const grouped = group.getAttribute('aria-pressed') === 'true' ? '&group=1' : '';
-        return into(logBox, '/log?level=' + encodeURIComponent(level) + '&q=' + encodeURIComponent(q.value) + grouped).then(function () {
+        return into(logBox, '/log?short=1').then(function () {
             const b = logBox.querySelector('.svc-log-box');
             if (b && atEnd) b.scrollTop = b.scrollHeight;
-            if (focused) {
-                const again = logBox.querySelector('[data-level="' + focused + '"]');
-                if (again) again.focus();
-            }
         });
     }
-    let qTimer = null;
-    q.addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(loadLog, 300); });
-    group.addEventListener('click', function () {
-        const on = group.getAttribute('aria-pressed') !== 'true';
-        group.setAttribute('aria-pressed', String(on));
-        if (on) { levelBefore = level; level = 'warning'; } else { level = levelBefore; }
-        loadLog();
-    });
-    logBox.addEventListener('click', function (e) {
-        const b = e.target.closest('[data-level]');
-        if (!b) return;
-        level = b.dataset.level;
-        loadLog();
-    });
     status.addEventListener('click', function (e) {
         const b = e.target.closest('[data-copy]');
         if (!b) return;

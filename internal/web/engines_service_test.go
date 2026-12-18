@@ -625,3 +625,44 @@ func TestServiceTabOffersLogDownload(t *testing.T) {
 		t.Error("the Service tab has no log download link")
 	}
 }
+
+func TestEngineLogShortTail(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	var b strings.Builder
+	for i := 0; i < 50; i++ {
+		fmt.Fprintf(&b, "2026-12-03 18:00:%02d,000 - omlx.server - INFO - line %d\n", i, i)
+	}
+	b.WriteString("2026-12-03 18:01:00,000 - omlx.server - DEBUG - a debug line\n")
+	os.WriteFile(logPath, []byte(b.String()), 0o600)
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, logPath)
+	for _, target := range []string{"/admin/engines/1/service/log?short=1", "/admin/engines/1/service/log?short=1&level=debug&group=1&q=line+1"} {
+		body := serve(r, adminGet(t, target)).Body.String()
+		if n := strings.Count(body, `class="svc-line`); n != 20 {
+			t.Errorf("%s: %d lines, want the last 20", target, n)
+		}
+		if !strings.Contains(body, "line 30</div>") || !strings.Contains(body, "line 49</div>") || strings.Contains(body, "line 29</div>") {
+			t.Errorf("%s: not the last 20 entries: %s", target, body)
+		}
+		if strings.Contains(body, "a debug line") || strings.Contains(body, "hl-levels") {
+			t.Errorf("%s: the short tail is info and up, without level buttons", target)
+		}
+	}
+}
+
+func TestEnginePageLinksToTheLogsPage(t *testing.T) {
+	var up atomic.Bool
+	_, r := serviceSetup(t, svcOMLX(t, &up).URL, &svcRunner{}, "")
+	page := serve(r, adminGet(t, "/admin/engines/service?engine=1")).Body.String()
+	if strings.Contains(page, "svc-log-q") || strings.Contains(page, "svc-log-group") {
+		t.Error("the Host & logs tab still has the filter or Repeated problems")
+	}
+	for _, want := range []string{
+		`Search, levels and repeated problems: <a href="/admin/logs?source=engine-1">Logs page</a>`,
+		`id="svc-log-follow" checked`, `href="/admin/engines/1/service/log/download"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Host & logs tab has no %s", want)
+		}
+	}
+}

@@ -2,10 +2,13 @@ package web
 
 import (
 	"encoding/csv"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
+	"gateway42/internal/engine"
 	"gateway42/internal/host"
 	"gateway42/internal/httpx"
 	"gateway42/internal/logging"
@@ -24,6 +27,53 @@ var requestLevels = []struct {
 	{"info", "All", store.RequestLevelAll},
 	{"warning", "Problems", store.RequestLevelProblem},
 	{"error", "Failed", store.RequestLevelFailed},
+}
+
+// logSources are the logs the Logs page offers: the request log, the
+// gateway's own, then each engine whose log is on this Mac (the engines with
+// a Host & logs tab), in the engine list's order.
+func (ws *Server) logSources() []LogSource {
+	out := []LogSource{{Key: "requests", Label: "Requests"}, {Key: "gateway", Label: "Gateway"}}
+	for _, c := range ws.engines.Configs() {
+		e := EngineItem{Type: c.Type, Kind: engine.KindOf(c.Type), Local: host.IsLocalURL(c.BaseURL), Usable: ws.engineAdapter(c.ID) != nil}
+		if e.HasTab("service") {
+			out = append(out, LogSource{Key: fmt.Sprintf("engine-%d", c.ID), Label: c.Name, engineID: c.ID})
+		}
+	}
+	return out
+}
+
+// handleAdminLogs is the Logs page: one card, one log at a time. source
+// picks the log, q and level start its filter; the script loads the rest.
+func (ws *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
+	if !ws.IsAdmin(r) {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	if !ws.requirePasswordChanged(w, r) {
+		return
+	}
+	query := r.URL.Query()
+	data := LogsData{BaseData: ws.newBaseData(w, r), Sources: ws.logSources(), Source: "requests", Search: query.Get("q")}
+	want := query.Get("source")
+	if want != "" && !slices.ContainsFunc(data.Sources, func(s LogSource) bool { return s.Key == want }) {
+		data.Flashes = append(data.Flashes, FlashMsg{"error", "There is no log for that engine on this Mac."})
+	} else if want != "" {
+		data.Source = want
+	}
+	for i := range data.Sources {
+		s := &data.Sources[i]
+		s.Href = "/admin/logs?source=" + s.Key
+		if s.Current = s.Key == data.Source; s.Current {
+			data.EngineID = s.engineID
+		}
+	}
+	for _, l := range logLevels {
+		if l.Key == query.Get("level") {
+			data.Level = l.Key
+		}
+	}
+	ws.renderPage(w, "logs", data)
 }
 
 // pagesFor is the number of pages total rows fill, never less than one.

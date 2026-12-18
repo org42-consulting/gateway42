@@ -3034,7 +3034,7 @@ label.search-label {
     max-height: none;
 }
 
-#svc-log-group[aria-pressed="true"] {
+#logs-group[aria-pressed="true"] {
     background: var(--md-primary-container);
     border-color: transparent;
     color: var(--md-on-primary-container);
@@ -4068,4 +4068,31 @@ label.search-label {
 .usage-outcomes th {
     font-weight: 400;
     text-align: left;
+}
+
+/* ── Logs page: one card, one log at a time ── */
+.logs-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* The source row sits on the card, not under a page header. */
+.card .logs-sources {
+    padding: 0;
+    border-top: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--md-on-surface) 18%, transparent);
+}
+
+.logs-tools {
+    justify-content: flex-start;
+}
+
+.logs-card .svc-log-box {
+    height: min(65vh, 640px);
+    max-height: none;
+}
+
+.logs-card .hl-log-main .pagination {
+    margin-top: 12px;
 }

@@ -916,21 +916,6 @@ func (ws *Server) handleAdminHelp(w http.ResponseWriter, r *http.Request) {
 
 // ─────────────────────────────── Logs ─────────────────────────────────────────
 
-func (ws *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
-	if !ws.IsAdmin(r) {
-		http.Redirect(w, r, "/", http.StatusFound)
-		return
-	}
-	if !ws.requirePasswordChanged(w, r) {
-		return
-	}
-	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	ws.renderPage(w, "logs", LogsData{
-		BaseData: ws.newBaseData(w, r),
-		Search:   search,
-	})
-}
-
 func (ws *Server) handleAdminSystemLogsReset(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
 		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})

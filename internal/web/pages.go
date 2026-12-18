@@ -80,7 +80,17 @@ type ClientsData struct {
 // LogsData holds data for the logs page
 type LogsData struct {
 	BaseData
-	Search string
+	Sources       []LogSource
+	Source        string // the current source's Key
+	EngineID      int    // set for an engine source
+	Search, Level string
+}
+
+// LogSource is one log the Logs page can show.
+type LogSource struct {
+	Key, Label, Href string // "requests" | "gateway" | "engine-3"; "Requests", "Gateway", the engine's name
+	Current          bool
+	engineID         int
 }
 
 // HelpData holds data for the help page
