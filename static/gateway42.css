@@ -3971,6 +3971,13 @@ label.search-label {
     margin-bottom: 12px;
 }
 
+/* A label and its select wrap together. */
+.usage-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .usage-filters .sys-filter {
     margin-bottom: 8px;
 }
@@ -4042,9 +4049,10 @@ label.search-label {
     border-radius: 2px;
 }
 
+/* One board a row unless both fit whole: each has eight columns. */
 .usage-boards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr));
     gap: 16px;
     margin-top: 16px;
 }
@@ -4052,6 +4060,12 @@ label.search-label {
 .usage-boards .card {
     margin: 0;
     min-width: 0;
+}
+
+/* Holds the hidden Share labels: absolutely positioned, they would escape
+   the scroll box and widen the page on a phone. */
+.usage-boards .scroll-x {
+    position: relative;
 }
 
 .data-table td.usage-name {
@@ -4065,9 +4079,24 @@ label.search-label {
     width: 90px;
 }
 
-.usage-outcomes th {
+.usage-compare {
+    margin-top: 12px;
+}
+
+/* A row's label in body type, its note on the line below. */
+.data-table.usage-outcomes th {
+    font-size: .9375rem;
     font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--md-on-surface);
     text-align: left;
+}
+
+.usage-outcome-note {
+    display: block;
+    font-size: .8125rem;
+    color: var(--md-on-surface-variant);
 }
 
 /* ── Logs page: one card, one log at a time ── */

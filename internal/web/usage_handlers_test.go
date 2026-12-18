@@ -230,3 +230,22 @@ func TestOMLXUsageTabLinksToUsage(t *testing.T) {
 		t.Errorf("the oMLX Usage tab does not say it is oMLX's own count and link the Usage page")
 	}
 }
+
+func TestUsageHeatmapAndOutcomeMarkup(t *testing.T) {
+	r := usageSetup(t)
+	seedUse(t, time.Now().Add(-time.Hour), "", "alice", "qwen3", "", "omlx", 200, 100, 10, "")
+	body := usageGet(t, r, "/admin/usage")
+	for _, want := range []string{
+		// A fixed-layout table takes its widths from the first row: the day column's is set there.
+		`<th scope="col" class="hm-day"><span class="sr-only">Day</span></th>`,
+		// The note under its outcome, not run on after it.
+		`<span class="usage-outcome-note">turned away before the request log, so not in Requests</span>`,
+		// Each filter wraps as one: a label never ends a line on a phone with its select on the next.
+		`<span class="usage-pick"><label for="usage-client">Client</label>`,
+		`<span class="usage-pick"><label for="usage-engine">Engine</label>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+}

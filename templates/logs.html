@@ -10,7 +10,7 @@
     </div>
 </section>
 
-<div class="card card-mt logs-card" id="logs" data-source="{{.Source}}"{{with .EngineID}} data-engine-id="{{.}}"{{end}} data-level="{{.Level}}">
+<div class="card card-mt logs-card" id="logs" data-source="{{.Source}}"{{with .EngineID}} data-engine-id="{{.}}"{{end}} data-start-level="{{.Level}}">
     <nav class="view-tabs logs-sources" aria-label="Logs">
         {{range .Sources}}<a href="{{.Href}}" class="view-tab" data-source="{{.Key}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
         {{end}}
@@ -61,7 +61,8 @@
     const exportLink = document.getElementById('logs-export');
     const clearBtn = document.getElementById('logs-clear');
     const pageSize = 25;
-    let level = root.dataset.level || 'info';
+    // Not data-level: the click handler reads that off the nearest level button.
+    let level = root.dataset.startLevel || 'info';
     let levelBefore = level; // what Repeated problems goes back to
     let page = 1;
     // Request IDs whose detail row is open: Follow rebuilds the table, and an
@@ -185,7 +186,12 @@
 
     function emptyText(data) {
         const term = q.value.trim();
-        if (term) return 'Nothing matches <strong class="empty-term">' + esc(term) + '</strong>.';
+        if (term) {
+            // levels[0] is All: a match the level hides is still a match.
+            const hidden = data.levels.length && data.levels[0].n;
+            return (hidden ? 'Nothing at this level matches ' : 'Nothing matches ') +
+                '<strong class="empty-term">' + esc(term) + '</strong>.';
+        }
         if (data.levels.length && data.levels[0].n) return 'Nothing at this level.';
         return source === 'gateway' ? 'No gateway log entries yet.' : 'No requests logged yet.';
     }

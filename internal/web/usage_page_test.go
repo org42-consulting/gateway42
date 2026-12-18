@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"gateway42/internal/store"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -314,5 +315,22 @@ func TestOutcomesAddUp(t *testing.T) {
 		Loc: loc, Hours: []store.UsageHour{h}, Refused: refused})
 	if last := p.Outcomes[len(p.Outcomes)-1]; last.N != "not known per model or engine" || last.Note != "" {
 		t.Errorf("rate limit with a model scope = %+v", last)
+	}
+}
+
+func TestLeadersNameTheRequestsWithoutAnEngine(t *testing.T) {
+	loc := amsterdam(t)
+	now := time.Date(2026, 12, 18, 15, 30, 0, 0, loc)
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, loc)
+	p := buildUsagePage(usageInput{Filter: UsageFilter{Period: "today"}, Span: usageSpanFor("today", now, loc), Loc: loc, Hours: []store.UsageHour{
+		uh(at, "a", "qwen3", "studio", 3, 10, 10),
+		uh(at, "a", "gpt-4o", "", 2, 0, 0),
+	}})
+	var names []string
+	for _, l := range p.ByEngine {
+		names = append(names, l.Name)
+	}
+	if !slices.Equal(names, []string{"studio", "(none)"}) {
+		t.Errorf("engines board = %q, want studio and (none) for the requests refused before an engine was picked", names)
 	}
 }

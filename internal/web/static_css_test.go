@@ -97,3 +97,16 @@ func TestSettingsScriptIDsExist(t *testing.T) {
 		}
 	}
 }
+
+// A hidden label (.sr-only) is absolutely positioned. In a table that scrolls
+// sideways it escapes the scroll box unless the box positions it, and then
+// widens the whole page on a phone: the Usage page's leaderboards did at 390 px.
+func TestUsageBoardsHoldTheirHiddenLabels(t *testing.T) {
+	b, err := fs.ReadFile(staticFS, "static/gateway42.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`\.usage-boards \.scroll-x \{\s*position: relative;`).Match(b) {
+		t.Error("the leaderboards' scroll boxes do not contain their hidden Share labels")
+	}
+}

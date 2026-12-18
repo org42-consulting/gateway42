@@ -525,6 +525,9 @@ func usageLeaders(hours []store.UsageHour, measure string, key func(store.UsageH
 	}
 	for i := range out {
 		out[i].Bar = usageBarClass(int(min(val[out[i].Name], math.MaxInt32)), int(min(max, math.MaxInt32)))
+		if out[i].Name == "" {
+			out[i].Name = "(none)" // refused before an engine was picked
+		}
 	}
 	return out
 }

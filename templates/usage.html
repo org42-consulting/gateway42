@@ -17,24 +17,24 @@
     </nav>
     <form method="get" action="/admin/usage" class="sys-filter" id="usage-filter">
         <input type="hidden" name="period" value="{{.Filter.Period}}">
-        <label for="usage-client">Client</label>
+        <span class="usage-pick"><label for="usage-client">Client</label>
         <select id="usage-client" name="client" class="select-md">
             <option value="">Every client</option>
             {{range .Clients}}<option value="{{.}}"{{if eq . $.Filter.Scope.Client}} selected{{end}}>{{.}}</option>
             {{end}}
-        </select>
-        <label for="usage-model">Model</label>
+        </select></span>
+        <span class="usage-pick"><label for="usage-model">Model</label>
         <select id="usage-model" name="model" class="select-md">
             <option value="">Every model</option>
             {{range .Models}}<option value="{{.}}"{{if eq . $.Filter.Scope.Model}} selected{{end}}>{{.}}</option>
             {{end}}
-        </select>
-        <label for="usage-engine">Engine</label>
+        </select></span>
+        <span class="usage-pick"><label for="usage-engine">Engine</label>
         <select id="usage-engine" name="engine" class="select-md">
             <option value="">Every engine</option>
             {{range .Engines}}<option value="{{.}}"{{if eq . $.Filter.Scope.Engine}} selected{{end}}>{{.}}</option>
             {{end}}
-        </select>
+        </select></span>
         <button class="btn btn-outline btn-small usage-show" type="submit">Show</button>
         {{if or .Filter.Scope.Client .Filter.Scope.Model .Filter.Scope.Engine}}<a class="btn btn-text btn-small" href="/admin/usage?period={{.Filter.Period}}">Show all</a>{{end}}
         <a class="btn btn-outline btn-small" href="{{.CSVHref}}" download>Download CSV</a>
@@ -53,7 +53,7 @@
         {{range .Tiles}}<div class="hl-tile"><span class="ov-label">{{.Label}}</span><span class="ov-value">{{.Value}}</span>{{with .Change}}<span class="usage-change">{{.}}</span>{{end}}{{with .Hint}}<span class="text-hint">{{.}}</span>{{end}}</div>
         {{end}}
     </div>
-    <p class="section-desc flush">{{.Compare}}</p>
+    <p class="section-desc flush usage-compare">{{.Compare}}</p>
 </section>
 
 <section class="card card-mt" aria-labelledby="usage-heat-h">
@@ -61,7 +61,7 @@
     <div class="scroll-x">
     <table class="usage-heat">
         <caption class="sr-only">{{.Heat.Measure}} per hour, per day</caption>
-        <thead><tr><th scope="col"><span class="sr-only">Day</span></th>{{range .Heat.Hours}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+        <thead><tr><th scope="col" class="hm-day"><span class="sr-only">Day</span></th>{{range .Heat.Hours}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
         <tbody>
             {{range .Heat.Rows}}<tr><th scope="row" class="hm-day">{{.Day}}</th>{{range .Cells}}<td class="{{.Class}}"{{with .Title}} title="{{.}}"{{end}}></td>{{end}}</tr>
             {{end}}
@@ -98,7 +98,7 @@
     <div class="table-wrap">
     <table class="data-table usage-outcomes">
         <tbody>
-            {{range .Outcomes}}<tr><th scope="row">{{.Label}}{{with .Note}} <span class="text-hint">{{.}}</span>{{end}}</th><td class="usage-num">{{.N}}</td><td class="usage-num">{{.Share}}</td></tr>
+            {{range .Outcomes}}<tr><th scope="row">{{.Label}}{{with .Note}} <span class="usage-outcome-note">{{.}}</span>{{end}}</th><td class="usage-num">{{.N}}</td><td class="usage-num">{{.Share}}</td></tr>
             {{end}}
         </tbody>
     </table>

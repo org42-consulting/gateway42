@@ -237,12 +237,38 @@ func TestLogsPageFallsBackForAnUnknownSource(t *testing.T) {
 func TestLogsPageKeepsTheSearch(t *testing.T) {
 	r := logsEngines(t)
 	body := usageGet(t, r, "/admin/logs?q=req_0123456789abcdef&level=warning")
-	for _, want := range []string{`id="logs-q" value="req_0123456789abcdef"`, `data-level="warning"`} {
+	for _, want := range []string{`id="logs-q" value="req_0123456789abcdef"`, `data-start-level="warning"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %s", want)
 		}
 	}
-	if body := usageGet(t, r, "/admin/logs?level=loud"); !strings.Contains(body, `data-level=""`) {
+	if body := usageGet(t, r, "/admin/logs?level=loud"); !strings.Contains(body, `data-start-level=""`) {
 		t.Error("an unknown level is passed on to the script")
+	}
+}
+
+// The body's click handler takes the nearest [data-level] as a level
+// button. When the card itself carried data-level, every click in it (a
+// page button, a request row) became a click on the starting level: pages
+// snapped back to 1 and rows never opened.
+func TestLogsCardDoesNotLookLikeALevelButton(t *testing.T) {
+	body := usageGet(t, logsEngines(t), "/admin/logs?level=warning")
+	i := strings.Index(body, `id="logs"`)
+	if i < 0 {
+		t.Fatal("no logs card")
+	}
+	start := strings.LastIndex(body[:i], "<")
+	tag := body[start : start+strings.Index(body[start:], ">")]
+	if strings.Contains(tag, "data-level=") {
+		t.Errorf("the logs card carries data-level: %s", tag)
+	}
+}
+
+// A search the level hides is not "nothing matches": the walk found
+// "Nothing matches req_…" over an All count of 1.
+func TestLogsPageSaysWhenTheLevelHidesTheMatches(t *testing.T) {
+	body := usageGet(t, logsEngines(t), "/admin/logs?q=req_0123456789abcdef&level=warning")
+	if !strings.Contains(body, "Nothing at this level matches ") {
+		t.Error("the empty text does not say the level hides what the search found")
 	}
 }
