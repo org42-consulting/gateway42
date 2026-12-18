@@ -50,21 +50,33 @@ func TestHelpNamesTheAlertDefaults(t *testing.T) {
 	if sec == "" {
 		t.Fatal("no System and alerts section on the Help page")
 	}
-	want := []string{
-		fmt.Sprintf("%d checks in a row", d.DownAfter),
-		fmt.Sprintf("%d checks", d.StallAfter),
-		pct(d.MemWarnPct) + " used", "critical at " + pct(d.MemCritPct),
-		pct(d.DiskWarnPct) + " full",
-		pct(d.QuotaWarnPct) + " of its daily",
-		"by default",
+	if !strings.Contains(sec, "by default") {
+		t.Error(`System and alerts does not say the limits are the ones "by default"`)
 	}
-	if d.EngineCritAfterHours == 0 {
-		want = append(want, "never critical")
+	// Each limit is looked for in its own row, so a number that is right in
+	// one row cannot stand in for a wrong one in another.
+	rows := []struct{ row, want string }{
+		{"is not answering", fmt.Sprintf("%d checks in a row", d.DownAfter)},
+		{"queued and none completing", fmt.Sprintf("none finish for %d checks", d.StallAfter)},
+		{"System memory", pct(d.MemWarnPct) + " used"},
+		{"System memory", "critical at " + pct(d.MemCritPct)},
+		{"Disk", pct(d.DiskWarnPct) + " full"},
+		{"daily token quota", pct(d.QuotaWarnPct) + " of its daily"},
 	}
-	for _, w := range want {
-		if !strings.Contains(sec, w) {
-			t.Errorf("System and alerts does not say %q", w)
+	for _, r := range rows {
+		row := between(sec, "<tr><td>"+r.row+"</td>", "</tr>")
+		if row == "" {
+			t.Errorf("no %q row in System and alerts", r.row)
+			continue
 		}
+		if !strings.Contains(row, r.want) {
+			t.Errorf("the %q row does not say %q", r.row, r.want)
+		}
+	}
+	down := between(sec, "<tr><td>is not answering</td>", "</tr>")
+	if never := strings.Contains(down, "never critical"); never != (d.EngineCritAfterHours == 0) {
+		t.Errorf("the not-answering row says never critical: %v, but the default hours until critical are %v",
+			never, d.EngineCritAfterHours)
 	}
 }
 

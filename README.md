@@ -254,7 +254,8 @@ translation. On top of that the gateway uses oMLX's own API for:
 - **Error advice**: when oMLX refuses an action from these pages, the page shows oMLX's message and,
   for a cause gateway42 recognises (out of memory, a prompt longer than the context window, an unknown
   model, oMLX unreachable, a timeout, a server error), one line on what to do (`internal/web/hints.go`).
-  Search and download failures get no such line: they are about Hugging Face, not oMLX.
+  A failed search or download gets that line only when oMLX itself could not be reached: what oMLX
+  answers there is about Hugging Face, not about oMLX.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
