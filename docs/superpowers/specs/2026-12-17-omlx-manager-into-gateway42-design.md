@@ -278,35 +278,91 @@ changed six points; the text below is as built.
 
 ## Phase 3: mfluxible
 
-- **Engine kinds.** Replace the `OMLX` booleans in pages and handlers with a small per-kind
-  description: label, tabs, how to read it for the monitor, and its service (supervisor labels, health
-  path, start wait, log paths, binary paths, install template). Kinds: `omlx`, `mfluxible`,
-  `openai_compat` (no service). `HasTab` reads from it.
-- **Recognition.** Existing boxes have mfluxible saved as `openai_compat`. A local `openai_compat`
-  engine whose `/health` has mfluxible's shape (a JSON object with a boolean `model_loaded`, a `model`
-  object carrying `quantize` or `supports_guidance`, and a `memory` object) is switched to `mfluxible`
-  once, logged, with a line on the timeline. The Settings Type select offers "mfluxible (images)". Routing does not change:
-  `/v1/models` and the `/v1/images/generations` passthrough keep working before and after.
-- **Installer**: `install-gateway42.sh` posts `engine_type=mfluxible` when the add form offers that
-  option, else `openai_compat` (recognition then fixes it). Change in `ai-in-a-box`.
-- **Overview**: running or not, version, the loaded image model (label, quantize, default steps, what
-  it supports), the vision worker, memory active / cache / peak, renders today and the average time
-  per render.
-- **Service**: `nl.org42.mfluxible` (and `com.mfluxible.serve` if found) start, stop, restart with the
-  wait-then-confirm contract: success is `/health` answering, never `launchctl` exiting. A start is
-  "starting" for up to **30 minutes** (first start downloads and quantizes) and the page says so; it is
-  a failure only when the process exits. Its log is `~/Library/Logs/mfluxible.log`.
-- **Image model: switch between models already on the box** (user, 2026-12-17). The page shows the
-  model from `config.toml` and lets the admin pick another that mfluxible lists and that is already
-  on disk. gateway42 backs up `config.toml` (as the installer does, `config.toml.bak-<time>`), writes
-  only the `model` line, restarts the agent and waits for `/health` to report the new model. The
-  confirm says images are unavailable for a few minutes and checks that the new model fits beside
-  oMLX's loaded models in memory. A model not on disk is shown but cannot be picked: downloading
-  image models stays Org42's job. The builder finds how to tell "on disk" from "supported" (the
-  Hugging Face cache, or what mfluxible reports); if it cannot be told, only the current model and
-  the models seen loaded before are offered.
+Built as planned in `../plans/2026-12-18-mfluxible-phase3.md`. What mfluxible 0.9.3's source showed
+(below) changed five points: on disk is mfluxible's own saved folder, a switch renames the model in
+the model list, the agent's environment can rule the switch out, the log needs its status checks
+left out, and the kind carries no install template. The text below is as built.
+
+- **Engine kinds.** `engine.Kind` (label, tabs, reader, service) replaces the `OMLX` booleans for
+  pages, tabs, probes and alerts; `HasTab` reads from it. Kinds: `omlx`, `mfluxible`, `openai_compat`
+  (no service). The service is a `host.ServiceSpec`: name, Homebrew formula (oMLX only), launchd
+  agents, log path, start wait, and which log lines are status checks. No install template or binary
+  paths: they served "start from nothing", which phase 2 dropped. The figures only oMLX has (the
+  dashboard lede, model speeds, *Why is it slow?*, oMLX's admin API sections) still test for oMLX.
+- **Recognition.** A local `openai_compat` engine whose `/health` has mfluxible's shape (a JSON
+  object with a boolean `model_loaded`, a `model` object carrying `quantize` or `supports_guidance`,
+  and a `memory` object) is switched to `mfluxible` by the monitor, once per engine: the IDs switched
+  are remembered, so an admin who sets the type back is not overruled. It is logged and noted on the
+  timeline ("gateway42 recognised mfluxible as the image engine …"). The add form and the Settings
+  Type select offer "mfluxible (images)". Routing does not change: every kind is served by the same
+  adapter.
+- **Installer**: `install-gateway42.sh` reads the add form once and posts `engine_type=mfluxible`
+  when it offers that option, else `openai_compat` (recognition then fixes it). In `ai-in-a-box`,
+  branch `gateway42-mfluxible-kind`.
+- **Overview**: the model it runs (label, quantization, default steps, and what it takes besides a
+  prompt, only where `/health` says true) or that it is still loading; the vision worker when vision
+  is on; MLX memory active / cache / peak, each "not available" when not reported; renders today
+  through gateway42 with failures and the average time per render. The oMLX cards are hidden.
+- **Service**: `nl.org42.mfluxible`, and `com.mfluxible.serve` if found (two loaded at once are a
+  conflict and both are named), start, stop and restart with the wait-then-confirm contract. Stop
+  and Restart say what they take away (the running render, the model's memory) and whether it comes
+  back at the next login. After the action's usual minute a start goes on as a background job of up
+  to **30 minutes** (a first start downloads and quantizes): the header and the dashboard card read
+  *Starting since 10:02*, the alert is *mfluxible is starting* instead of *not answering*, another
+  action on that engine is refused until it ends, and it fails only when the process exits (launchd's
+  run count or last exit changes) or the 30 minutes pass. oMLX's start stays synchronous. The log
+  (`~/Library/Logs/mfluxible.log`) parses uvicorn's lines and leaves out the status checks
+  (`GET /health`, `/v1/models`, `/metrics` answered 200 or 404), with a count of what it left out.
+- **Image model: switch between models already on the Mac** (user, 2026-12-17). The Models tab lists
+  what mfluxible supports (`/health`'s `available`), marks the one it runs, and gives each model
+  saved on this Mac its size and *Switch*; the others read *Not on this Mac*. The confirm says images
+  are unavailable for a few minutes, that the model's name in the model list changes (an app asking
+  for the old one gets "model not found"), and whether it fits: the saved folder's size against the
+  monitor's last free memory plus what mfluxible's model holds now. When it may not fit the button
+  reads *Switch anyway*. gateway42 writes the backup `config.toml.bak-YYYYMMDD-HHMMSS` first (never
+  over an existing file; when it fails, nothing is changed), then rewrites only the top-level `model`
+  value, atomically and with the file's mode kept, and restarts the agent. The switch is a
+  background job: done when `/health` reports the new model loaded; when a new process reports
+  another model, the process exits, or 10 minutes pass, the backup is put back and mfluxible
+  restarted again. No switch is offered when the agent's environment sets `MFLUXIBLE_MODEL`, when no
+  file is read (`MFLUXIBLE_CONFIG=none`), when `lora_paths` or `MFLUXIBLE_LORA_PATHS` is set, or when
+  the model line cannot be read; the tab says which. Downloading image models stays Org42's job.
 - **Renders in the statistics**: from `request_logs` (`/v1/images/generations` to the mfluxible
-  engine): per day, per client, failures, average duration. Better than omlx-manager's own tally.
+  engine). The Usage tab shows the last 30 local days: totals, then per day and per client, each with
+  failures and average duration.
+
+### What mfluxible's source settles
+
+Read on 2026-12-18 in mfluxible 0.9.3 as the installer puts it in `~/mfluxible-env`, and on this
+Mac's own setup (files only; port 8420 was not contacted).
+
+1. **On disk is a saved folder, not the Hugging Face cache.** mfluxible quantizes a model once and
+   saves it as `<model_dir>/<key>-q<bits>/`, with `transformer/model.safetensors.index.json` as the
+   marker it checks itself (`engine.py`, `_saved_model_dir`). `<model_dir>` is `MFLUXIBLE_MODEL_DIR`
+   (`model_dir` in the file), else `$XDG_CACHE_HOME/mfluxible`, else `~/.cache/mfluxible`; `<bits>`
+   is `quantize` (default `8`) or `full` (`none`). With that folder present a start loads without
+   downloading. A LoRA adds a hash to the folder name (`-lora-<sha>`), which gateway42 does not
+   compute: with `lora_paths` set, no switch is offered.
+2. **What mfluxible supports** is `/health`'s `available` (every key in its table). The model it runs
+   is `model.name`. `/v1/models` lists only that one model.
+3. **Switching changes the model's name in the gateway's model list** (`flux2-klein-4b` becomes
+   `flux2-klein-9b`). gateway42 has no model aliases. An app that asks for the old name gets "model
+   not found" until it uses the new one. The confirmation says so. (Chat42 picks image models from
+   that list by name; it does not recognise the `krea-*` keys as image models.)
+4. **The real environment beats the file.** A variable in the launchd agent's
+   `EnvironmentVariables` wins over `config.toml` (`config.py`). If the agent sets
+   `MFLUXIBLE_MODEL`, changing the file does nothing, so no switch is offered. If it sets
+   `MFLUXIBLE_CONFIG`, that file is the one read and changed; `none` means no file is used.
+   Otherwise the file is `$XDG_CONFIG_HOME/mfluxible/config.toml` (XDG paths count only when
+   absolute), else `~/.config/mfluxible/config.toml`.
+5. **mfluxible's log has no timestamps.** It is uvicorn's `INFO:     message`, and nine lines in ten
+   are status checks (`GET /health`, `/v1/models`, `/metrics` from 127.0.0.1), most of them
+   gateway42's own. The reader for this kind asks only `/health`, which cuts its own lines by two
+   thirds.
+6. **The installer's agent has `RunAtLoad` and `KeepAlive`**: a crash restarts it at once, and after
+   `bootout` it comes back at the next login.
+7. **The kind carries no install template or binary paths.** The spec listed them; they served
+   "start from nothing", which phase 2 dropped.
 
 ## Phase 4: statistics and logs
 

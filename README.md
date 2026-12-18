@@ -188,7 +188,7 @@ gateway does not come up, see [Troubleshooting](README_SERVICE.md#troubleshootin
 
 ## Multi-engine support
 
-Gateway42. manages multiple inference engines from the admin **Engines & Models** page. Two engine types are supported:
+Gateway42. manages multiple inference engines from the admin **Engines & Models** page. Three engine types are supported:
 
 ### oMLX
 
@@ -251,6 +251,51 @@ translation. On top of that the gateway uses oMLX's own API for:
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
 - **Image URLs**, which oMLX does not fetch itself, inlined by the gateway (see `GW42_FETCH_IMAGE_URLS`).
+
+### mfluxible (images)
+
+[mfluxible](https://github.com/wesbiggs/mfluxible) renders images on the Mac (FLUX.2 and friends).
+Add it with its base URL, e.g. `http://127.0.0.1:8420/v1`, as type **mfluxible (images)**. Image
+requests (`/v1/images/generations`) pass through unchanged, as for any OpenAI-compatible engine; the
+type adds pages that read mfluxible's `/health` only (every other figure comes from gateway42's own
+request log), so its log carries one status line per read:
+
+- **Recognition.** An mfluxible on this Mac saved as OpenAI-compatible (as the AI-in-a-box installer
+  did before this type existed) is switched to the mfluxible type once, when its `/health` answers in
+  mfluxible's shape, with a note on the dashboard's timeline. An engine an admin sets back to
+  OpenAI-compatible stays that way; a remote one is never switched.
+- **Overview**: the model it runs, its quantization, default steps and what it takes besides a prompt
+  (only what `/health` reports true), or that it is still loading; the vision worker; MLX memory in
+  use, cache and peak, each "not available" when mfluxible does not report it; and today's renders
+  through gateway42, with failures and the average time.
+- **Usage**: *Renders through gateway42* over the last 30 days — totals, then a table per day and per
+  client.
+- **Models**: every model mfluxible supports, the one it runs, and for each model saved on this Mac
+  (`<model_dir>/<key>-q<bits>/`, complete when it holds
+  `transformer/model.safetensors.index.json`) its size and **Switch**. A model that is not saved here
+  reads *Not on this Mac*: downloading is Org42's job, so a switch never starts a download. Switch
+  asks first: images are unavailable for a few minutes, the model's **name in the model list
+  changes** (gateway42 has no aliases, so an app that asks for the old name gets "model not found"
+  until it uses the new one), and whether it fits in memory by the monitor's last reading (*Switch
+  anyway* when it may not). A switch backs `config.toml` up next to itself as
+  `config.toml.bak-YYYYMMDD-HHMMSS` (gateway42 never deletes a backup), rewrites only its top-level
+  `model` value, atomically, and restarts the launchd agent. When the new model does not report
+  loaded within 10 minutes — or its process exits, or it starts with another model — gateway42 puts
+  the old file back and restarts mfluxible again. No switch is offered when the agent's environment
+  sets `MFLUXIBLE_MODEL` (the environment beats the file), when no `config.toml` is read
+  (`MFLUXIBLE_CONFIG=none`), when a LoRA is baked into the saved models, or when the model line cannot
+  be read. `MFLUXIBLE_CONFIG`, `XDG_CONFIG_HOME`, `MFLUXIBLE_MODEL_DIR`, `XDG_CACHE_HOME` and
+  `MFLUXIBLE_QUANTIZE` in the agent's environment are followed.
+- **Host & logs**: the `nl.org42.mfluxible` launchd agent (or an older `com.mfluxible.serve`; two
+  loaded at once are flagged), its pid, launchd's run count and last exit code, and
+  `~/Library/Logs/mfluxible.log` with the status checks from this Mac left out and counted. Start,
+  Stop and Restart work as for oMLX and say what they take away: the render that is running, and the
+  model's memory. A first start downloads and prepares the model, which can take half an hour: after
+  a minute the action answers at once, and the header and the dashboard read *Starting since 10:02*
+  until it answers, its process exits, or 30 minutes pass. While it starts, the dashboard raises
+  *mfluxible is starting* instead of *not answering*.
+
+An image engine that stops answering is a warning, never critical at once: chat keeps working.
 
 ### OpenAI-compatible
 
