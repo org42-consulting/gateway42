@@ -22,6 +22,7 @@ type serviceJob struct {
 	State                 string // "running", "done" or "failed"
 	Message               string
 	Ended                 time.Time // when State left "running"
+	Back                  bool      // a failed switch is putting Previous back
 }
 
 // jobShown is how long the header shows how a job ended.

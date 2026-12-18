@@ -145,6 +145,39 @@ func TestOtherActionsWaitForTheJob(t *testing.T) {
 	}
 }
 
+// While a start or a switch runs and mfluxible does not answer yet, the
+// header's chip and the engine list say so, as the dashboard does, instead
+// of "Not answering".
+func TestStartingChip(t *testing.T) {
+	ws, r, up := mfluxSetup(t, newMfluxMac(1))
+	up.Store(false)
+	for _, c := range []struct {
+		job        serviceJob
+		chip, item string
+	}{
+		{serviceJob{Verb: "start", Since: time.Now(), State: "running"}, `<span class="eh-chip eh-starting">`, `data-state="starting">Starting…</span>`},
+		{serviceJob{Verb: "restart", Model: "flux2-klein-9b", Since: time.Now(), State: "running"}, `Switching</span>`, `data-state="starting">Starting…</span>`},
+		{serviceJob{Verb: "start", Since: time.Now(), State: "failed", Message: "x", Ended: time.Now()}, `Not answering</span>`, `data-state="offline">Not answering</span>`},
+	} {
+		j := c.job
+		ws.svc.mu.Lock()
+		ws.svc.jobs[3] = &j
+		ws.svc.mu.Unlock()
+		head := serve(r, adminGet(t, "/admin/engines/3/header")).Body.String()
+		if !strings.Contains(head, c.chip) || !strings.Contains(head, c.item) {
+			t.Errorf("job %s %s: want %q and %q in\n%s", j.Verb, j.State, c.chip, c.item, head)
+		}
+		if j.State == "running" && strings.Contains(head, "Not answering") {
+			t.Errorf("job %s running: the header still says Not answering:\n%s", j.Verb, head)
+		}
+		// The Models tab follows the job by this mark: Switch waits, and the
+		// list reloads once the job ends.
+		if marked := strings.Contains(head, `data-job="running"`); marked != (j.State == "running") {
+			t.Errorf("job %s %s: running mark = %v", j.Verb, j.State, marked)
+		}
+	}
+}
+
 func TestStartingHeader(t *testing.T) {
 	ws, r, up := mfluxSetup(t, newMfluxMac(1))
 	up.Store(false)

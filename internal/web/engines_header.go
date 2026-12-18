@@ -31,6 +31,19 @@ type HeaderView struct {
 // Answering reports whether the engine answers at all (a rejected key still answers).
 func (v HeaderView) Answering() bool { return v.O.State != omlx.StateDown }
 
+// Starting is the chip while a start ("Starting") or a model switch
+// ("Switching") runs and the engine does not answer yet; "" otherwise.
+func (v HeaderView) Starting() string {
+	j := v.Svc.Job
+	switch {
+	case !v.Local || j == nil || j.State != "running" || v.Answering():
+		return ""
+	case j.Model != "":
+		return "Switching"
+	}
+	return "Starting"
+}
+
 func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 	if !ws.IsAdmin(r) {
 		httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
@@ -52,6 +65,13 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 		v.Svc.Up = v.Answering()
 		if sup := v.Svc.Active; sup != nil {
 			v.StopCost, v.RestartCost = stopCost(o, sup, "stop"), stopCost(o, sup, "restart")
+		}
+	}
+	if v.Starting() != "" {
+		for i := range v.List {
+			if v.List[i].ID == id {
+				v.List[i].State = "starting"
+			}
 		}
 	}
 	ws.renderFragment(w, "engine-head", &v)

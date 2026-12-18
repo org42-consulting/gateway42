@@ -29,7 +29,7 @@ type ImageView struct {
 }
 
 // ImageFigure is one memory figure.
-type ImageFigure struct{ Label, Value string }
+type ImageFigure struct{ Label, Value, Note string } // Note: small, beside Value
 
 // imageView builds the Overview of image engine o.
 func (ws *Server) imageView(o omlx.Overview, now time.Time) *ImageView {
@@ -72,13 +72,13 @@ func (ws *Server) imageView(o omlx.Overview, now time.Time) *ImageView {
 		label string
 		n     *int64
 	}{{"In use", mem.Active}, {"Cache", mem.Cache}, {"Peak", mem.Peak}} {
-		val := "not available"
+		fig := ImageFigure{Label: f.label, Value: "—", Note: "not available"}
 		if f.n != nil && *f.n > 0 {
-			val = engine.FormatBytes(*f.n)
+			fig.Value, fig.Note = engine.FormatBytes(*f.n), ""
 		} else if f.n != nil {
-			val = "none"
+			fig.Value, fig.Note = "none", ""
 		}
-		v.Memory = append(v.Memory, ImageFigure{f.label, val})
+		v.Memory = append(v.Memory, fig)
 	}
 	v.Renders = ws.rendersToday(o.EngineName, now)
 	return v

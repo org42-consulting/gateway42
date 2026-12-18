@@ -37,6 +37,7 @@ type switchMac struct {
 	up       bool
 	crashing bool
 	broken   map[string]bool
+	slow     map[string]bool // a start of one of these answers only when the test says
 	runs     int
 	ran      []string
 	env      string // plutil's EnvironmentVariables; "" = none
@@ -88,7 +89,7 @@ func (m *switchMac) Run(_ context.Context, name string, args ...string) ([]byte,
 		}
 		m.runs++
 		m.crashing = m.broken[want]
-		m.up = !m.crashing
+		m.up = !m.crashing && !m.slow[want]
 		if m.up {
 			m.model = want
 		}
@@ -156,7 +157,7 @@ func switchSetup(t *testing.T) (*Server, *mux.Router, *switchMac) {
 		_ = os.WriteFile(filepath.Join(tr, "model.safetensors.index.json"), []byte("{}"), 0o644)
 		_ = os.WriteFile(filepath.Join(tr, "0.safetensors"), make([]byte, 2048), 0o644)
 	}
-	mac := &switchMac{cfg: cfg, model: "flux2-klein-4b", up: true, runs: 1, broken: map[string]bool{}}
+	mac := &switchMac{cfg: cfg, model: "flux2-klein-4b", up: true, runs: 1, broken: map[string]bool{}, slow: map[string]bool{}}
 	srv := httptest.NewServer(http.HandlerFunc(mac.health))
 	t.Cleanup(srv.Close)
 	ec := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: srv.URL + "/v1"}
@@ -321,6 +322,54 @@ func TestSwitchThatDoesNotStartPutsTheOldModelBack(t *testing.T) {
 	}
 	if n := mac.kickstarts(); n != 2 {
 		t.Errorf("%d restarts, want 2: %q", n, mac.commands())
+	}
+}
+
+// Putting the old model back is part of the switch: the job runs, and the
+// header says so, until the old model answers again.
+func TestSwitchWaitsForTheOldModelToComeBack(t *testing.T) {
+	ws, r, mac := switchSetup(t)
+	mac.broken["flux2-klein-9b"], mac.slow["flux2-klein-4b"] = true, true
+	if code, res := switchTo(t, r, "flux2-klein-9b"); code != http.StatusOK {
+		t.Fatalf("%d %q", code, res.Message)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if j, _ := jobOf(ws, 3); j.Back {
+			if j.State != "running" {
+				t.Fatalf("job = %+v while the old model loads", j)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			j, _ := jobOf(ws, 3)
+			t.Fatalf("job = %+v, never putting the old model back", j)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	ws.omlx.Invalidate(3) // the 2 s cache still holds the reading from before the switch
+	head := serve(r, adminGet(t, "/admin/engines/3/header")).Body.String()
+	if !strings.Contains(head, "Putting flux2-klein-4b back…") || !strings.Contains(head, "Switching</span>") {
+		t.Errorf("header while putting it back:\n%s", head)
+	}
+	mac.mu.Lock()
+	mac.up, mac.model = true, "flux2-klein-4b"
+	mac.mu.Unlock()
+	if j := waitJob(t, ws); j.State != "failed" || j.Message != "flux2-klein-9b did not start, so gateway42 put flux2-klein-4b back and restarted mfluxible." {
+		t.Errorf("job = %+v", j)
+	}
+}
+
+// When the old model does not come back either, the message says so.
+func TestSwitchPutBackThatDoesNotStartEither(t *testing.T) {
+	ws, r, mac := switchSetup(t)
+	mac.broken["flux2-klein-9b"], mac.broken["flux2-klein-4b"] = true, true
+	if code, res := switchTo(t, r, "flux2-klein-9b"); code != http.StatusOK {
+		t.Fatalf("%d %q", code, res.Message)
+	}
+	want := "flux2-klein-9b did not start. gateway42 put flux2-klein-4b back, but mfluxible did not start with it either. Its log on the Host & logs tab says why."
+	if j := waitJob(t, ws); j.State != "failed" || j.Message != want {
+		t.Errorf("job = %+v\nwant message %q", j, want)
 	}
 }
 

@@ -43,7 +43,7 @@
 {{else}}{{template "engine-add" .}}{{end}}
 {{end}}
 
-{{define "engine-state"}}{{if eq . "online"}}Running{{else if eq . "offline"}}Not answering{{else if eq . "auth"}}Key rejected{{else}}Checking…{{end}}{{end}}
+{{define "engine-state"}}{{if eq . "online"}}Running{{else if eq . "offline"}}Not answering{{else if eq . "auth"}}Key rejected{{else if eq . "starting"}}Starting…{{else}}Checking…{{end}}{{end}}
 
 {{define "engine-page"}}
 <section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" data-service="{{with .Engine.Kind.Service}}{{.Name}}{{end}}" aria-labelledby="eng-name">
@@ -81,6 +81,7 @@
 </div>
 {{else if eq .Tab "models"}}{{template "models-tab" .}}
 {{else if eq .Tab "config"}}{{template "settings-tab" .}}
+{{else if .Renders}}{{template "render-usage" .Renders}}
 {{else}}
 <div class="card engine-overview-card">
     {{template "usage-tab" .}}
@@ -174,7 +175,7 @@
 {{define "icon-trash"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/></svg>{{end}}
 
 {{define "engine-head"}}
-<span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>
+{{with .Starting}}<span class="eh-chip eh-starting"><span class="eh-dot" aria-hidden="true"></span>{{.}}</span>{{else}}<span class="eh-chip eh-{{.O.State}}"><span class="eh-dot" aria-hidden="true"></span>{{if eq .O.State "running"}}Running{{else if eq .O.State "auth"}}Key rejected{{else}}Not answering{{end}}</span>{{end}}
 <span class="eh-line">{{with .O.Server}}<span>{{.}}</span>{{end}}{{with .O.Version}}<span>v{{.}}</span>{{end}}{{if and .O.UptimeSeconds (ne .O.State "down")}}<span>up {{dur .O.UptimeSeconds}}</span>{{end}}{{if .Local}}{{with .Svc.Active}}<span>{{.Noun}}</span>{{end}}{{end}}</span>
 {{if .Local}}{{with .Svc.Active}}
 <div class="eh-actions">
@@ -189,7 +190,7 @@
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
-{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note">{{if .Model}}Switching to {{.Model}}…{{else}}Starting…{{end}} since {{.Since.Format "15:04"}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
+{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note" data-job="running">{{if .Back}}Putting {{.Previous}} back…{{else if .Model}}Switching to {{.Model}}…{{else}}Starting…{{end}} since {{.Since.Format "15:04"}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
 {{if .Svc.Svc.Conflict}}<p class="eh-warn">{{if .Svc.Svc.Brew.Loaded}}Both the Homebrew service and the com.omlx.serve agent{{else}}Both {{.Svc.Svc.ConflictNames}}{{end}} are loaded: they fight over the port. Unload one of them.</p>{{end}}
 {{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}
@@ -368,7 +369,7 @@
 <section class="card ov-card" aria-labelledby="ov-imem-h">
     <h2 id="ov-imem-h" class="ov-card-h">Memory</h2>
     <div class="ov-load" role="list">
-        {{range .Memory}}<div class="ov-stat" role="listitem"><span class="ov-label">{{.Label}}</span><span class="ov-value">{{.Value}}</span></div>
+        {{range .Memory}}<div class="ov-stat" role="listitem"><span class="ov-label">{{.Label}}</span><span class="ov-value">{{.Value}}{{with .Note}} <small>{{.}}</small>{{end}}</span></div>
         {{end}}
     </div>
     <p class="text-hint wraps ov-note">What MLX holds: in use now, freed but kept for the next render, and the most since mfluxible started.</p>
@@ -571,7 +572,6 @@
 {{end}}
 
 {{define "usage-tab"}}
-{{with .Renders}}{{template "render-usage" .}}{{end}}
 {{with .Usage}}
 <div class="usage">
     <nav class="usage-ranges" aria-label="Range">
@@ -588,7 +588,6 @@
 <div class="card-stack">
 <section class="card" aria-labelledby="ru-h">
     <h2 id="ru-h">Renders through gateway42</h2>
-    <p class="text-hint wraps">Image requests gateway42 passed to this engine in the last 30 days, as long as its request log keeps them.</p>
     {{if .Err}}<p class="ml-err">{{.Err}}</p>
     {{else if not .Renders}}<p class="text-hint">No renders in the last 30 days.</p>
     {{else}}
@@ -598,6 +597,7 @@
         <div class="ov-stat" role="listitem"><span class="ov-label">Average</span><span class="ov-value">{{.Avg}}</span></div>
     </div>
     {{end}}
+    <p class="text-hint wraps">Image requests gateway42 passed to this engine in the last 30 days, as long as its request log keeps them.</p>
 </section>
 {{if .Renders}}
 <section class="card" aria-labelledby="ru-days-h">
@@ -1395,6 +1395,7 @@
             if (running) return;
             body.innerHTML = html;
             body.removeAttribute('aria-busy');
+            document.dispatchEvent(new CustomEvent('engine:header', { detail: { job: !!body.querySelector('[data-job="running"]') } }));
             body.querySelectorAll('[data-list-engine]').forEach(function (s) {
                 const item = document.querySelector('.eng-item[data-engine="' + s.dataset.listEngine + '"]');
                 if (!item) return;
@@ -1449,7 +1450,8 @@
     setInterval(load, 10000);
 })();
 // Image models tab: Switch says what it takes away and asks in place first;
-// the header then says how the restart goes.
+// the header then says how the restart goes. While a job runs on the engine,
+// Switch waits; when the job ends the list reloads to show what runs now.
 (function () {
     const root = document.getElementById('image-models');
     if (!root) return;
@@ -1457,6 +1459,15 @@
     const token = document.querySelector('meta[name="csrf-token"]').content;
     const box = document.getElementById('im-confirm');
     const flash = document.getElementById('im-flash');
+    let watching = false;
+    document.addEventListener('engine:header', function (e) {
+        if (e.detail.job) {
+            watching = true;
+            root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = true; });
+        } else if (watching) {
+            location.reload();
+        }
+    });
     function say(text, bad) {
         flash.textContent = text || '';
         flash.classList.toggle('is-error', !!bad);
@@ -1470,7 +1481,8 @@
             if (resp.status === 401) { location.href = '/'; return; }
             const data = await resp.json().catch(() => ({}));
             say(data.message || (resp.ok ? 'Done.' : 'Failed (' + resp.status + ')'), !resp.ok);
-            if (!resp.ok) root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = false; });
+            if (resp.ok) watching = true;
+            else root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = false; });
         } catch (e) {
             say('Could not reach the gateway.', true);
             root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = false; });

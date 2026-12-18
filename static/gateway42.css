@@ -259,6 +259,10 @@ a.engine-row:hover .engine-name {
     color: var(--md-error);
 }
 
+.engine-starting .engine-dot {
+    background: var(--gw-warn);
+}
+
 .engine-none {
     color: var(--md-on-surface-variant);
 }
@@ -2433,7 +2437,8 @@ label.search-label {
     background: var(--md-error);
 }
 
-.eng-item[data-state="auth"] .eng-item-state::before {
+.eng-item[data-state="auth"] .eng-item-state::before,
+.eng-item[data-state="starting"] .eng-item-state::before {
     background: var(--gw-warn);
 }
 
@@ -2684,7 +2689,8 @@ label.search-label {
     color: var(--md-on-tertiary-container);
 }
 
-.eh-chip.eh-auth {
+.eh-chip.eh-auth,
+.eh-chip.eh-starting {
     background: color-mix(in srgb, var(--gw-warn) 25%, transparent);
     color: var(--md-on-surface);
 }
@@ -2754,6 +2760,12 @@ label.search-label {
     flex-basis: 100%;
     margin: 6px 0 0;
     font-size: .875rem;
+}
+
+.eng-head .eh-note {
+    order: 6;
+    flex-basis: 100%;
+    margin: 6px 0 0;
 }
 
 .eh-flash:empty {
@@ -3568,8 +3580,14 @@ label.search-label {
     margin-left: auto;
 }
 
+/* While a switch runs: as the header's controls. */
+.im-row [data-switch]:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
 #im-confirm {
-    margin-top: 12px;
+    margin: 12px 0 16px;
 }
 
 .svc-confirm p {

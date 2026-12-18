@@ -410,6 +410,11 @@ func TestImageOverviewWithMissingNumbers(t *testing.T) {
 	if n := strings.Count(ov, "not available"); n != 3 {
 		t.Errorf("%d figures not available, want 3:\n%s", n, ov)
 	}
+	// As the dashboard's figures: a dash in the figure's place, the words
+	// small beside it, so they fit the tile.
+	if n := strings.Count(ov, `<span class="ov-value">— <small>not available</small></span>`); n != 3 {
+		t.Errorf("%d figures read as a dash, want 3:\n%s", n, ov)
+	}
 	for _, want := range []string{"The model is still loading. A first start downloads it.", "No renders today."} {
 		if !strings.Contains(ov, want) {
 			t.Errorf("overview lacks %q", want)

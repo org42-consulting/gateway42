@@ -243,52 +243,73 @@ func (ws *Server) handleImageModelSwitch(w http.ResponseWriter, r *http.Request)
 // not count.
 func (ws *Server) switchJob(id int, a *engine.OpenAICompatAdapter, spec host.ServiceSpec, sup host.Supervisor, pidBefore int,
 	job *serviceJob, path, backup string) {
-	ctx, cancel := context.WithTimeout(context.Background(), ws.switchWait+time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*ws.switchWait+2*time.Minute)
 	defer cancel()
-	deadline := job.Since.Add(ws.switchWait)
-	runs := sup.Runs
-	why := "it did not answer in time"
-watch:
+	why := ws.waitModel(ctx, id, a, sup.Label, sup.Runs, pidBefore, job.Model, job.Since.Add(ws.switchWait))
+	if why == "" {
+		ws.endJob(id, spec, job, "done", "mfluxible runs "+job.Model+" now.")
+		return
+	}
+
+	slog.Warn("image model switch failed", "engine", id, "model", job.Model, "why", why)
+	if err := mflux.Restore(path, backup); err != nil {
+		slog.Error("image model switch: restore", "engine", id, "backup", backup, "err", err)
+		ws.endJob(id, spec, job, "failed", job.Model+" did not start, and gateway42 could not put "+job.Previous+" back. The old config.toml is "+backup+".")
+		return
+	}
+	// Putting the old model back is part of the switch: the job runs on,
+	// and the dashboard reads "starting", until the old model answers.
+	pid := ws.afterCommand(sup).PID // the process that failed
+	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+	err := host.RunCommands(rctx, ws.runner, host.Commands(&sup, "restart", "", host.GUIDomain()))
+	rcancel()
+	if err != nil {
+		slog.Error("image model switch: restart after restore", "engine", id, "err", err)
+		ws.endJob(id, spec, job, "failed", job.Model+" did not start. gateway42 put "+job.Previous+" back, but could not restart mfluxible: "+err.Error())
+		return
+	}
+	ws.svc.mu.Lock()
+	job.Back = true
+	ws.svc.mu.Unlock()
+	if ws.monitor != nil {
+		ws.monitor.RecordStarting(id, job.Since, time.Now().Add(ws.switchWait))
+	}
+	msg := job.Model + " did not start, so gateway42 put " + job.Previous + " back and restarted mfluxible."
+	after := ws.afterCommand(sup)
+	if why := ws.waitModel(ctx, id, a, sup.Label, after.Runs, pid, job.Previous, time.Now().Add(ws.switchWait)); why != "" {
+		slog.Warn("image model switch: the old model did not come back", "engine", id, "model", job.Previous, "why", why)
+		msg = job.Model + " did not start. gateway42 put " + job.Previous + " back, but mfluxible did not start with it either. Its log on the Host & logs tab says why."
+	}
+	ws.endJob(id, spec, job, "failed", msg)
+}
+
+// waitModel watches launchd agent label until engine id reports model
+// loaded, and says why not ("" when it did): its process exited (launchd's
+// runs rose past runs), a new process (not pidBefore) runs another model, or
+// deadline passed.
+func (ws *Server) waitModel(ctx context.Context, id int, a *engine.OpenAICompatAdapter, label string, runs, pidBefore int,
+	model string, deadline time.Time) string {
 	for {
-		now, read := host.ReadAgent(ctx, ws.runner, sup.Label)
+		now, read := host.ReadAgent(ctx, ws.runner, label)
 		if read && exited(now, &runs) {
-			why = "its process exited"
-			break
+			return "its process exited"
 		}
 		o := omlx.ImageSnapshot(ctx, id, a.Config().Name, a)
 		if o.State == omlx.StateRunning && o.Image != nil && o.Image.Model != nil {
 			switch name := o.Image.Model.Name; {
-			case name == job.Model && o.Image.ModelLoaded:
-				ws.endJob(id, spec, job, "done", "mfluxible runs "+job.Model+" now.")
-				return
-			case name != job.Model && read && now.PID > 0 && now.PID != pidBefore:
-				why = "it started with " + name
-				break watch
+			case name == model && o.Image.ModelLoaded:
+				return ""
+			case name != model && read && now.PID > 0 && now.PID != pidBefore:
+				return "it started with " + name
 			}
 		}
 		if !time.Now().Before(deadline) {
-			break
+			return "it did not answer in time"
 		}
 		select {
 		case <-ctx.Done():
-			break watch
+			return "it did not answer in time"
 		case <-time.After(ws.svcTick):
 		}
 	}
-
-	slog.Warn("image model switch failed", "engine", id, "model", job.Model, "why", why)
-	msg := job.Model + " did not start, so gateway42 put " + job.Previous + " back and restarted mfluxible."
-	if err := mflux.Restore(path, backup); err != nil {
-		slog.Error("image model switch: restore", "engine", id, "backup", backup, "err", err)
-		msg = job.Model + " did not start, and gateway42 could not put " + job.Previous + " back. The old config.toml is " + backup + "."
-	} else {
-		rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := host.RunCommands(rctx, ws.runner, host.Commands(&sup, "restart", "", host.GUIDomain()))
-		rcancel()
-		if err != nil {
-			slog.Error("image model switch: restart after restore", "engine", id, "err", err)
-			msg = job.Model + " did not start. gateway42 put " + job.Previous + " back, but could not restart mfluxible: " + err.Error()
-		}
-	}
-	ws.endJob(id, spec, job, "failed", msg)
 }

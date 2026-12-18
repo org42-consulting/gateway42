@@ -167,7 +167,8 @@
     function syncSidebar() {
         document.querySelectorAll('#daily-check .dc-engine').forEach((card) => {
             const state = card.classList.contains('is-running') ? 'online'
-                : card.matches('.is-down, .is-stopped, .is-starting') ? 'offline' : '';
+                : card.classList.contains('is-starting') ? 'starting'
+                : card.matches('.is-down, .is-stopped') ? 'offline' : '';
             const row = document.querySelector('.engine-box .engine-row[href="' + CSS.escape(card.getAttribute('href')) + '"]');
             if (!state || !row) return;
             row.className = 'engine-row engine-' + state;
@@ -244,6 +245,7 @@
     });
 
     syncBadge();
+    syncSidebar();
     soonIfWaiting();
     setInterval(refresh, 30000);
     // Hidden tabs do not refresh: catch up before the admin reads it.
