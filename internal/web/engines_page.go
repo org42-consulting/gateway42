@@ -92,6 +92,7 @@ type EnginesData struct {
 	Overview *OverviewView // Overview tab
 	Models   *ModelsView   // Models tab
 	Usage    *UsageView    // Usage tab
+	Renders  *RenderUsage  // Usage tab of an image engine
 }
 
 // enginesPageData builds what every address of the Engines page shares: the

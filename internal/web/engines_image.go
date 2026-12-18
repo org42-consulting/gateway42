@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"gateway42/internal/engine"
 	"gateway42/internal/omlx"
+	"gateway42/internal/store"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -133,7 +134,73 @@ func (ws *Server) rendersToday(name string, now time.Time) string {
 		s += fmt.Sprintf(", %d failed", r.Failed)
 	}
 	if r.AvgMS >= 0 {
-		s += fmt.Sprintf(", %.1f s on average", float64(r.AvgMS)/1000)
+		s += ", " + avgSeconds(r.AvgMS) + " on average"
 	}
 	return s
+}
+
+// renderDays is how far back an image engine's Usage tab looks: the request
+// log keeps 30 days.
+const renderDays = 30
+
+// RenderUsage is an image engine's Usage tab: its renders through gateway42.
+type RenderUsage struct {
+	Renders, Failed int64
+	Avg             string // "8.4 s"; "—" when none succeeded
+	Days, Clients   RenderTable
+	Err             string // the request log could not be read
+}
+
+// RenderTable is the per-day or the per-client table.
+type RenderTable struct {
+	Head string // what a row is: "Day", "Client"
+	Rows []RenderRow
+}
+
+// RenderRow is one day or one client.
+type RenderRow struct {
+	Name            string
+	Renders, Failed int64
+	Avg             string
+}
+
+// renderUsage reads engine name's renders over the last renderDays local days.
+func (ws *Server) renderUsage(name string, now time.Time) *RenderUsage {
+	y, m, d := now.Date()
+	since := time.Date(y, m, d-(renderDays-1), 0, 0, 0, 0, now.Location())
+	u := &RenderUsage{Days: RenderTable{Head: "Day"}, Clients: RenderTable{Head: "Client"}}
+	total, err := ws.store.RenderStats(name, since)
+	var days []store.RenderDay
+	var clients []store.RenderClient
+	if err == nil {
+		days, err = ws.store.RenderDays(name, since, now.Location())
+	}
+	if err == nil {
+		clients, err = ws.store.RenderClients(name, since)
+	}
+	if err != nil {
+		slog.Error("usage: renders", "engine", name, "err", err)
+		u.Err = "The request log could not be read."
+		return u
+	}
+	u.Renders, u.Failed, u.Avg = total.Renders, total.Failed, avgSeconds(total.AvgMS)
+	for _, d := range days {
+		u.Days.Rows = append(u.Days.Rows, RenderRow{Name: d.Day.Format("Mon 2 Jan"), Renders: d.Renders, Failed: d.Failed, Avg: avgSeconds(d.AvgMS)})
+	}
+	for _, c := range clients {
+		n := c.Client
+		if n == "" {
+			n = "unknown client"
+		}
+		u.Clients.Rows = append(u.Clients.Rows, RenderRow{Name: n, Renders: c.Renders, Failed: c.Failed, Avg: avgSeconds(c.AvgMS)})
+	}
+	return u
+}
+
+// avgSeconds is an average render time as the page says it.
+func avgSeconds(ms int64) string {
+	if ms < 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f s", float64(ms)/1000)
 }

@@ -333,3 +333,49 @@ func seedRequestLogEngine(t *testing.T, ts, engineName, model string, in, out in
 		t.Fatalf("seed request log: %v", err)
 	}
 }
+
+func seedRenderBy(t *testing.T, at time.Time, engineName, user string, status, ms int) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO request_logs(ts, method, path, client_ip, user_name, status_code, engine_name, duration_ms)
+		VALUES (?,?,?,?,?,?,?,?)`, at.UTC().Format(time.RFC3339), "POST", "/v1/images/generations", "10.0.0.1", user, status, engineName, ms); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImageUsageTab(t *testing.T) {
+	imageEngine(t, mfluxHealth)
+	page := serveEngines(t, adminGet(t, "/admin/engines/usage?engine=3")).Body.String()
+	if !strings.Contains(page, "Renders through gateway42") || !strings.Contains(page, "No renders in the last 30 days.") {
+		t.Fatalf("empty tab:\n%s", between(page, `id="engine-usage"`, `</main>`))
+	}
+	if strings.Contains(page, "Loading usage") {
+		t.Error("an image engine gets oMLX's usage shell")
+	}
+
+	now := time.Now()
+	today, yesterday := now.Add(-time.Minute), now.Add(-25*time.Hour)
+	seedRenderBy(t, today, "mfluxible", "alice", 200, 9000)
+	seedRenderBy(t, today, "mfluxible", "alice", 200, 10600)
+	seedRenderBy(t, today, "mfluxible", "bob", 500, 100)
+	seedRenderBy(t, today, "mfluxible", "", 200, 6000)
+	seedRenderBy(t, yesterday, "mfluxible", "alice", 200, 8000)
+	seedRenderBy(t, now.Add(-40*24*time.Hour), "mfluxible", "alice", 200, 1000) // past 30 days
+	seedRenderBy(t, today, "flux-two", "carol", 200, 1000)
+	page = serveEngines(t, adminGet(t, "/admin/engines/usage?engine=3")).Body.String()
+	for _, want := range []string{"Renders through gateway42", "Per day", "Per client", today.Format("Mon 2 Jan"), yesterday.Format("Mon 2 Jan"),
+		`<span class="ov-value">5</span>`, `<span class="ov-value">1</span>`, `<span class="ov-value">8.4 s</span>`,
+		"alice", "bob", "unknown client"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("tab lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"carol", "No renders in the last 30 days."} {
+		if strings.Contains(page, gone) {
+			t.Errorf("tab shows %q", gone)
+		}
+	}
+	// Per client: most renders first.
+	if a, b := strings.Index(page, ">alice<"), strings.Index(page, ">bob<"); a < 0 || b < 0 || a > b {
+		t.Errorf("alice at %d, bob at %d: want alice first", a, b)
+	}
+}

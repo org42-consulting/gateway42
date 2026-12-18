@@ -174,6 +174,11 @@ func (ws *Server) handleUsageTab(w http.ResponseWriter, r *http.Request) {
 	if data.Selected != 0 && ws.engines.OMLXEngine(data.Selected) != nil {
 		data.Usage = &UsageView{Range: omlx.NormalizeRange(r.URL.Query().Get("range")), Ranges: omlx.UsageRanges}
 	}
+	// An image engine's figures are gateway42's own request log: quick to
+	// read, so they come with the page.
+	if a := ws.engineAdapter(data.Selected); a != nil && engine.KindOf(a.Config().Type).Reader == engine.ReaderImage {
+		data.Renders = ws.renderUsage(a.Config().Name, time.Now())
+	}
 	ws.renderPage(w, "engines", data)
 }
 

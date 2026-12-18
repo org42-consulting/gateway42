@@ -539,6 +539,7 @@
 {{end}}
 
 {{define "usage-tab"}}
+{{with .Renders}}{{template "render-usage" .}}{{end}}
 {{with .Usage}}
 <div class="usage">
     <nav class="usage-ranges" aria-label="Range">
@@ -547,6 +548,45 @@
     <div id="usage-body" data-engine-id="{{$.Selected}}" data-range="{{.Range}}" aria-busy="true"><p class="text-hint">Loading usage…</p></div>
 </div>
 {{end}}
+{{end}}
+
+{{/* An image engine's Usage tab: its renders through gateway42, from the
+     request log. Tables only; the Usage page brings charts. */}}
+{{define "render-usage"}}
+<div class="card-stack">
+<section class="card" aria-labelledby="ru-h">
+    <h2 id="ru-h">Renders through gateway42</h2>
+    <p class="text-hint wraps">Image requests gateway42 passed to this engine in the last 30 days, as long as its request log keeps them.</p>
+    {{if .Err}}<p class="ml-err">{{.Err}}</p>
+    {{else if not .Renders}}<p class="text-hint">No renders in the last 30 days.</p>
+    {{else}}
+    <div class="ov-load" role="list">
+        <div class="ov-stat" role="listitem"><span class="ov-label">Renders</span><span class="ov-value">{{.Renders}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Failed</span><span class="ov-value">{{.Failed}}</span></div>
+        <div class="ov-stat" role="listitem"><span class="ov-label">Average</span><span class="ov-value">{{.Avg}}</span></div>
+    </div>
+    {{end}}
+</section>
+{{if .Renders}}
+<section class="card" aria-labelledby="ru-days-h">
+    <h2 id="ru-days-h">Per day</h2>
+    {{template "render-rows" .Days}}
+</section>
+<section class="card" aria-labelledby="ru-clients-h">
+    <h2 id="ru-clients-h">Per client</h2>
+    {{template "render-rows" .Clients}}
+</section>
+{{end}}
+</div>
+{{end}}
+
+{{define "render-rows"}}
+<div class="table-wrap"><div class="scroll-x">
+<table class="data-table">
+    <thead><tr><th>{{.Head}}</th><th>Renders</th><th>Failed</th><th>Average</th></tr></thead>
+    <tbody>{{range .Rows}}<tr><td>{{.Name}}</td><td class="usage-num is-lead">{{.Renders}}</td><td class="usage-num">{{.Failed}}</td><td class="usage-num">{{.Avg}}</td></tr>{{end}}</tbody>
+</table>
+</div></div>
 {{end}}
 
 {{define "usage-body"}}
