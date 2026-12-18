@@ -395,8 +395,13 @@ func engineCard(e monitor.EngineStatus, now time.Time, loc *time.Location) Engin
 		c.State, c.StateText = "stopped", "Stopped by the admin"
 	case r.State == "running":
 		c.State, c.StateText = "running", "Running"
-		if e.Config.Type == engine.TypeOMLX && r.Models >= 0 && r.MemUsed >= 0 {
+		switch {
+		case e.Config.Type == engine.TypeOMLX && r.Models >= 0 && r.MemUsed >= 0:
 			c.Detail = fmt.Sprintf("%d models · %s GiB", r.Models, gibs(r.MemUsed))
+		case engine.KindOf(e.Config.Type).Reader == engine.ReaderImage && r.Models == 0:
+			c.Detail = "loading the model"
+		case engine.KindOf(e.Config.Type).Reader == engine.ReaderImage:
+			c.Detail = r.ImageModel
 		}
 	case r.State == "down":
 		c.State, c.StateText = "down", "Not answering"

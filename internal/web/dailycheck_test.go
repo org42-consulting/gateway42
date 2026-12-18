@@ -444,3 +444,19 @@ func TestDailyCheckUnreadTimelineSaysSo(t *testing.T) {
 		t.Error("a timeline that could not be read passes for an empty one")
 	}
 }
+
+func TestImageEngineCard(t *testing.T) {
+	cfg := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: "http://127.0.0.1:8420/v1"}
+	card := func(models int) EngineCard {
+		in := healthy()
+		in.Snap.Engines = []monitor.EngineStatus{{Config: cfg, Reading: monitor.EngineReading{State: "running", Active: -1, Waiting: -1,
+			TotalRequests: -1, MemUsed: 4900000000, MemCeiling: -1, Models: models, ImageModel: "FLUX.2-klein-4B"}}}
+		return buildDailyCheck(in).Engines[0]
+	}
+	if c := card(1); c.State != "running" || c.StateText != "Running" || c.Detail != "FLUX.2-klein-4B" {
+		t.Errorf("loaded card = %+v", c)
+	}
+	if c := card(0); c.Detail != "loading the model" {
+		t.Errorf("loading card = %+v", c)
+	}
+}

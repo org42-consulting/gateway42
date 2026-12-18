@@ -72,9 +72,12 @@ func (c *Cache) get(ctx context.Context, id int, name string, a *engine.OpenAICo
 		c.inflight[id] = done
 		started := c.gen[id]
 		go func() {
-			snap := Snapshot
-			if a.Config().Type != engine.TypeOMLX {
-				snap = CompatSnapshot
+			snap := CompatSnapshot
+			switch engine.KindOf(a.Config().Type).Reader {
+			case engine.ReaderOMLX:
+				snap = Snapshot
+			case engine.ReaderImage:
+				snap = ImageSnapshot
 			}
 			o := snap(context.Background(), id, name, a)
 			c.mu.Lock()

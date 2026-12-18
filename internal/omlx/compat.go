@@ -203,8 +203,12 @@ func CompatSnapshot(ctx context.Context, id int, name string, a *engine.OpenAICo
 	hasHealth := health.err == nil && json.Unmarshal(bodies[0], &h) == nil
 	var m compatMetrics
 	hasMetrics := metrics.err == nil && json.Unmarshal(bodies[2], &m) == nil && (m.Latest != nil || m.Recent != nil)
-	if hasMetrics || (hasHealth && h.GenerationMode != "") {
+	switch {
+	case hasMetrics || (hasHealth && h.GenerationMode != ""):
 		o.Server = "MTPLX"
+	case health.err == nil && LooksLikeImageHealth(bodies[0]):
+		// mfluxible saved as OpenAI-compatible; the monitor switches it.
+		o.Server = "mfluxible"
 	}
 
 	if hasHealth {

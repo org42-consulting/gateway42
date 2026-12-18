@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -139,3 +140,31 @@ func TestProbeSupervisorOnlyForLocalOMLX(t *testing.T) {
 }
 
 var _ host.Runner = (*nullRunner)(nil)
+
+func TestImageReading(t *testing.T) {
+	health := `{"status":"ok","version":"0.9.3","model_loaded":%s,"available":["flux2-klein-4b"],
+		"model":{"name":"flux2-klein-4b","label":"FLUX.2-klein-4B","quantize":4},
+		"memory":{"active_bytes":4600000000,"cache_bytes":300000000,"peak_bytes":9100000000}}`
+	for _, c := range []struct {
+		loaded string
+		want   EngineReading
+	}{
+		{"true", EngineReading{State: "running", Active: -1, Waiting: -1, TotalRequests: -1, MemUsed: 4900000000, MemCeiling: -1, Models: 1, ImageModel: "FLUX.2-klein-4B"}},
+		{"false", EngineReading{State: "running", Active: -1, Waiting: -1, TotalRequests: -1, MemUsed: 4900000000, MemCeiling: -1, Models: 0, ImageModel: "FLUX.2-klein-4B"}},
+	} {
+		body := fmt.Sprintf(health, c.loaded)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" {
+				w.Write([]byte(body))
+				return
+			}
+			w.WriteHeader(404)
+		}))
+		cfg := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: srv.URL + "/v1"}
+		src := NewSources(registryWith(cfg), omlx.NewCache(2*time.Second), &nullRunner{}, nil)
+		if got := src.ReadEngine(context.Background(), cfg); got != c.want {
+			t.Errorf("model_loaded %s: reading = %+v, want %+v", c.loaded, got, c.want)
+		}
+		srv.Close()
+	}
+}

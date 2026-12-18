@@ -12,7 +12,7 @@ func TestKinds(t *testing.T) {
 		critical, service  bool
 	}{
 		{TypeOMLX, "oMLX", ReaderOMLX, []string{"overview", "models", "usage", "service"}, true, true},
-		{TypeMfluxible, "mfluxible (images)", ReaderCompat, []string{"overview"}, false, false},
+		{TypeMfluxible, "mfluxible (images)", ReaderImage, []string{"overview"}, false, false},
 		{TypeOpenAICompat, "OpenAI-compatible", ReaderCompat, []string{"overview"}, false, false},
 	} {
 		k := KindOf(c.typ)

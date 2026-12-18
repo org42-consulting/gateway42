@@ -84,6 +84,15 @@ func fromOverview(o omlx.Overview) EngineReading {
 	if o.Stale {
 		return r
 	}
+	if o.Kind == omlx.KindImage {
+		if o.Image != nil {
+			r.Models, r.ImageModel = len(o.Models), o.Image.Model.Title()
+		}
+		if o.MemUsed >= 0 {
+			r.MemUsed = o.MemUsed
+		}
+		return r
+	}
 	_, statusErr := o.Errors["status"]
 	_, activityErr := o.Errors["activity"]
 	_, modelsErr := o.Errors["models"]

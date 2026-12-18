@@ -85,7 +85,7 @@ func (m LoadedModel) Doing() string {
 type Overview struct {
 	EngineID      int       `json:"engine_id"`
 	EngineName    string    `json:"engine_name"`
-	Kind          string    `json:"kind"`             // KindOMLX or KindOpenAICompat
+	Kind          string    `json:"kind"`             // KindOMLX, KindImage or KindOpenAICompat
 	Server        string    `json:"server,omitempty"` // the server software, when recognised ("MTPLX")
 	FetchedAt     time.Time `json:"fetched_at"`
 	State         State     `json:"state"`
@@ -119,6 +119,7 @@ type Overview struct {
 	LastOKAt time.Time `json:"last_ok_at,omitzero"`
 
 	Turns *TurnStats `json:"turns,omitempty"` // OpenAI-compatible engines that report requests
+	Image *ImageInfo `json:"image,omitempty"` // mfluxible's /health
 
 	Models []LoadedModel     `json:"models"`
 	Splash *Splash           `json:"splash,omitempty"` // only while it serves a model

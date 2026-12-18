@@ -26,6 +26,7 @@ type EngineReading struct {
 	MemUsed, MemCeiling int64  // model memory, bytes; negative = unknown
 	Pressure            string // oMLX's memory-pressure level; "" = not reported
 	Models              int    // loaded models; negative = unknown
+	ImageModel          string // the image engine's model, loaded or loading; "" = not reported
 }
 
 // Sources is where a tick's readings come from. Each source must give up when
