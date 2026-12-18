@@ -349,3 +349,75 @@ func TestHasTabFollowsTheKind(t *testing.T) {
 		}
 	}
 }
+
+// imageEngine serves a fake mfluxible answering body on /health as engine 3.
+func imageEngine(t *testing.T, body string) {
+	t.Helper()
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	ec := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: srv.URL + "/v1"}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{3: engine.NewAdapter(ec, 2)})
+}
+
+func seedRender(t *testing.T, at time.Time, engineName string, status, ms int) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO request_logs(ts, method, path, client_ip, status_code, engine_name, duration_ms)
+		VALUES (?,?,?,?,?,?,?)`, at.UTC().Format(time.RFC3339), "POST", "/v1/images/generations", "10.0.0.1", status, engineName, ms); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImageOverviewPage(t *testing.T) {
+	imageEngine(t, strings.Replace(mfluxHealth, `"vlm":{"enabled":false,`, `"vlm":{"enabled":true,"backend":"mlx-vlm",`, 1))
+	now := time.Now()
+	y, m, d := now.Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	seedRender(t, now.Add(-time.Minute), "mfluxible", 200, 9000)
+	seedRender(t, now.Add(-time.Minute), "mfluxible", 200, 10600)
+	seedRender(t, now.Add(-time.Minute), "mfluxible", 500, 100)
+	seedRender(t, midnight.Add(-time.Minute), "mfluxible", 200, 1000) // yesterday
+	body := serveEngines(t, adminGet(t, "/admin/engines?engine=3")).Body.String()
+	ov := between(body, `id="engine-overview"`, `id="ov-checks-h"`)
+	for _, want := range []string{"Running · mfluxible 0.9.3", "FLUX.2-klein-4B", "4-bit", "4 steps by default", "Takes a mask.",
+		"Vision", "On · mlx-vlm · no worker attached · model not loaded", "In use", "4.0 GB", "Cache", "300 MB", "Peak", "9.1 GB",
+		"Renders today", "3 renders, 1 failed, 9.8 s on average"} {
+		if !strings.Contains(ov, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"tok/s", "Waiting", "Loaded models", "still loading"} {
+		if strings.Contains(ov, gone) {
+			t.Errorf("overview shows %q", gone)
+		}
+	}
+}
+
+func TestImageOverviewWithMissingNumbers(t *testing.T) {
+	imageEngine(t, `{"status":"ok","version":"0.9.3","model_loaded":false,"available":["flux2-klein-4b"],
+		"model":{"name":"flux2-klein-4b","label":"FLUX.2-klein-4B","quantize":null},
+		"memory":{"active_bytes":null,"cache_bytes":null,"peak_bytes":null}}`)
+	body := serveEngines(t, adminGet(t, "/admin/engines?engine=3")).Body.String()
+	ov := between(body, `id="engine-overview"`, `id="ov-checks-h"`)
+	if n := strings.Count(ov, "not available"); n != 3 {
+		t.Errorf("%d figures not available, want 3:\n%s", n, ov)
+	}
+	for _, want := range []string{"The model is still loading. A first start downloads it.", "No renders today."} {
+		if !strings.Contains(ov, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"0 B", "-bit", "steps by default", "Takes", "Vision"} {
+		if strings.Contains(ov, gone) {
+			t.Errorf("overview shows %q:\n%s", gone, ov)
+		}
+	}
+}

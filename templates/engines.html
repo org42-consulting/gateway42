@@ -203,6 +203,7 @@
     {{if .Stale}}The figures below are from {{.LastOKAt.Format "15:04:05"}}, when it last answered.{{end}}
     <a href="/admin/engines/config?engine={{.EngineID}}#set-connection">Check its connection</a></p>
 {{end}}
+{{with .Images}}{{template "image-overview" .}}{{else}}
 <section class="card ov-main" aria-labelledby="ov-main-h">
     <h2 id="ov-main-h" class="ov-card-h">Load and memory</h2>
     {{$compat := eq .Kind "openai_compat"}}
@@ -308,6 +309,7 @@
     {{with .Device}}<p class="ov-device">{{.ChipName}}{{if .MemoryGB}} · {{.MemoryGB}} GB{{end}}{{if .GPUCores}} · {{.GPUCores}} GPU cores{{end}}</p>
     {{else}}<p class="text-hint">{{or (index $.Errors "device") "—"}}</p>{{end}}
 </section>
+{{end}}
 
 <section class="card ov-card" aria-labelledby="ov-checks-h">
     <h2 id="ov-checks-h" class="ov-card-h">Checks</h2>
@@ -318,6 +320,35 @@
     </ul>
 </section>
 </div>
+{{end}}
+
+{{/* An image engine's Overview (mfluxible): its model, the vision worker,
+     what MLX holds, and today's renders through gateway42. */}}
+{{define "image-overview"}}
+<section class="card ov-main" aria-labelledby="ov-image-h">
+    <h2 id="ov-image-h" class="ov-card-h">Image model</h2>
+    <p class="text-hint">{{.Status}}</p>
+    {{with .Title}}<p class="ov-image-title">{{.}}</p>{{end}}
+    {{if or .Quant .Steps}}<p class="text-hint">{{.Quant}}{{if and .Quant .Steps}} · {{end}}{{.Steps}}</p>{{end}}
+    {{with .Takes}}<p class="wraps">{{.}}</p>{{end}}
+    {{if .Loading}}<p class="text-hint wraps">The model is still loading. A first start downloads it.</p>{{end}}
+    {{with .Vision}}<p class="ov-image-vision"><span class="ov-label">Vision</span> {{.}}</p>{{end}}
+</section>
+
+<section class="card ov-card" aria-labelledby="ov-imem-h">
+    <h2 id="ov-imem-h" class="ov-card-h">Memory</h2>
+    <div class="ov-load" role="list">
+        {{range .Memory}}<div class="ov-stat" role="listitem"><span class="ov-label">{{.Label}}</span><span class="ov-value">{{.Value}}</span></div>
+        {{end}}
+    </div>
+    <p class="text-hint wraps ov-note">What MLX holds: in use now, freed but kept for the next render, and the most since mfluxible started.</p>
+</section>
+
+<section class="card ov-card" aria-labelledby="ov-renders-h">
+    <h2 id="ov-renders-h" class="ov-card-h">Renders today</h2>
+    <p>{{.Renders}}</p>
+    <p class="text-hint wraps ov-note">Image requests through gateway42 since 00:00; the average is over the ones that worked.</p>
+</section>
 {{end}}
 
 {{/* What a model in memory is doing. oMLX counts every request; speed and

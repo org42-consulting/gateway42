@@ -25,11 +25,16 @@ type SlowView struct {
 // be slow.
 type OverviewView struct {
 	omlx.Overview
-	Slow *SlowView // nil for an engine that does not answer or is no oMLX
+	Slow   *SlowView  // nil for an engine that does not answer or is no oMLX
+	Images *ImageView // an image engine's Overview; nil for the others
 }
 
 func (ws *Server) overviewView(o omlx.Overview) *OverviewView {
-	return &OverviewView{Overview: o, Slow: ws.whySlow(o)}
+	v := &OverviewView{Overview: o, Slow: ws.whySlow(o)}
+	if o.Kind == omlx.KindImage {
+		v.Images = ws.imageView(o, time.Now())
+	}
+	return v
 }
 
 // whySlow weighs engine o's readings, this Mac's when the engine runs on it,

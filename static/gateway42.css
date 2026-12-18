@@ -2161,6 +2161,18 @@ label.search-label {
     margin: 0;
 }
 
+/* An image engine's Overview: the model's name stands out; the vision line
+   reads as one more label and value. */
+.ov-image-title {
+    margin: 4px 0 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.ov-image-vision .ov-label {
+    margin-right: 6px;
+}
+
 .ov-load {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
