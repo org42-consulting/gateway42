@@ -46,7 +46,7 @@
 {{define "engine-state"}}{{if eq . "online"}}Running{{else if eq . "offline"}}Not answering{{else if eq . "auth"}}Key rejected{{else}}Checking…{{end}}{{end}}
 
 {{define "engine-page"}}
-<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" aria-labelledby="eng-name">
+<section class="card eng-head" id="eng-head" data-engine-id="{{.Selected}}" data-service="{{with .Engine.Kind.Service}}{{.Name}}{{end}}" aria-labelledby="eng-name">
     <div class="eng-head-top">
         <h1 class="eng-name" id="eng-name">{{.Engine.Name}}</h1>
         <p class="eng-where">{{.Engine.TypeLabel}} · {{if .Engine.Local}}This Mac{{else}}Remote{{end}} · {{.Engine.Address}}</p>
@@ -189,7 +189,7 @@
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
-{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note">Starting… since {{.Since.Format "15:04"}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
+{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note">{{if .Model}}Switching to {{.Model}}…{{else}}Starting…{{end}} since {{.Since.Format "15:04"}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
 {{if .Svc.Svc.Conflict}}<p class="eh-warn">{{if .Svc.Svc.Brew.Loaded}}Both the Homebrew service and the com.omlx.serve agent{{else}}Both {{.Svc.Svc.ConflictNames}}{{end}} are loaded: they fight over the port. Unload one of them.</p>{{end}}
 {{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}
@@ -322,6 +322,36 @@
 </div>
 {{end}}
 
+{{/* An image engine's Models tab (mfluxible): what it supports, what is
+     saved on this Mac, and a switch between those. The confirmation is built
+     on the server, like the header's stop cost. */}}
+{{define "image-models"}}
+<div id="image-models" class="card-stack" data-engine-id="{{.EngineID}}">
+<section class="card" aria-labelledby="im-h">
+    <h2 id="im-h">Image models</h2>
+    <p class="models-flash" id="im-flash" role="status" aria-live="polite"></p>
+    {{if .Err}}<p class="text-hint wraps">{{.Err}}</p>
+    {{else}}
+    {{with .Blocked}}<p class="text-hint wraps">{{.}}</p>{{end}}
+    <ul class="im-list">
+        {{range .Rows}}
+        <li class="im-row">
+            <span class="ov-model-id">{{.Key}}</span>
+            {{if .Running}}<span class="model-tag">Running now</span>
+            {{else if .OnDisk}}<span class="text-hint">{{bytes .Size}}</span>
+            <button type="button" class="btn btn-outline btn-small" data-switch="{{.Key}}">Switch</button>
+            <div hidden data-switch-cost="{{.Key}}" data-yes="{{if .Anyway}}Switch anyway{{else}}Switch{{end}}"><p>Switch to {{.Key}}?</p>{{range .Confirm}}<p>{{.}}</p>{{end}}</div>
+            {{else}}<span class="text-hint">Not on this Mac</span>{{end}}
+        </li>
+        {{end}}
+    </ul>
+    <div class="svc-confirm" id="im-confirm" role="group" aria-label="Confirm the switch" hidden></div>
+    {{if not .Blocked}}<p class="text-hint wraps">Downloading image models is Org42's job.</p>{{end}}
+    {{end}}
+</section>
+</div>
+{{end}}
+
 {{/* An image engine's Overview (mfluxible): its model, the vision worker,
      what MLX holds, and today's renders through gateway42. */}}
 {{define "image-overview"}}
@@ -356,6 +386,7 @@
 {{define "model-doing"}}{{$d := .Doing}}{{if eq $d "loading"}}Loading… {{dur .LoadingForSec}}{{else if eq $d "prefilling"}}Reading the prompt{{if ge .PrefillPct 0}} · {{.PrefillPct}}%{{end}}{{else if eq $d "generating"}}Generating{{if ge .LiveTPS 0.0}} · {{printf "%.0f" .LiveTPS}} tok/s{{end}}{{else if eq $d "active"}}Working{{else if eq $d "idle"}}Idle {{dur .IdleSeconds}}{{else}}Loaded{{end}}{{if or (gt .Active 1) .Waiting}} · {{.Active}} running · {{.Waiting}} waiting{{end}}{{end}}
 
 {{define "models-tab"}}
+{{with .ImageModels}}{{template "image-models" .}}{{else}}
 <div id="models" class="card-stack" data-engine-id="{{.Selected}}">
     <section class="card" aria-labelledby="models-list-h">
     <h2 id="models-list-h">Models on this server</h2>
@@ -417,6 +448,7 @@
     </div>
     </section>
 </div>
+{{end}}
 {{end}}
 
 {{/* Model row icons, 24-unit grid, sized and stroked by .btn-icon svg like
@@ -1376,7 +1408,8 @@
     async function run(verb) {
         running = true;
         body.querySelectorAll('[data-svc]').forEach(function (b) { b.disabled = true; });
-        say(verb === 'stop' ? 'Stopping oMLX…' : 'Running ' + verb + ', then waiting for oMLX to answer (up to a minute)…');
+        const name = head.dataset.service || 'the engine';
+        say(verb === 'stop' ? 'Stopping ' + name + '…' : 'Running ' + verb + ', then waiting for ' + name + ' to answer (up to a minute)…');
         try {
             const resp = await fetch('/admin/engines/' + id + '/service/' + verb, { method: 'POST', headers: { 'X-CSRF-Token': token } });
             if (resp.status === 401) { location.href = '/'; return; }
@@ -1414,6 +1447,58 @@
     });
     load();
     setInterval(load, 10000);
+})();
+// Image models tab: Switch says what it takes away and asks in place first;
+// the header then says how the restart goes.
+(function () {
+    const root = document.getElementById('image-models');
+    if (!root) return;
+    const id = root.dataset.engineId;
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const box = document.getElementById('im-confirm');
+    const flash = document.getElementById('im-flash');
+    function say(text, bad) {
+        flash.textContent = text || '';
+        flash.classList.toggle('is-error', !!bad);
+    }
+    async function run(key) {
+        root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = true; });
+        say('Changing config.toml and restarting mfluxible…');
+        try {
+            const body = new URLSearchParams({ model: key });
+            const resp = await fetch('/admin/engines/' + id + '/image-model', { method: 'POST', headers: { 'X-CSRF-Token': token }, body: body });
+            if (resp.status === 401) { location.href = '/'; return; }
+            const data = await resp.json().catch(() => ({}));
+            say(data.message || (resp.ok ? 'Done.' : 'Failed (' + resp.status + ')'), !resp.ok);
+            if (!resp.ok) root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = false; });
+        } catch (e) {
+            say('Could not reach the gateway.', true);
+            root.querySelectorAll('[data-switch]').forEach(function (b) { b.disabled = false; });
+        }
+    }
+    root.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-switch], [data-switchyes], [data-switchno]');
+        if (!btn) return;
+        if (btn.dataset.switchno !== undefined) {
+            box.hidden = true;
+            const asked = root.querySelector('[data-switch="' + CSS.escape(btn.dataset.switchno) + '"]');
+            if (asked) asked.focus();
+            return;
+        }
+        if (btn.dataset.switchyes) { box.hidden = true; run(btn.dataset.switchyes); return; }
+        const cost = root.querySelector('[data-switch-cost="' + CSS.escape(btn.dataset.switch) + '"]');
+        box.replaceChildren(cost.cloneNode(true));
+        box.firstChild.hidden = false;
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn btn-small';
+        yes.dataset.switchyes = btn.dataset.switch; yes.textContent = cost.dataset.yes;
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn btn-outline btn-small';
+        no.dataset.switchno = btn.dataset.switch; no.textContent = 'Cancel';
+        box.append(yes, ' ', no);
+        box.hidden = false;
+        yes.focus();
+    });
 })();
 // Host & logs tab: the supervisor card and the log (every 3 s while Follow is
 // on) load after the page.

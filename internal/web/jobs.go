@@ -27,6 +27,57 @@ type serviceJob struct {
 // jobShown is how long the header shows how a job ended.
 const jobShown = time.Minute
 
+// busy is what another action on the engine answers while job runs.
+func (j *serviceJob) busy(spec host.ServiceSpec) string {
+	if j.Model != "" {
+		return spec.Name + " is still switching to " + j.Model
+	}
+	return spec.Name + " is still starting"
+}
+
+// afterCommand is launchd's agent as it stands after a command, so a later
+// rise in its runs is the process ending and launchd starting it again; sup
+// itself when launchctl does not answer.
+func (ws *Server) afterCommand(sup host.Supervisor) host.Supervisor {
+	if sup.Kind != "launchd" {
+		return sup
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if now, ok := host.ReadAgent(ctx, ws.runner, sup.Label); ok && now.Loaded {
+		return now
+	}
+	return sup
+}
+
+// addJob makes job engine id's, and tells the monitor the engine is starting
+// until wait has passed.
+func (ws *Server) addJob(id int, job *serviceJob, wait time.Duration) {
+	ws.svc.mu.Lock()
+	ws.svc.jobs[id] = job
+	ws.svc.mu.Unlock()
+	if ws.monitor != nil {
+		ws.monitor.RecordStarting(id, job.Since, job.Since.Add(wait))
+	}
+}
+
+// endJob records how job ended and lets the monitor and the overview cache
+// read the engine afresh.
+func (ws *Server) endJob(id int, spec host.ServiceSpec, job *serviceJob, state, msg string) {
+	ws.svc.mu.Lock()
+	job.State, job.Message, job.Ended = state, msg, time.Now()
+	ws.svc.mu.Unlock()
+	slog.Info("engine job ended", "engine", id, "kind", spec.Name, "action", job.Verb, "model", job.Model,
+		"previous", job.Previous, "state", state, "message", msg)
+	ws.omlx.Invalidate(id)
+	if ws.monitor != nil {
+		ws.monitor.ClearStarting(id)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ws.monitor.Refresh(ctx)
+		cancel()
+	}
+}
+
 // startWait is how long a start of spec's kind may take: ws.longWait when
 // set (tests), else the spec's.
 func (ws *Server) startWait(spec host.ServiceSpec) time.Duration {
@@ -40,22 +91,9 @@ func (ws *Server) startWait(spec host.ServiceSpec) time.Duration {
 // the action still holds the host-wide busy flag, so no other action comes
 // between; the job then holds only its engine.
 func (ws *Server) handOver(id int, a *engine.OpenAICompatAdapter, spec host.ServiceSpec, sup host.Supervisor, verb string, since time.Time) {
-	if sup.Kind == "launchd" {
-		// How often launchd has run it after the command: a later rise is
-		// the process ending and launchd starting it again.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if now, ok := host.ReadAgent(ctx, ws.runner, sup.Label); ok && now.Loaded {
-			sup = now
-		}
-		cancel()
-	}
+	sup = ws.afterCommand(sup)
 	job := &serviceJob{Verb: verb, Since: since, State: "running"}
-	ws.svc.mu.Lock()
-	ws.svc.jobs[id] = job
-	ws.svc.mu.Unlock()
-	if ws.monitor != nil {
-		ws.monitor.RecordStarting(id, since, since.Add(ws.startWait(spec)))
-	}
+	ws.addJob(id, job, ws.startWait(spec))
 	slog.Info("engine start continues in the background", "engine", id, "kind", spec.Name, "action", verb)
 	go ws.startJob(id, a, spec, sup, job)
 }
@@ -94,17 +132,7 @@ watch:
 		}
 	}
 
-	ws.svc.mu.Lock()
-	job.State, job.Message, job.Ended = state, msg, time.Now()
-	ws.svc.mu.Unlock()
-	slog.Info("engine start job ended", "engine", id, "kind", spec.Name, "state", state, "message", msg)
-	ws.omlx.Invalidate(id)
-	if ws.monitor != nil {
-		ws.monitor.ClearStarting(id)
-		rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
-		ws.monitor.Refresh(rctx)
-		rcancel()
-	}
+	ws.endJob(id, spec, job, state, msg)
 }
 
 // exited reports whether the agent's process ended while the job watched:

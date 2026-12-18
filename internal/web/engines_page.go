@@ -85,14 +85,15 @@ func (e EngineItem) tabHref(tab string) string {
 // selected engine with one of its tabs, or the form that adds an engine.
 type EnginesData struct {
 	BaseData
-	Tab      string        // "overview", "models", "usage", "config", "service" or "add"
-	Engines  []EngineItem  // the list: every configured engine
-	Selected int           // engine ID; 0 when adding or when there is no engine
-	Engine   EngineItem    // the selected engine; zero when Selected is 0
-	Overview *OverviewView // Overview tab
-	Models   *ModelsView   // Models tab
-	Usage    *UsageView    // Usage tab
-	Renders  *RenderUsage  // Usage tab of an image engine
+	Tab         string           // "overview", "models", "usage", "config", "service" or "add"
+	Engines     []EngineItem     // the list: every configured engine
+	Selected    int              // engine ID; 0 when adding or when there is no engine
+	Engine      EngineItem       // the selected engine; zero when Selected is 0
+	Overview    *OverviewView    // Overview tab
+	Models      *ModelsView      // Models tab
+	ImageModels *ImageModelsView // Models tab of an image engine
+	Usage       *UsageView       // Usage tab
+	Renders     *RenderUsage     // Usage tab of an image engine
 }
 
 // enginesPageData builds what every address of the Engines page shares: the

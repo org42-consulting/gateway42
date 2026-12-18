@@ -389,7 +389,7 @@ func (ws *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	ws.svc.mu.Lock()
 	if j := ws.svc.jobs[id]; j != nil && j.State == "running" {
 		ws.svc.mu.Unlock()
-		httpx.JSON(w, http.StatusConflict, actionResult{Message: spec.Name + " is still starting"})
+		httpx.JSON(w, http.StatusConflict, actionResult{Message: j.busy(spec)})
 		return
 	}
 	if ws.svc.busy {

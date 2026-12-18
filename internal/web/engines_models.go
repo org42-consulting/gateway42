@@ -265,7 +265,11 @@ func (ws *Server) handleModelsTab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The list arrives from handleModelsFragment once the page has loaded, so
-	// a slow oMLX never holds up the page.
+	// a slow oMLX never holds up the page. An image engine's list is short
+	// and read from the overview cache: it comes with the page.
+	if a := ws.engineAdapter(data.Selected); a != nil && engine.KindOf(a.Config().Type).Reader == engine.ReaderImage {
+		data.ImageModels = ws.imageModelsView(r.Context(), data.Selected, a)
+	}
 	ws.renderPage(w, "engines", data)
 }
 

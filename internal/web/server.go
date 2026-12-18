@@ -89,6 +89,7 @@ type Server struct {
 	svcTick     time.Duration
 	omlxLogPath string
 	longWait    time.Duration // replaces a kind's StartWait when set (tests)
+	switchWait  time.Duration // how long an image model switch may take to answer
 	svc         *serviceState
 	home        string // what "~" means in a service's log path
 }
@@ -114,6 +115,7 @@ func New(opts Options) *Server {
 		runner:     host.Exec,
 		svcWait:    60 * time.Second,
 		svcTick:    500 * time.Millisecond,
+		switchWait: 10 * time.Minute,
 		svc:        newServiceState(),
 	}
 	if ws.omlx == nil {
@@ -234,6 +236,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/log", ws.handleServiceLog).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/log/download", ws.handleServiceLogDownload).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/service/{verb:[a-z]+}", ws.handleServiceAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/image-model", ws.handleImageModelSwitch).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys/{fp:[0-9a-f]{12}}/{act:rotate|delete}", ws.handleSubKeyAction).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/usage", ws.handleUsageFragment).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/models", ws.handleModelsFragment).Methods("GET")
