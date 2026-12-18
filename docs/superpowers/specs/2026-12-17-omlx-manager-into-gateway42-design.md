@@ -1,6 +1,6 @@
 # omlx-manager into gateway42: one page to run the box
 
-Date: 2026-12-17 · Status: approved; phases 1 and 2 built
+Date: 2026-12-17 · Status: approved; phases 1 to 4 built
 Builds on `2026-12-03-omlx-control-plane-design.md` (its phases 1–5 shipped: live overview, models,
 oMLX usage, server config, host and service) and lifts that design's non-goal "no new alerting".
 
@@ -369,25 +369,74 @@ Mac's own setup (files only; port 8420 was not contacted).
 
 ## Phase 4: statistics and logs
 
-**Usage page** (new, in the sidebar), over `request_logs`, labelled "Traffic through gateway42"
-so it is not confused with oMLX's own per-model history on the engine's Usage tab:
+Built as planned in `../plans/2026-12-18-stats-logs-phase4.md`. The text below is as built.
 
-- Filters: today, 24 h, 7 d, 30 d; client; model; engine.
-- Totals with the change against the previous period: requests, input and output tokens, renders,
-  errors, and requests whose engine reported no usage ("unreported", never folded into zero).
-- An hour-by-day heatmap (log scale); leaderboards by client, model and engine.
-- Speed: time to first token p50/p95, output tokens per second (p50), duration.
-- Outcomes: completed, engine error, refused by rate limit or quota.
-- CSV export of what is shown (replaces omlx-manager's `--usage-csv`).
-- Days run from local midnight on the box. The quota stays a UTC day as today, and the quota panel
-  says so. The request log is pruned after 30 days (`GW42_LOG_RETENTION_DAYS`), so 30 days is the
-  longest range.
-- Aggregates run on the reader pool. If the 30-day view is slow on a full log, an hourly roll-up the
-  monitor maintains is the fallback (the builder measures first).
+**Usage page** (`/admin/usage`, in the sidebar after Engines), over `request_logs`, labelled
+"Traffic through gateway42" so it is not confused with oMLX's own per-model history on the engine's
+Usage tab. It reads only the database.
 
-**Logs page**: one place for every log, with a source selector: Requests, Gateway (system), oMLX
-server log, mfluxible log. Level filter, text search (words ANDed, `-word` excludes), follow, and
-"repeated problems" for the engine logs. The engine pages keep a short tail with a link here.
+- Periods: today (from local midnight), 24 h, 7 d and 30 d (local calendar days, today included);
+  filters: client, model, engine. 30 days is the longest range (`GW42_LOG_RETENTION_DAYS`).
+- "Requests" counts model work only: chat completions, messages, completions, responses,
+  embeddings, images, audio and moderations. Renders are image generations. "Unreported" is an
+  answered request (status below 400) on a path that carries token counts, with none; the
+  dashboard's panel uses the same rule.
+- Totals (requests, input and output tokens, renders, failed, unreported) with the change against
+  the same span one period earlier, shown only when the log reaches back to the start of that span.
+- An hour-by-day heatmap on a log scale, of tokens, or of requests when the selection has none;
+  leaderboards by client, model and engine (top 20, then Other).
+- Speed per model, from completed chat requests: time to first token p50 and p95 (from 20
+  requests), output tokens per second p50, duration.
+- How requests ended: completed, cut short, failed, refused by the daily quota, rejected, refused by
+  the rate limit. One rule, first match wins: failed is `upstream_error <> ''` or status 500 and up;
+  quota is a 429; rejected any other 4xx; cut short an `outcome`; the rest completed.
+- CSV: one row per local day, client, model and engine (`day, client, model, engine, requests,
+  renders, input_tokens, output_tokens, unreported, failed, refused_quota, refused_rate_limit`),
+  cells that a spreadsheet would run as formulas defused with a leading `'`.
+- Days run from local midnight on the box. The quota stays a UTC day, and the quota panel says what
+  local time that day starts.
+- Two hourly aggregates on the reader pool per page view (the period and the one before), one speed
+  read, and the refusal counts. 30 days over a 300,000-row log takes about 1.6 s on an M4 Max. No
+  roll-up was built; a covering index on the aggregate's columns halves the main read and is the
+  next step if a busy box needs it.
+
+**Refusals by the rate limit** never reach the request log (the middleware runs before it). They
+are counted per client per hour in a new table `rate_limited`, held in memory and written every 5
+seconds, pruned with the request log and cleared by Reset System.
+
+**Logs page** (`/admin/logs`): one card, one log at a time. Sources: Requests, Gateway, then each
+engine with a Host & logs tab (oMLX's server log, mfluxible's log), in the engine list's order. An
+unknown source falls back to Requests with a flash. The source, filter and level stay in the
+address.
+
+- Search (`host.Terms`, shared by every log): words ANDed, `-word` excludes, case ignored,
+  substrings, every character literal. On the request log a request id (`req_` and 16 hex digits)
+  is an exact lookup; other words of three characters or more go to the FTS5 trigram index,
+  shorter ones to an escaped `LIKE` over the same five columns.
+- Levels as floors with counts. Requests: All; Problems (status 400 and up, an `outcome`, or failed);
+  Failed. Gateway and engines: All, Info and up, Warnings and up, Errors.
+- 25 rows a page for requests and the gateway log. Follow reloads every 3 s and turns off on a page
+  past the first. Tools per source: export and Reset System (requests), export of the filtered view
+  and Clear (gateway), Repeated problems and Download (an engine).
+- The engine's Host & logs tab keeps the last 20 entries at info and up, Follow and Download, and a
+  link to its source on the Logs page.
+
+### What the code settled
+
+Read on 2026-12-18 in gateway42 `main` (4f4d97f).
+
+1. **A request refused by the rate limit never reaches the request log**: the middleware order is
+   Auth, RateLimit, CSRF, RequestLog. Quota refusals happen inside the handlers and are logged as 429.
+2. **An engine's own failure always sets `upstream_error`**, an engine 429 included, so a logged 429
+   with an empty `upstream_error` is a quota refusal.
+3. **`ts` is fixed-width RFC 3339 UTC**, so `substr(ts,1,13)` is the UTC hour and text comparison is
+   chronological.
+4. **The request search** used FTS5 trigram over `path, client_ip, user_name, model_served,
+   engine_name` as one phrase. Trigram cannot match fewer than three characters, and `request_id` was
+   not searched, so the hint "search the id on the Logs page" found nothing until this phase.
+5. **The engine log view was already complete** (levels, filter, Repeated problems, status checks
+   left out, keys masked, Follow, Download); the Logs page reuses it.
+6. **The dashboard counted a failed request as unreported**; the rule now needs status below 400.
 
 ## Phase 5: retire omlx-manager
 

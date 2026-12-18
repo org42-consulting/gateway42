@@ -49,11 +49,13 @@
         and then by the model that served the request. Clients are ranked by total tokens; the bar
         shows each client's share against the largest one in the window. Counts come from the request
         log the gateway already writes, so nothing is sampled, and the figures are abbreviated to
-        three significant figures &mdash; exact numbers are on the <strong>Logs</strong> page.
+        three significant figures. <em>More on the Usage page</em> opens the same window on the
+        <a class="link" href="#help-usage">Usage page</a>.
     </p>
     <p>
         A request whose engine returned no usage is counted as <em>unreported</em> and labelled as
-        such, rather than added to the total as a zero: unmeasured is not the same as free.
+        such, rather than added to the total as a zero: unmeasured is not the same as free. Only
+        answered requests count: one that failed or was refused generated nothing.
         <code>in_tokens</code> is what the engine counted as input and <code>out_tokens</code> what it
         generated. Deleted clients keep their history and are marked <strong>DELETED</strong>.
     </p>
@@ -61,7 +63,8 @@
     <h3>Token Quotas</h3>
     <p>
         The daily token budget per client, reset at UTC midnight, with used and remaining figures
-        and a bar showing how much of the budget is consumed. Only clients with a positive budget
+        and a bar showing how much of the budget is consumed. The panel says what time UTC midnight is
+        here: every other day in the console, the Usage page's included, starts at local midnight. Only clients with a positive budget
         are listed; unlimited clients have no row, so a fleet with no budgets renders no panel.
         Set or clear a budget from the <em>Token quota</em> column on the <strong>Clients</strong> page.
     </p>
@@ -137,9 +140,9 @@
         <tbody>
             <tr><td>Overview</td><td>Live load and memory, what each loaded model is doing, and for oMLX <em>Why is it slow?</em>: the likely causes with what to try. For mfluxible the image model it runs, its memory and today's renders.</td></tr>
             <tr><td>Models</td><td>oMLX: load, unload, configure, delete and download models. mfluxible: switch between the image models saved on this Mac.</td></tr>
-            <tr><td>Usage</td><td>oMLX: the engine's own request and token statistics. mfluxible: the renders that went through Gateway42, per day and per client.</td></tr>
+            <tr><td>Usage</td><td>oMLX: the engine's own request and token statistics. mfluxible: the renders that went through Gateway42, per day and per client. Both link to the engine's traffic on the <a class="link" href="#help-usage">Usage page</a>.</td></tr>
             <tr><td>Settings</td><td>The connection, and removing the engine. For oMLX also its server settings, sub-keys, snapshots and maintenance.</td></tr>
-            <tr><td>Host &amp; logs</td><td>Only for oMLX and mfluxible on this Mac. The service that runs it, its models folder and the server log. <em>Repeated problems</em> shows each warning or error once, with how often it came.</td></tr>
+            <tr><td>Host &amp; logs</td><td>Only for oMLX and mfluxible on this Mac. The service that runs it, its models folder and the last 20 entries of its log at info and up. The whole log, with search, levels and <em>Repeated problems</em>, is on the <a class="link" href="#help-logs">Logs page</a>.</td></tr>
         </tbody>
     </table>
 
@@ -257,6 +260,62 @@
     <p>Same as the Reset System action on the Dashboard — see above for details.</p>
 </div>
 
+<!-- Usage -->
+<div class="card help-section" id="help-usage">
+    <h2>Usage</h2>
+    <p>
+        <em>Traffic through gateway42</em>: what went through the gateway, per client, model and engine. It is not
+        oMLX's own history, which is on an engine's <em>Usage</em> tab and also counts requests that did not come
+        through here. The page reads only the database, never an engine.
+    </p>
+    <h3>Periods and filters</h3>
+    <p>
+        <em>Today</em> runs from local midnight. <em>24 hours</em> is the last 24 hours. <em>7 days</em> and
+        <em>30 days</em> are local calendar days, today included. The request log is kept for 30 days, so 30 days is
+        the longest range. Pick a client, a model or an engine to narrow everything on the page; <em>Show all</em>
+        clears them.
+    </p>
+    <h3>What the figures count</h3>
+    <ul>
+        <li><strong>Requests</strong> are model work: chat, messages, completions, responses, embeddings, images,
+            audio and moderations. Listing models, counting tokens and MCP calls are left out.</li>
+        <li><strong>Renders</strong> are image generations.</li>
+        <li><strong>Unreported</strong> are answered requests whose engine gave no token counts. They are
+            counted, not added as zero.</li>
+        <li><strong>The change</strong> beside a total compares the same span one period earlier: today until now
+            against yesterday until the same time. It shows only when the log goes back to the start of that earlier
+            span, so a new box, a reset log or 30 days show none.</li>
+    </ul>
+    <h3>Heatmap, leaderboards and speed</h3>
+    <p>
+        The heatmap has a row per day and a column per hour. It shows tokens, or requests when there are no tokens
+        (an image engine). The shading is a log scale, so a quiet hour still shows beside a busy one; point at a cell
+        for its figure. The leaderboards list the top 20 clients, models and engines, then <em>Other</em>. Speed is
+        per model, from completed chat requests: time to first token (median, and the 95th percentile from 20
+        requests up), output tokens per second and duration.
+    </p>
+    <h3>How requests ended</h3>
+    <table class="help-table">
+        <thead><tr><th>Outcome</th><th>Means</th></tr></thead>
+        <tbody>
+            <tr><td>Completed</td><td>Answered in full.</td></tr>
+            <tr><td>Cut short</td><td>The client left, or the stream broke, before the end.</td></tr>
+            <tr><td>Failed</td><td>The engine failed, or the gateway answered with a 5xx status.</td></tr>
+            <tr><td>Refused: daily quota</td><td>The client had used its daily token budget.</td></tr>
+            <tr><td>Rejected</td><td>Any other 4xx answer, such as an unknown model.</td></tr>
+            <tr><td>Refused: rate limit</td><td>Turned away before the request log, so counted per client per hour and not part of <em>Requests</em>. Not known per model or engine.</td></tr>
+        </tbody>
+    </table>
+    <h3>Download CSV</h3>
+    <p>
+        One row per local day, client, model and engine, with the columns <code>day</code>, <code>client</code>,
+        <code>model</code>, <code>engine</code>, <code>requests</code>, <code>renders</code>,
+        <code>input_tokens</code>, <code>output_tokens</code>, <code>unreported</code>, <code>failed</code>,
+        <code>refused_quota</code> and <code>refused_rate_limit</code>. Rate-limit refusals have rows of their own.
+        A cell that a spreadsheet would run as a formula starts with <code>'</code>.
+    </p>
+</div>
+
 <!-- System page and alerts -->
 <div class="card help-section" id="help-alerts">
     <h2>System and alerts</h2>
@@ -286,62 +345,78 @@
             <tr><td>Disk</td><td>The startup disk is nearly full. Downloads and logs may fail.</td><td>Delete models you do not use, or free space elsewhere.</td></tr>
             <tr><td>thermal throttling</td><td>The Mac is hot and slows itself down.</td><td>Check that air can flow around it. It ends on its own when the load drops.</td></tr>
             <tr><td>daily token quota</td><td>A client is close to its daily budget, or over it and refused until 00:00 UTC.</td><td>Raise its quota on the <em>Clients</em> page, or let it wait.</td></tr>
-            <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but alerts from this time may be missing from the history.</td><td>Check the disk space and the system log on the <em>Logs</em> page.</td></tr>
+            <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but alerts from this time may be missing from the history.</td><td>Check the disk space and the Gateway log on the <em>Logs</em> page.</td></tr>
         </tbody>
     </table>
 </div>
 
 <!-- Logs -->
-<div class="card help-section">
+<div class="card help-section" id="help-logs">
     <h2>Logs</h2>
     <p>
-        Gateway42 maintains two layers of logs. The Logs page shows the <strong>HTTP request log</strong> —
-        every request to <code>/v1/</code> endpoints, most recent first, paginated 10 entries per page.
-        The <strong>AI interaction log</strong> (prompt and response per completion) is stored per user
-        and accessible via the <em>Export CSV</em> button on each client's row on the Clients page.
+        One card for every log, one at a time: <strong>Requests</strong> (every request to <code>/v1/</code>),
+        <strong>Gateway</strong> (Gateway42's own log), and the log of each engine on this Mac. The
+        <strong>AI interaction log</strong> (prompt and response per completion) is stored per client and downloaded
+        with the <em>Export CSV</em> button on that client's row on the Clients page.
     </p>
     <p>
-        Both tables are pruned automatically: rows older than <code>GW42_LOG_RETENTION_DAYS</code>
-        (default 30) are deleted by a sweep that runs at startup and hourly thereafter. This matters
-        most for the AI interaction log, which holds full prompts and responses — without pruning it
-        grows with traffic and keeps user content indefinitely. Set the variable to <code>0</code> to
-        keep everything.
+        The request log and the AI interaction log are pruned automatically: rows older than
+        <code>GW42_LOG_RETENTION_DAYS</code> (default 30) are deleted by a sweep that runs at startup and hourly
+        thereafter. This matters most for the AI interaction log, which holds full prompts and responses. Set the
+        variable to <code>0</code> to keep everything.
     </p>
 
-    <h3>HTTP Request Log Columns</h3>
+    <h3>Search</h3>
+    <p>
+        Type words to keep the entries that hold all of them; <code>-word</code> leaves out the entries that hold it,
+        as in <code>omlx -health</code>. Case does not matter, and part of a word matches (<code>compl</code> finds
+        <code>/v1/chat/completions</code>). Everything is taken literally, quotes and symbols included. On the request
+        log, a request id such as <code>req_0123456789abcdef</code> finds that request: error messages quote it, and a
+        link with <code>?q=</code> and the id opens it here.
+    </p>
+
+    <h3>Levels</h3>
+    <table class="help-table">
+        <thead><tr><th>Log</th><th>Levels, each showing that level and up</th></tr></thead>
+        <tbody>
+            <tr><td>Requests</td><td><em>All</em>; <em>Problems</em>: a 4xx or 5xx status, cut short, or failed; <em>Failed</em>: a 5xx status or an engine error.</td></tr>
+            <tr><td>Gateway and engines</td><td><em>All</em>, <em>Info and up</em>, <em>Warnings and up</em>, <em>Errors</em>.</td></tr>
+        </tbody>
+    </table>
+    <p>Each level shows how many entries it holds for the current search.</p>
+
+    <h3>Follow</h3>
+    <p>
+        With <em>Follow</em> on, the log reloads every 3 seconds. Going to a page past the first turns it off, so new
+        entries do not push the page along. Requests and the Gateway log show 25 entries a page.
+    </p>
+
+    <h3>Request log columns</h3>
     <table class="help-table">
         <thead><tr><th>Column</th><th>Description</th></tr></thead>
         <tbody>
             <tr><td>Time</td><td>UTC timestamp of the request.</td></tr>
             <tr><td>Client</td><td>Name of the client whose API key was used.</td></tr>
             <tr><td>IP</td><td>Client IP address.</td></tr>
-            <tr><td>Method</td><td>HTTP method (e.g. <code>POST</code>, <code>GET</code>).</td></tr>
-            <tr><td>Path</td><td>Request path (e.g. <code>/v1/chat/completions</code>).</td></tr>
+            <tr><td>Method, Path</td><td>The HTTP method and path (e.g. <code>POST /v1/chat/completions</code>).</td></tr>
+            <tr><td>Model, Engine</td><td>The model that served the request and the engine it ran on.</td></tr>
             <tr><td>Status</td><td>HTTP response status code. Color-coded: green for 2xx, amber for 4xx, red for 5xx.</td></tr>
+            <tr><td>Time, Tokens</td><td>How long the request took, and its input and output tokens.</td></tr>
         </tbody>
     </table>
+    <p>Click a row for its request id, time to first token, outcome, engine error and user agent.</p>
 
-    <h3>Search</h3>
-    <p>
-        The search field filters logs by username, path, or IP address. Results update on
-        submission. Click <em>Clear</em> to reset the filter.
-    </p>
-
-    <h3>Auto-refresh</h3>
-    <p>
-        The auto-refresh dropdown polls the server in the background and updates the log table in place
-        without a full page reload. Options: Off, 5 s, 10 s, 30 s, 60 s.
-    </p>
-
-    <h3>Export CSV</h3>
-    <p>
-        Downloads <strong>all</strong> HTTP request log entries (not just the current page) as a CSV file with columns:
-        <code>id</code>, <code>timestamp</code>, <code>method</code>, <code>path</code>,
-        <code>client_ip</code>, <code>client_name</code>, <code>status_code</code>.
-    </p>
-
-    <h3>Reset System</h3>
-    <p>Same as the Reset System action on the Dashboard — clears all logs. Requires confirmation.</p>
+    <h3>Each log's buttons</h3>
+    <ul>
+        <li><strong>Requests</strong>: <em>Export CSV</em> downloads the whole request log, every column. <em>Reset
+            System</em> is the Dashboard's action: it clears all logs, after a confirmation.</li>
+        <li><strong>Gateway</strong>: <em>Export CSV</em> downloads what the search and level show. <em>Clear</em> empties
+            it, after a confirmation. It holds the last 500 entries, and only their messages; the full records are in
+            <code>LOG_FILE</code>.</li>
+        <li><strong>An engine</strong>: <em>Repeated problems</em> shows each warning or error once, with how often and
+            when it came, and what to do about it when Gateway42 knows. <em>Download</em> is the whole current log.
+            Status checks are left out and keys are masked.</li>
+    </ul>
 </div>
 
 <!-- API Usage -->

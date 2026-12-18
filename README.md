@@ -15,7 +15,7 @@ Gateway42. sits between your users and your AI inference backends, exposing an *
 - [API reference](#api-reference) · [Claude Code / Anthropic API](#claude-code--anthropic-messages-api) · [Parameters](#parameters) · [Streaming](#streaming) · [Error codes](#error-codes)
 - [Rate limiting](#rate-limiting) · [Token quotas](#token-quotas) · [Concurrency and load shedding](#concurrency-and-load-shedding)
 - [Observability](#observability) · [Security model](#security-model) · [Storage and data handling](#storage-and-data-handling)
-- [Admin dashboard](#admin-dashboard) · [Daily check and alerts](#daily-check-and-alerts) · [Audit logs](#audit-logs)
+- [Admin dashboard](#admin-dashboard) · [Daily check and alerts](#daily-check-and-alerts) · [Usage page](#usage-page) · [Audit logs](#audit-logs) · [Logs page](#logs-page)
 - [Configuration](#configuration) · [Timeouts and limits](#timeouts-and-limits)
 - [Development](#development) · [Known design constraints](#known-design-constraints)
 
@@ -215,7 +215,8 @@ translation. On top of that the gateway uses oMLX's own API for:
   yesterday, 7, 30 or 90 days, or this month — requests, tokens, cache hits and speed, a leaderboard
   by model with each model's share and the tokens gateway42 relayed for it in the same window, tokens
   by hour, and a daily history. oMLX counts everything it served, including requests that did not go
-  through the gateway. Reads `/admin/api/usage`; needs usage statistics turned on in oMLX.
+  through the gateway. Reads `/admin/api/usage`; needs usage statistics turned on in oMLX. What went
+  through gateway42 is on the [Usage page](#usage-page), linked from the tab.
 - **Live load and memory** on the engine's **Overview** tab (`/admin/engines`):
   server state and version, active and waiting requests, generation/prefill tok/s and cache hit
   rate (averages since the server started), model memory against the ceiling with oMLX's soft and
@@ -243,10 +244,11 @@ translation. On top of that the gateway uses oMLX's own API for:
   pid, port, plist and log; **Start / Stop / Restart** in the engine's header, each waiting up to a
   minute for oMLX to answer or go quiet. Restart and Stop ask first and say what they take away: the
   requests that fail, the models that leave memory, how long loading them again takes, and whether
-  oMLX comes back by itself. Below that the models folder and how full its volume is, and the tail of
-  `~/.omlx/logs/server.log`, filtered by level and text, with anything shaped like a key masked.
-  **Repeated problems** shows each warning or error once, with how often it came, when, and what to do
-  about the ones gateway42 knows. gateway42 runs these as its own user, so it needs no extra rights.
+  oMLX comes back by itself. Below that the models folder and how full its volume is, and the last 20
+  entries of `~/.omlx/logs/server.log` at info and up, with anything shaped like a key masked. The
+  whole log, with levels, search and **Repeated problems** (each warning or error once, with how often
+  it came, when, and what to do about the ones gateway42 knows), is on the [Logs page](#logs-page).
+  gateway42 runs these as its own user, so it needs no extra rights.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
@@ -269,7 +271,7 @@ request log), so its log carries one status line per read:
   use, cache and peak, each "not available" when mfluxible does not report it; and today's renders
   through gateway42, with failures and the average time.
 - **Usage**: *Renders through gateway42* over the last 30 days — totals, then a table per day and per
-  client.
+  client, and a link to all of this engine's traffic on the [Usage page](#usage-page).
 - **Models**: every model mfluxible supports, the one it runs, and for each model saved on this Mac
   (`<model_dir>/<key>-q<bits>/`, complete when it holds
   `transformer/model.safetensors.index.json`) its size and **Switch**. A model that is not saved here
@@ -659,6 +661,10 @@ over its limit is turned away before it reaches a handler, whatever it is callin
 - Because buckets are per-process, running several instances behind a load balancer multiplies the
   effective limit by the instance count
 - Default for new users is set by the `DEFAULT_RATE_LIMIT` environment variable
+- A refused request never reaches the request log (the limit runs before it). Refusals are counted
+  instead, per client per hour, held in memory and written every 5 seconds, and the
+  [Usage page](#usage-page) shows them. A client hammering at its limit adds one row an hour, not one
+  per refusal
 
 
 ## Token quotas
@@ -669,7 +675,9 @@ they use it — which is what protects the operator from a user, or a buggy agen
 through all inference capacity over a long period. The two complement each other: the rate limit
 protects the hardware from bursts, the quota protects the operator from sustained burn.
 
-- Per-user, per-day: the budget resets at UTC midnight
+- Per-user, per-day: the budget resets at UTC midnight. The dashboard's quota panel says what time
+  that is on the box, because every other day in the console (the Usage page, mfluxible's renders)
+  starts at local midnight
 - Input + output tokens combined, summed over the two completion paths — `/v1/chat/completions`
   and `/v1/messages` — so a client that only calls the Anthropic routes is gated too
 - `0` means unlimited, the default for every user; quotas are opt-in
@@ -800,9 +808,10 @@ Streaming completions carry usage too: the gateway asks the engine for it with
 
 ### Application logs
 
-Structured `slog` output goes to stderr, to `LOG_FILE`, and to an in-memory ring buffer that the admin **System
-Logs** page renders, so recent application logs are readable without shell access. They can be
-exported from that page.
+Structured `slog` output goes to stderr, to `LOG_FILE`, and to an in-memory ring buffer that the
+**Gateway** source of the [Logs page](#logs-page) renders, so recent application logs are readable
+without shell access. They can be exported from there. The buffer keeps each record's message, not its
+attributes: the full record is in `LOG_FILE`.
 
 
 ## Security model
@@ -938,15 +947,16 @@ What the panel is careful to say:
 - **`unreported` is not the same as free.** A completion whose engine returned no usage is
   indistinguishable in storage from one that genuinely cost nothing, so those requests are counted
   separately rather than folded into a zero. A client showing `27 unreported` means the numbers are
-  missing, not that the traffic was cheap.
+  missing, not that the traffic was cheap. Only answered requests (status below 400) count: a request
+  that failed or was refused generated nothing, and the Usage page counts it as failed or refused.
 - **A deleted client keeps its history.** Client names are copied onto each log row when it is
   written, so usage from last week does not disappear when the client is removed — those rows carry a
   `DELETED` badge instead of silently vanishing.
 - **Counts only include completions.** `/v1/models` and `/v1/messages/count_tokens` are logged too,
   but they always carry zero tokens, so including them would make a client that merely polls the model
   list look like a heavy free user.
-- **Token figures are abbreviated to three significant figures** (`1.28M`). The exact numbers are one
-  click away in the request log; the panel's job is proportion.
+- **Token figures are abbreviated to three significant figures** (`1.28M`). The panel's job is
+  proportion; *More on the Usage page* opens the same window on the [Usage page](#usage-page).
 
 If the aggregate query fails, the card says so and the rest of the dashboard still renders — engine
 health is the operational signal here, and it should not be lost to a failed report.
@@ -961,7 +971,41 @@ all.
 The budget is set from the **Token quota** column of the client table: type a number and click
 *Set*; leaving the field blank or entering `0` clears it back to unlimited. The used figure is the
 same request-log total the Token usage by client panel reads, summed over the current UTC day — one
-aggregate, no second counter.
+aggregate, no second counter. The panel names the local time at which that UTC day starts.
+
+### Usage page
+
+*Traffic through gateway42* (`/admin/usage`, in the sidebar after Engines): what went through the
+gateway, as opposed to oMLX's own per-model history on an engine's **Usage** tab. It reads only the
+database, never an engine.
+
+- **Periods**: today (since local midnight), the last 24 hours, the last 7 days and the last 30 days
+  (local calendar days, today included). The request log is pruned after `GW42_LOG_RETENTION_DAYS`
+  (default 30), so 30 days is the longest range. **Filters**: client, model and engine.
+- **What counts as a request**: model work only — `/v1/chat/completions`, `/v1/messages`,
+  `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, the three
+  `/v1/audio/*` routes and `/v1/moderations`. `/v1/models`, token counting and MCP calls are left out.
+  **Renders** are image generations. **Unreported** is the dashboard's rule above.
+- **The change** beside each total compares the same span one period earlier (today until now against
+  yesterday until the same time). It is shown only when the log reaches back to the start of that
+  earlier span: a fresh box, a reset log or the 30-day view show no change rather than a guess.
+- **The heatmap** has a row per day and a column per hour. It measures tokens, or requests when the
+  selection has none (an image engine). The shading is a log scale, so a quiet hour still shows beside
+  a busy one; each cell's tooltip has the figure. Hours outside the period, and an hour a clock change
+  skips, are blank.
+- **Leaderboards** for clients, models and engines (the top 20, then *Other*). A client's *Refused*
+  adds its quota refusals and its rate-limit refusals.
+- **Speed**, per model, from completed chat requests: time to first token (median and 95th percentile,
+  the latter from 20 requests up), output tokens per second (median) and duration.
+- **How requests ended**: completed; cut short (the client left or the stream broke); failed (the
+  engine failed, or a status of 500 and up); refused by the daily quota; rejected (any other status of
+  400 and up); and refused by the rate limit. The last is counted per client per hour, so it is not
+  part of *Requests* and is not known per model or engine.
+- **Download CSV** gives one row per local day, client, model and engine: `day`, `client`, `model`,
+  `engine`, `requests`, `renders`, `input_tokens`, `output_tokens`, `unreported`, `failed`,
+  `refused_quota`, `refused_rate_limit`. Rate-limit refusals have their own rows (empty model and
+  engine) when no model or engine filter is set. A cell that starts with `=`, `+`, `-`, `@`, a tab or a
+  carriage return gets a leading `'`, so a spreadsheet never runs a model name as a formula.
 
 ### Engine Management (Engines & Models page)
 
@@ -1030,12 +1074,7 @@ Gateway42. maintains two layers of logs:
 Note that the request log covers `/v1/` only. Admin page views are not recorded there — they appear
 in the application log instead.
 
-On the Logs page:
-- Search by username, path, or IP address. Matching is **substring**, not whole-word, so `192.168`
-  finds a subnet and `compl` finds `/v1/chat/completions`. This is backed by an FTS5 trigram index;
-  on a SQLite build without FTS5 it falls back to `LIKE` with the same results and less speed.
-- Auto-refresh: Off / 5s / 10s / 30s / 60s
-- Export all HTTP request log entries as CSV (`id`, `timestamp`, `method`, `path`, `client_ip`, `client_name`, `status_code`)
+The request log is one of the sources on the [Logs page](#logs-page).
 
 **Both logs are written asynchronously.** Entries are queued and committed in batches, which keeps
 logging off the request's critical path — but it also means a log write is not synchronous with the
@@ -1051,10 +1090,35 @@ used for authentication or rate-limit identity.
 Request logs:  
 <img width="1554" height="535" alt="Image" src="https://github.com/user-attachments/assets/f25e6fc7-ca3c-42b2-b5ae-bc370a4652c5" />
 
-System Logs:  
-<img width="1555" height="901" alt="Image" src="https://github.com/user-attachments/assets/ce8cc6ab-9ba6-4b22-921f-075e67ad736a" />
-
 **Retention** — both tables are pruned automatically. Rows older than `GW42_LOG_RETENTION_DAYS` (default 30) are deleted by a sweep that runs at startup and hourly thereafter. This matters most for the AI interaction log, which holds full prompts and responses: without it that table grows with traffic and keeps user content forever. Set the variable to `0` to disable pruning and keep everything.
+
+### Logs page
+
+One card for every log (`/admin/logs`), one log at a time. The sources are **Requests**, **Gateway**
+(gateway42's own application log), then each engine whose log is on this Mac (oMLX's server log,
+mfluxible's log), in the engine list's order. The source, the filter and the level stay in the
+address, so a reload, or a link with `?q=req_…`, lands on the same view.
+
+- **Search**: words are ANDed and `-word` excludes (`omlx -health`). Matching ignores case and is a
+  substring, so `192.168` finds a subnet and `compl` finds `/v1/chat/completions`. Anything typed is
+  literal text: quotes, `%`, `_` and FTS words such as `OR` or `NEAR` match only themselves. On the
+  request log a request id (`req_` and 16 hex digits, as error messages quote it) finds that request;
+  other words look in the client, path, IP, model and engine. Words of three characters or more use the
+  FTS5 trigram index, shorter ones (and every word on a SQLite build without FTS5) a `LIKE`.
+- **Levels** are floors, each with its count for the current search. Requests: *All*, *Problems*
+  (status 400 and up, cut short, or failed), *Failed* (status 500 and up, or an engine error). The
+  gateway and engine logs: *All*, *Info and up*, *Warnings and up*, *Errors*. The default is info.
+- **Follow** reloads every 3 seconds, and turns itself off on a page past the first, where new rows
+  would push the page along. The request and gateway logs show 25 rows a page.
+- **Requests**: click a row for its details (request id, model asked for and served, engine, time to
+  first token, tokens, outcome, engine error). *Export CSV* downloads the whole request log with every
+  column; *Reset System* is below.
+- **Gateway**: *Export CSV* downloads what the filter and level show; *Clear* empties the in-memory
+  buffer (the last 500 entries).
+- **An engine**: *Repeated problems* shows each warning or error once, with how often and when it came
+  and what to do; *Download* is the whole current log. Status checks are left out and keys are masked.
+  The engine's **Host & logs** tab keeps the last 20 entries at info and up, with Follow and Download,
+  and links here.
 
 ### Reset System
 
@@ -1228,7 +1292,7 @@ there is no shared package state, and each package's tests sit beside its code.
 | `internal/reqlog` | The per-request detail collector handlers fill and the request log reads. |
 | `internal/httpx` | The shared status recorder, panic recovery and client-IP resolution. |
 | `internal/metrics` | Prometheus collectors, the path bucketer and the `/metrics` handler. |
-| `internal/logging` | The `slog` handler chain and the in-memory buffer behind the System Logs page. |
+| `internal/logging` | The `slog` handler chain and the in-memory buffer behind the Logs page's Gateway source. |
 | `internal/ratelimit` | Per-user token buckets. |
 | `internal/wire` | Typed structs for the response bodies Gateway42 authors. |
 
