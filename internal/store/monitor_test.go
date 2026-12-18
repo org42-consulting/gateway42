@@ -411,3 +411,22 @@ func TestModelSpeedsNeedThreeRequests(t *testing.T) {
 		t.Errorf("speeds = %+v, %v; want none", got, err)
 	}
 }
+
+func TestAddTimelineNote(t *testing.T) {
+	withTestDB(t)
+	if err := st.AddTimelineNote("engine_recognised", "engine:3", "a note", monBase); err != nil {
+		t.Fatalf("AddTimelineNote: %v", err)
+	}
+	if open, _ := st.OpenAlertEvents(); len(open) != 0 {
+		t.Errorf("open events = %v, want none", open)
+	}
+	got, err := st.AlertEvents(AlertQuery{From: monBase.Add(-time.Minute)})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("AlertEvents = %v, %v", got, err)
+	}
+	e := got[0]
+	if e.Key != "engine_recognised" || e.Subject != "engine:3" || e.Severity != "info" || e.Peak != "info" ||
+		e.Text != "a note" || !e.StartedAt.Equal(monBase) || !e.ClearedAt.Equal(monBase) || e.Ended != EndedCleared {
+		t.Errorf("note = %+v", e)
+	}
+}

@@ -2,7 +2,9 @@ package monitor
 
 import (
 	"context"
+	"log/slog"
 	"os"
+	"time"
 
 	"gateway42/internal/engine"
 	"gateway42/internal/host"
@@ -42,6 +44,11 @@ func NewSources(reg *engine.Registry, cache *omlx.Cache, runner host.Runner, st 
 				// The tick ran out of time: whatever Read had is not this
 				// tick's reading.
 				return unknownReading("")
+			}
+			if ok, err := recognize(reg, st, c, o, time.Now()); err != nil {
+				slog.Warn("engine recognition failed", "engine", c.ID, "err", err)
+			} else if ok {
+				cache.Invalidate(c.ID) // the next read uses the mfluxible reader
 			}
 			return fromOverview(o)
 		},

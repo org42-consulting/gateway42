@@ -126,6 +126,13 @@ func unixOrNull(t time.Time) any {
 	return t.Unix()
 }
 
+// AddTimelineNote adds a line to the timeline: an info event that starts and
+// ends at once.
+func (s *Store) AddTimelineNote(key, subject, text string, at time.Time) error {
+	return s.SaveTick(nil, nil, AlertDiff{Opened: []AlertEvent{{Key: key, Subject: subject, Severity: "info",
+		Peak: "info", Text: text, StartedAt: at, ClearedAt: at, Ended: EndedCleared}}})
+}
+
 // SaveTick writes one tick in a single transaction: the samples, then the
 // opened, updated and closed events. An Updated or Closed event that matches
 // no open row is an error, and nothing of the tick is kept.
