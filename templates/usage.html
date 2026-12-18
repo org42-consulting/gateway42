@@ -1,0 +1,136 @@
+{{define "content"}}
+
+{{range .Flashes}}
+<div class="flash flash-{{.Category}}">{{.Message}}</div>
+{{end}}
+
+<section class="dash-head">
+    <div class="dash-head-text">
+        <h1 class="page-title">Traffic through gateway42</h1>
+        <p class="dash-lede">What clients sent through gateway42, from its own request log. Each oMLX engine's own count is on its Usage tab.</p>
+    </div>
+</section>
+
+<section class="card usage-filters" aria-label="What to show">
+    <nav class="pagination" aria-label="Period">
+        {{range .Periods}}<a href="{{.Href}}" class="page-btn{{if .Current}} is-current{{end}}" data-period="{{.Key}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+    </nav>
+    <form method="get" action="/admin/usage" class="sys-filter" id="usage-filter">
+        <input type="hidden" name="period" value="{{.Filter.Period}}">
+        <label for="usage-client">Client</label>
+        <select id="usage-client" name="client" class="select-md">
+            <option value="">Every client</option>
+            {{range .Clients}}<option value="{{.}}"{{if eq . $.Filter.Scope.Client}} selected{{end}}>{{.}}</option>
+            {{end}}
+        </select>
+        <label for="usage-model">Model</label>
+        <select id="usage-model" name="model" class="select-md">
+            <option value="">Every model</option>
+            {{range .Models}}<option value="{{.}}"{{if eq . $.Filter.Scope.Model}} selected{{end}}>{{.}}</option>
+            {{end}}
+        </select>
+        <label for="usage-engine">Engine</label>
+        <select id="usage-engine" name="engine" class="select-md">
+            <option value="">Every engine</option>
+            {{range .Engines}}<option value="{{.}}"{{if eq . $.Filter.Scope.Engine}} selected{{end}}>{{.}}</option>
+            {{end}}
+        </select>
+        <button class="btn btn-outline btn-small usage-show" type="submit">Show</button>
+        {{if or .Filter.Scope.Client .Filter.Scope.Model .Filter.Scope.Engine}}<a class="btn btn-text btn-small" href="/admin/usage?period={{.Filter.Period}}">Show all</a>{{end}}
+        <a class="btn btn-outline btn-small" href="{{.CSVHref}}" download>Download CSV</a>
+    </form>
+    <p class="text-hint wraps">{{.Range}} · days start at midnight on this Mac · the request log keeps 30 days</p>
+</section>
+
+{{if .Err}}
+<section class="card card-mt"><p class="ml-err">{{.Err}}</p></section>
+{{else if .Empty}}
+<section class="card card-mt"><p class="section-desc flush">Nothing went through gateway42 in this period.</p></section>
+{{else}}
+<section class="card card-mt" aria-labelledby="usage-totals-h">
+    <h2 id="usage-totals-h">Totals</h2>
+    <div class="hl-tiles">
+        {{range .Tiles}}<div class="hl-tile"><span class="ov-label">{{.Label}}</span><span class="ov-value">{{.Value}}</span>{{with .Change}}<span class="usage-change">{{.}}</span>{{end}}{{with .Hint}}<span class="text-hint">{{.}}</span>{{end}}</div>
+        {{end}}
+    </div>
+    <p class="section-desc flush">{{.Compare}}</p>
+</section>
+
+<section class="card card-mt" aria-labelledby="usage-heat-h">
+    <h2 id="usage-heat-h">When</h2>
+    <div class="scroll-x">
+    <table class="usage-heat">
+        <caption class="sr-only">{{.Heat.Measure}} per hour, per day</caption>
+        <thead><tr><th scope="col"><span class="sr-only">Day</span></th>{{range .Heat.Hours}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+        <tbody>
+            {{range .Heat.Rows}}<tr><th scope="row" class="hm-day">{{.Day}}</th>{{range .Cells}}<td class="{{.Class}}"{{with .Title}} title="{{.}}"{{end}}></td>{{end}}</tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div>
+    {{with .Heat.Legend}}<p class="usage-legend"><span class="hm-scale" aria-hidden="true"><span class="hm-0"></span><span class="hm-1"></span><span class="hm-2"></span><span class="hm-3"></span><span class="hm-4"></span><span class="hm-5"></span><span class="hm-6"></span><span class="hm-7"></span></span> <span class="text-hint">{{.}}</span></p>{{end}}
+</section>
+
+<div class="usage-boards">
+    <section class="card" aria-labelledby="usage-clients-h"><h2 id="usage-clients-h">Clients</h2>{{template "usage-leaders" .ByClient}}</section>
+    <section class="card" aria-labelledby="usage-models-h"><h2 id="usage-models-h">Models</h2>{{template "usage-leaders" .ByModel}}</section>
+    <section class="card" aria-labelledby="usage-engines-h"><h2 id="usage-engines-h">Engines</h2>{{template "usage-leaders" .ByEngine}}</section>
+</div>
+
+<section class="card card-mt" aria-labelledby="usage-speed-h">
+    <h2 id="usage-speed-h">Speed</h2>
+    {{if .Speed}}
+    <div class="table-wrap"><div class="scroll-x">
+    <table class="data-table">
+        <thead><tr><th>Model</th><th class="col-90">Requests</th><th class="col-110">First token, median</th><th class="col-110">First token, p95</th><th class="col-110">Output tok/s, median</th><th class="col-110">Duration, median</th><th class="col-110">Duration, p95</th></tr></thead>
+        <tbody>
+            {{range .Speed}}<tr><td class="usage-name">{{.Model}}</td><td class="usage-num">{{.N}}</td><td class="usage-num">{{.TTFT50}}</td><td class="usage-num">{{.TTFT95}}</td><td class="usage-num is-lead">{{.TPS50}}</td><td class="usage-num">{{.Dur50}}</td><td class="usage-num">{{.Dur95}}</td></tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div></div>
+    <p class="section-desc flush">Completed text requests only. Output speed counts from the first token; p95 shows from 20 requests.</p>
+    {{else}}<p class="text-hint">No completed text requests in this period.</p>{{end}}
+</section>
+
+<section class="card card-mt" aria-labelledby="usage-outcomes-h">
+    <h2 id="usage-outcomes-h">How requests ended</h2>
+    <div class="table-wrap">
+    <table class="data-table usage-outcomes">
+        <tbody>
+            {{range .Outcomes}}<tr><th scope="row">{{.Label}}{{with .Note}} <span class="text-hint">{{.}}</span>{{end}}</th><td class="usage-num">{{.N}}</td><td class="usage-num">{{.Share}}</td></tr>
+            {{end}}
+        </tbody>
+    </table>
+    </div>
+</section>
+{{end}}
+
+{{end}}
+
+{{define "usage-leaders"}}{{if .}}
+<div class="table-wrap"><div class="scroll-x">
+<table class="data-table usage-board">
+    <thead><tr><th>Name</th><th class="col-80">Requests</th><th class="col-80">Input</th><th class="col-80">Output</th><th class="col-80">Renders</th><th class="col-80">Failed</th><th class="col-80">Refused</th><th class="usage-share"><span class="sr-only">Share</span></th></tr></thead>
+    <tbody>
+        {{range .}}<tr><td class="usage-name">{{.Name}}</td><td class="usage-num">{{humanNum .Requests}}</td><td class="usage-num">{{humanNum64 .In}}</td><td class="usage-num">{{humanNum64 .Out}}</td><td class="usage-num">{{humanNum .Renders}}</td><td class="usage-num">{{humanNum .Failed}}</td><td class="usage-num">{{humanNum .Refused}}</td><td class="usage-share"><span class="usage-bar"><span class="usage-bar-fill {{.Bar}}"></span></span></td></tr>
+        {{end}}
+    </tbody>
+</table>
+</div></div>
+{{else}}<p class="text-hint">None in this period.</p>{{end}}{{end}}
+
+{{define "scripts"}}
+<script>
+// The filters show their choice at once; the Show button is for no script.
+(function () {
+    const form = document.getElementById('usage-filter');
+    if (!form) return;
+    form.querySelectorAll('select').forEach(function (s) {
+        s.addEventListener('change', function () { form.submit(); });
+    });
+    const show = form.querySelector('.usage-show');
+    if (show) show.hidden = true;
+})();
+</script>
+{{end}}

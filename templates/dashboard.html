@@ -22,7 +22,7 @@
             <a href="/admin/panel?usage=7d" class="page-btn{{if eq .Window "7d"}} is-current{{end}}">7 days</a>
             <a href="/admin/panel?usage=30d" class="page-btn{{if eq .Window "30d"}} is-current{{end}}">30 days</a>
         </div>
-        <p class="section-desc flush toolbar-right">Last {{.WindowLabel}} of chat traffic, by client and model.</p>
+        <p class="section-desc flush toolbar-right">Last {{.WindowLabel}} of chat traffic, by client and model. <a href="/admin/usage?period={{.Window}}">More on the Usage page</a></p>
     </div>
     <div class="table-wrap">
         <div class="scroll-x">
@@ -105,7 +105,7 @@
 {{if .QuotaRows}}
 <div class="card card-mt">
     <h2>Token Quotas</h2>
-    <p class="section-desc flush">Daily token budget per client, reset at UTC midnight. Clients without a budget are unlimited and not listed.</p>
+    <p class="section-desc flush">Daily token budget per client. Clients without a budget are unlimited and not listed. A day's quota runs from midnight UTC, which is {{.QuotaResetLocal}} here.</p>
     <div class="table-wrap">
         <div class="scroll-x">
             <table class="data-table">

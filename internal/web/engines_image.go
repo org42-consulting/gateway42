@@ -149,6 +149,7 @@ type RenderUsage struct {
 	Avg             string // "8.4 s"; "—" when none succeeded
 	Days, Clients   RenderTable
 	Err             string // the request log could not be read
+	Engine          string // the engine's name, for the link to the Usage page
 }
 
 // RenderTable is the per-day or the per-client table.
@@ -168,7 +169,7 @@ type RenderRow struct {
 func (ws *Server) renderUsage(name string, now time.Time) *RenderUsage {
 	y, m, d := now.Date()
 	since := time.Date(y, m, d-(renderDays-1), 0, 0, 0, 0, now.Location())
-	u := &RenderUsage{Days: RenderTable{Head: "Day"}, Clients: RenderTable{Head: "Client"}}
+	u := &RenderUsage{Days: RenderTable{Head: "Day"}, Clients: RenderTable{Head: "Client"}, Engine: name}
 	total, err := ws.store.RenderStats(name, since)
 	var days []store.RenderDay
 	var clients []store.RenderClient

@@ -16,6 +16,7 @@ import (
 
 // UsageView is the Usage tab's data.
 type UsageView struct {
+	Engine       string // the engine's name, for the link to the Usage page
 	Range        string
 	Ranges       []string
 	U            *omlx.Usage
@@ -173,6 +174,9 @@ func (ws *Server) handleUsageTab(w http.ResponseWriter, r *http.Request) {
 	// handleUsageFragment, so a slow oMLX never holds up the page.
 	if data.Selected != 0 && ws.engines.OMLXEngine(data.Selected) != nil {
 		data.Usage = &UsageView{Range: omlx.NormalizeRange(r.URL.Query().Get("range")), Ranges: omlx.UsageRanges}
+		if a := ws.engineAdapter(data.Selected); a != nil {
+			data.Usage.Engine = a.Config().Name
+		}
 	}
 	// An image engine's figures are gateway42's own request log: quick to
 	// read, so they come with the page.

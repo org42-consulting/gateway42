@@ -578,6 +578,7 @@
         {{range .Ranges}}<a class="chip-link{{if eq . $.Usage.Range}} active{{end}}" href="?engine={{$.Selected}}&amp;range={{.}}"{{if eq . $.Usage.Range}} aria-current="true"{{end}}>{{.}}</a>{{end}}
     </nav>
     <div id="usage-body" data-engine-id="{{$.Selected}}" data-range="{{.Range}}" aria-busy="true"><p class="text-hint">Loading usage…</p></div>
+    <p class="text-hint wraps">This is oMLX's own count. What went through gateway42 is on the <a href="/admin/usage?period=30d&amp;engine={{.Engine}}">Usage page</a>.</p>
 </div>
 {{end}}
 {{end}}
@@ -597,7 +598,7 @@
         <div class="ov-stat" role="listitem"><span class="ov-label">Average</span><span class="ov-value">{{.Avg}}</span></div>
     </div>
     {{end}}
-    <p class="text-hint wraps">Image requests gateway42 passed to this engine in the last 30 days, as long as its request log keeps them.</p>
+    <p class="text-hint wraps">Image requests gateway42 passed to this engine in the last 30 days, as long as its request log keeps them. <a href="/admin/usage?period=30d&amp;engine={{.Engine}}">All of this engine's traffic on the Usage page</a></p>
 </section>
 {{if .Renders}}
 <section class="card" aria-labelledby="ru-days-h">

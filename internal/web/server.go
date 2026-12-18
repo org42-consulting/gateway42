@@ -246,6 +246,8 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/settings", ws.handleSaveModelSettings).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/models/settings/reset", ws.handleResetModelSettings).Methods("POST")
 	r.HandleFunc("/admin/system", ws.handleSystemPage).Methods("GET")
+	r.HandleFunc("/admin/usage", ws.handleUsagePage).Methods("GET")
+	r.HandleFunc("/admin/usage.csv", ws.handleUsageCSV).Methods("GET")
 	r.HandleFunc("/admin/settings-page", ws.handleAdminSettingsPage).Methods("GET")
 	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")

@@ -173,7 +173,8 @@ func (ws *Server) handleAdminPanel(w http.ResponseWriter, r *http.Request) {
 		// database (the store's migration adds users.quota_daily_tokens at
 		// startup), so the panel stays empty instead of the dashboard
 		// erroring.
-		QuotaRows: ws.buildQuotaRows(users),
+		QuotaRows:       ws.buildQuotaRows(users),
+		QuotaResetLocal: quotaResetLocal(now, time.Local),
 	})
 }
 

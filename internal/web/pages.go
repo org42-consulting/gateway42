@@ -49,6 +49,9 @@ type DashboardData struct {
 	// quotas set, which is what the template's {{if .QuotaRows}} tests to hide
 	// the whole panel. Populated by buildQuotaRows in the admin handler.
 	QuotaRows []QuotaRow
+	// QuotaResetLocal is the local clock time of midnight UTC, when the
+	// quota day starts again; the Usage page's days start at local midnight.
+	QuotaResetLocal string
 	// Usage is nil when the aggregate could not be read. The rest of the page
 	// still renders: a usage query failing should not blank the daily check.
 	Usage *UsagePanel
@@ -189,6 +192,7 @@ func engineEndpoint(cfg engine.Config) string {
 var templateFuncs = template.FuncMap{
 	"hasPrefix":   strings.HasPrefix,
 	"humanNum":    humanNum,
+	"humanNum64":  humanNum64,
 	"bytes":       engine.FormatBytes,
 	"engineKinds": engine.Kinds,
 	"dur":         humanDuration,
@@ -199,7 +203,7 @@ var templateFuncs = template.FuncMap{
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.
-var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines", "system"}
+var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines", "system", "usage"}
 
 // assetFS returns the tree holding templates/ and static/: the checkout on
 // disk in dev mode, else the copy embedded in the binary.

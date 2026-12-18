@@ -297,15 +297,20 @@ func buildUsagePage(in usageInput) UsagePage {
 func usageRefusals(in usageInput) map[string]int {
 	out := map[string]int{}
 	for _, r := range in.Refused {
-		if !r.Hour.Add(time.Hour).After(in.Span.From) || !r.Hour.Before(in.Span.To) {
-			continue
+		if refusalInSpan(r, in) {
+			out[r.Client] += r.N
 		}
-		if in.Filter.Scope.Client != "" && r.Client != in.Filter.Scope.Client {
-			continue
-		}
-		out[r.Client] += r.N
 	}
 	return out
+}
+
+// refusalInSpan says whether a refusal hour overlaps the period and is within
+// the client scope.
+func refusalInSpan(r store.RefusalHour, in usageInput) bool {
+	if !r.Hour.Add(time.Hour).After(in.Span.From) || !r.Hour.Before(in.Span.To) {
+		return false
+	}
+	return in.Filter.Scope.Client == "" || r.Client == in.Filter.Scope.Client
 }
 
 // usageOptions lists the clients, models and engines seen in either span, with
