@@ -251,6 +251,12 @@ func (s *Store) createSchema() error {
 			cleared_at INTEGER,
 			ended      TEXT NOT NULL DEFAULT ''
 		)`,
+		`CREATE TABLE IF NOT EXISTS rate_limited(
+			hour      TEXT NOT NULL,
+			user_name TEXT NOT NULL,
+			n         INTEGER NOT NULL,
+			PRIMARY KEY(hour, user_name)
+		)`,
 		`CREATE INDEX IF NOT EXISTS idx_alert_events_started ON alert_events(started_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_alert_events_cleared ON alert_events(cleared_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_logs_user_id ON logs(user_id)`,
@@ -1081,9 +1087,13 @@ func (s *Store) ResetSystem() error {
 	if _, err := tx.Exec("DELETE FROM request_logs"); err != nil {
 		return fmt.Errorf("clear request logs: %w", err)
 	}
+	if _, err := tx.Exec("DELETE FROM rate_limited"); err != nil {
+		return fmt.Errorf("clear rate-limit refusals: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.clearRefusals()
 
 	// Rate-limit state lives in memory (internal/ratelimit), not in a table, so
 	// clearing it is a separate step from the DELETEs above.
@@ -1147,6 +1157,11 @@ func (s *Store) PruneLogs() (logsDeleted, requestsDeleted int64, err error) {
 				break
 			}
 		}
+	}
+	// Refusal counts follow the request log's retention; one row per client
+	// per hour, so a single statement is small.
+	if _, err := s.w.Exec(`DELETE FROM rate_limited WHERE hour < ?`, cutoff); err != nil {
+		return logsDeleted, requestsDeleted, fmt.Errorf("prune rate_limited: %w", err)
 	}
 	return logsDeleted, requestsDeleted, nil
 }

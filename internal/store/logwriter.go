@@ -294,12 +294,17 @@ func (s *Store) runRequestWriter(ctx context.Context) {
 	}
 }
 
-// StartLogWriters launches the two writer goroutines. They terminate when
-// ctx is cancelled. The returned function blocks until both have drained.
+// refusalFlushInterval is how often the rate-limit refusal counts are written.
+const refusalFlushInterval = 5 * time.Second
+
+// StartLogWriters launches the two writer goroutines and the rate-limit
+// refusal flusher. They terminate when ctx is cancelled. The returned function
+// blocks until all three have drained.
 func (s *Store) StartLogWriters(ctx context.Context) (waitDone func()) {
-	done := make(chan struct{}, 2)
+	done := make(chan struct{}, 3)
 	go func() { s.runInteractionWriter(ctx); done <- struct{}{} }()
 	go func() { s.runRequestWriter(ctx); done <- struct{}{} }()
+	go func() { s.runRefusalFlusher(ctx, refusalFlushInterval); done <- struct{}{} }()
 
 	// Periodic log of drops (every minute) so operators see backpressure.
 	go func() {
@@ -321,6 +326,7 @@ func (s *Store) StartLogWriters(ctx context.Context) (waitDone func()) {
 	}()
 
 	return func() {
+		<-done
 		<-done
 		<-done
 	}

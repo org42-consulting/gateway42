@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"sync"
+	"time"
 
 	"gateway42/internal/api"
 	"gateway42/internal/reqlog"
@@ -61,6 +62,9 @@ func (c *auditCapture) InsertRequestLog(method, path, clientIP, userName string,
 	defer c.mu.Unlock()
 	c.requests = append(c.requests, requestLogEntry{method, path, clientIP, userName, status, detail})
 }
+
+// CountRateLimited is not read by this package's tests (internal/api pins it).
+func (c *auditCapture) CountRateLimited(string, time.Time) {}
 
 var testAudit = &auditCapture{}
 

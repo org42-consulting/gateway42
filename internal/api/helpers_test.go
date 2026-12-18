@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
@@ -122,6 +123,22 @@ type auditCapture struct {
 	mu           sync.Mutex
 	interactions []interactionLogEntry
 	requests     []requestLogEntry
+	rateLimited  []string // the clients the rate limit turned away, in order
+}
+
+func (c *auditCapture) CountRateLimited(client string, _ time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rateLimited = append(c.rateLimited, client)
+}
+
+// drainRateLimited empties the captured refusals and returns them.
+func drainRateLimited() []string {
+	testAudit.mu.Lock()
+	defer testAudit.mu.Unlock()
+	out := testAudit.rateLimited
+	testAudit.rateLimited = nil
+	return out
 }
 
 func (c *auditCapture) LogInteraction(userID int, prompt, response interface{}, model string) {

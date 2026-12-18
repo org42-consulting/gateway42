@@ -96,6 +96,7 @@ func (srv *Server) RateLimit(next http.Handler) http.Handler {
 			// Same counter the inline checks fed before the middleware took
 			// over, so /metrics does not show a gap in the move.
 			metrics.RateLimited.Inc()
+			srv.audit.CountRateLimited(user.Name, time.Now())
 			writeErr(w, http.StatusTooManyRequests, "Rate limit exceeded", "rate_limit_error")
 			return
 		}

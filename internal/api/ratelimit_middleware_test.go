@@ -195,3 +195,26 @@ func TestRateLimitMessagesUsesAnthropicEnvelope(t *testing.T) {
 		t.Errorf("Retry-After = %q, want none", ra)
 	}
 }
+
+// A refused request never reaches the request log (the limiter answers before
+// it runs), so the limiter counts what it turns away for the Usage page.
+func TestRateLimitCountsTheRefusal(t *testing.T) {
+	withTestDB(t)
+	withMaxMsgLen(t, 1024)
+	rlSeedUser(t, "rl-count", "sk-gw-rl-count", 2)
+	drainRateLimited()
+
+	for i := 1; i <= 2; i++ {
+		rlDrive(t, http.MethodGet, "/v1/models", "sk-gw-rl-count", "")
+	}
+	if got := drainRateLimited(); len(got) != 0 {
+		t.Fatalf("requests within the limit were counted as refused: %v", got)
+	}
+	rec := rlDrive(t, http.MethodGet, "/v1/models", "sk-gw-rl-count", "")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("3rd request = %d, want 429", rec.Code)
+	}
+	if got := drainRateLimited(); len(got) != 1 || got[0] != "rl-count" {
+		t.Fatalf("refusals = %v, want [rl-count]", got)
+	}
+}

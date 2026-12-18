@@ -70,6 +70,11 @@ type Store struct {
 	// OnReset, when set, is called by ResetSystem after the logs are cleared,
 	// so in-memory rate-limit state is reset along with them.
 	OnReset func()
+
+	// Refusals by the rate limit, counted in memory until the next flush
+	// (see ratelimited.go).
+	refusedMu sync.Mutex
+	refused   map[hourClient]int
 }
 
 // Open opens (creating and migrating if needed) the database at opts.DBPath.
