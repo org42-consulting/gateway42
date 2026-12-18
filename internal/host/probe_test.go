@@ -14,10 +14,11 @@ import (
 // tool. Only the tools in path are installed, and no file exists. Run calls
 // are recorded.
 type fakeRunner struct {
-	path []string
-	out  map[string]string
-	fail map[string]error
-	ran  []string
+	path  []string
+	out   map[string]string
+	fail  map[string]error
+	ran   []string
+	asked []string // every Output call
 }
 
 func (f *fakeRunner) LookPath(name string) (string, error) {
@@ -31,6 +32,7 @@ func (f *fakeRunner) Exists(string) bool { return false }
 
 func (f *fakeRunner) Output(_ context.Context, name string, args ...string) ([]byte, error) {
 	k := strings.Join(append([]string{name}, args...), " ")
+	f.asked = append(f.asked, k)
 	if o, ok := f.out[k]; ok {
 		return []byte(o), nil
 	}
@@ -52,7 +54,7 @@ func TestProbeBrew(t *testing.T) {
 			"file":"/Users/u/Library/LaunchAgents/sh.brew.omlx.plist","command":"/opt/homebrew/opt/omlx/bin/omlx serve","log_path":"/opt/homebrew/var/log/omlx.log"}]`,
 		"lsof -nP -iTCP:8000 -sTCP:LISTEN -F pc": "p13186\ncPython\n",
 	}}
-	s := Probe(context.Background(), f, 8000)
+	s := Probe(context.Background(), f, OMLXService, 8000)
 	a := s.Active()
 	if a == nil || a.Kind != "brew" || a.Label != "sh.brew.omlx" || !a.Running || a.PID != 13186 || a.LogPath != "/opt/homebrew/var/log/omlx.log" {
 		t.Fatalf("active %+v", a)
@@ -105,7 +107,7 @@ func TestProbeTellsNoFromNoAnswer(t *testing.T) {
 		f := &fakeRunner{path: []string{brew}, fail: map[string]error{agent: exit("exit 113")},
 			out: map[string]string{list: "omlx 0.8.4\n", info: loaded, lsof: "p13186\ncPython\n"}}
 		c.change(f)
-		if s := Probe(context.Background(), f, 8000); s.Unread != c.unread {
+		if s := Probe(context.Background(), f, OMLXService, 8000); s.Unread != c.unread {
 			t.Errorf("%s: Unread = %v, want %v (%+v)", c.name, s.Unread, c.unread, s)
 		}
 	}
@@ -138,5 +140,81 @@ func TestIsLocalURL(t *testing.T) {
 		if got := IsLocalURL(raw); got != want {
 			t.Errorf("IsLocalURL(%q) = %v, want %v", raw, got, want)
 		}
+	}
+}
+
+// mfluxPrint is `launchctl print` of the installer's mfluxible agent after a
+// crash it restarted from.
+const mfluxPrint = `gui/501/nl.org42.mfluxible = {
+	active count = 1
+	path = /Users/u/Library/LaunchAgents/nl.org42.mfluxible.plist
+	type = LaunchAgent
+	state = running
+
+	program = /Users/u/mfluxible-env/bin/mfluxible-server
+	stdout path = /Users/u/Library/Logs/mfluxible.log
+	stderr path = /Users/u/Library/Logs/mfluxible.log
+	runs = 3
+	pid = 501
+	last exit code = 1
+}
+`
+
+func gone() error {
+	_, err := exec.Command("sh", "-c", "exit 113").Output()
+	return err
+}
+
+func TestProbeMfluxible(t *testing.T) {
+	f := &fakeRunner{path: []string{"/opt/homebrew/bin/brew"},
+		out: map[string]string{
+			"launchctl print " + GUIDomain() + "/nl.org42.mfluxible": mfluxPrint,
+			"lsof -nP -iTCP:8420 -sTCP:LISTEN -F pc":                 "p501\ncPython\n",
+		},
+		fail: map[string]error{"launchctl print " + GUIDomain() + "/com.mfluxible.serve": gone()},
+	}
+	s := Probe(context.Background(), f, MfluxibleService, 8420)
+	a := s.Active()
+	if a == nil || a.Kind != "launchd" || a.Label != "nl.org42.mfluxible" || !a.Running || a.PID != 501 ||
+		a.LogPath != "/Users/u/Library/Logs/mfluxible.log" || a.Runs != 3 || a.LastExit != 1 {
+		t.Fatalf("active %+v", a)
+	}
+	if s.Unread || s.Conflict() || s.ForeignPort() || len(s.Extra) != 0 || s.Brew.Installed {
+		t.Errorf("service %+v", s)
+	}
+	for _, k := range f.asked {
+		if strings.Contains(k, "brew") {
+			t.Errorf("asked %q: mfluxible has no Homebrew service", k)
+		}
+	}
+	got := Commands(a, "restart", s.BrewPath, GUIDomain())
+	if len(got) != 1 || strings.Join(got[0], " ") != "launchctl kickstart -k "+GUIDomain()+"/nl.org42.mfluxible" {
+		t.Errorf("restart = %q", got)
+	}
+}
+
+func TestProbeTwoMfluxibleAgents(t *testing.T) {
+	old := strings.ReplaceAll(strings.ReplaceAll(mfluxPrint, "nl.org42.mfluxible", "com.mfluxible.serve"), "pid = 501", "pid = 600")
+	f := &fakeRunner{out: map[string]string{
+		"launchctl print " + GUIDomain() + "/nl.org42.mfluxible":  mfluxPrint,
+		"launchctl print " + GUIDomain() + "/com.mfluxible.serve": old,
+		"lsof -nP -iTCP:8420 -sTCP:LISTEN -F pc":                  "p600\ncPython\n",
+	}}
+	s := Probe(context.Background(), f, MfluxibleService, 8420)
+	if !s.Conflict() || s.Agent.Label != "nl.org42.mfluxible" || len(s.Extra) != 1 || s.Extra[0].Label != "com.mfluxible.serve" {
+		t.Fatalf("service %+v", s)
+	}
+	if a := s.Active(); a == nil || a.Label != "com.mfluxible.serve" || s.ForeignPort() {
+		t.Errorf("active %+v: the agent holding the port is the one to act on", a)
+	}
+	if n := s.ConflictNames(); n != "nl.org42.mfluxible and com.mfluxible.serve" {
+		t.Errorf("conflict names %q", n)
+	}
+}
+
+func TestProbeOMLXConflictNames(t *testing.T) {
+	s := Service{Brew: Supervisor{Kind: "brew", Loaded: true}, Agent: Supervisor{Kind: "launchd", Label: "com.omlx.serve", Loaded: true}}
+	if n := s.ConflictNames(); n != "Homebrew and the launchd agent" {
+		t.Errorf("conflict names %q", n)
 	}
 }

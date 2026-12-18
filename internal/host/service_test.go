@@ -44,6 +44,9 @@ func TestParseLaunchctlPrint(t *testing.T) {
 	if a.LogPath != "/Users/u/logs/omlx/omlx.error.log" {
 		t.Errorf("log = %q, want the stderr path (where uvicorn logs)", a.LogPath)
 	}
+	if a.Runs != 2 || a.LastExit != -1 {
+		t.Errorf("runs %d, last exit %d; want 2 and -1 (not reported)", a.Runs, a.LastExit)
+	}
 }
 
 func TestActiveSupervisor(t *testing.T) {
@@ -97,7 +100,7 @@ func TestServiceCommands(t *testing.T) {
 		PlistFile: "/p/com.omlx.serve.plist"}
 	loaded := agent
 	loaded.Loaded = true
-	brew := Supervisor{Kind: "brew", Label: "sh.brew.omlx", Installed: true}
+	brew := Supervisor{Kind: "brew", Label: "sh.brew.omlx", Formula: "omlx", Installed: true}
 	const dom = "gui/502"
 
 	for _, tc := range []struct {

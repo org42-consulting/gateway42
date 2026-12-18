@@ -28,7 +28,7 @@ type HeaderView struct {
 	StopCost, RestartCost []string
 }
 
-// Answering reports whether oMLX answers at all (a rejected key still answers).
+// Answering reports whether the engine answers at all (a rejected key still answers).
 func (v HeaderView) Answering() bool { return v.O.State != omlx.StateDown }
 
 func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +48,7 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 	local := engine.KindOf(a.Config().Type).Service != nil && host.IsLocalURL(a.Config().BaseURL)
 	v := HeaderView{O: o, List: ws.listStates(o), Port: portOf(a.Config().BaseURL), Local: local}
 	if v.Local {
-		v.Svc = ws.serviceView(r, id, v.Port)
+		v.Svc = ws.serviceView(r, id, v.Port, *engine.KindOf(a.Config().Type).Service)
 		v.Svc.Up = v.Answering()
 		if sup := v.Svc.Active; sup != nil {
 			v.StopCost, v.RestartCost = stopCost(o, sup, "stop"), stopCost(o, sup, "restart")

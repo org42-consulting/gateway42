@@ -12,9 +12,12 @@ import (
 // now. The page asks every 10 s; a slow oMLX is answered from the cache.
 const costFresh = 30 * time.Second
 
-// stopCost is what stopping (or restarting) oMLX takes away, a line each:
-// the requests, the models, and how it comes back.
+// stopCost is what stopping (or restarting) the engine takes away, a line
+// each: the requests, the models, and how it comes back.
 func stopCost(o omlx.Overview, sup *host.Supervisor, verb string) []string {
+	if o.Kind == omlx.KindImage {
+		return imageStopCost(o, sup, verb)
+	}
 	var lines []string
 	switch {
 	case o.State == omlx.StateAuth:
@@ -24,13 +27,40 @@ func stopCost(o omlx.Overview, sup *host.Supervisor, verb string) []string {
 	default:
 		lines = []string{requestCost(o), modelCost(o)}
 	}
-	switch {
-	case verb == "restart":
+	if verb == "restart" {
 		return append(lines, "It starts again by itself.")
-	case sup.Kind == "brew":
-		return append(lines, "It stays down, also after the Mac restarts, until someone starts it here.")
 	}
-	return append(lines, "It stays down until someone starts it here. After a restart of the Mac, launchd may start it again.")
+	return append(lines, staysDown(sup))
+}
+
+// staysDown is how a stopped engine stays down under sup.
+func staysDown(sup *host.Supervisor) string {
+	if sup.Kind == "brew" {
+		return "It stays down, also after the Mac restarts, until someone starts it here."
+	}
+	return "It stays down until someone starts it here. After a restart of the Mac, launchd may start it again."
+}
+
+// imageStopCost is stopCost for mfluxible: one render at a time and one model,
+// whose memory /health reports.
+func imageStopCost(o omlx.Overview, sup *host.Supervisor, verb string) []string {
+	var lines []string
+	if o.State != omlx.StateRunning || time.Since(o.FetchedAt) > costFresh {
+		lines = []string{"mfluxible does not answer, so what it is doing now is not known."}
+	} else {
+		fail := "Image requests fail until mfluxible is started again."
+		if verb == "restart" {
+			fail = "Image requests fail while mfluxible restarts."
+		}
+		lines = []string{fail + " A render that is running now fails."}
+		if im := o.Image; im != nil && im.ModelLoaded && im.Model != nil && o.MemUsed > 0 {
+			lines = append(lines, im.Model.Title()+" leaves memory ("+engine.FormatBytes(o.MemUsed)+").")
+		}
+	}
+	if verb == "restart" {
+		return append(lines, "It starts again by itself. Images work again once the model has loaded.")
+	}
+	return append(lines, staysDown(sup))
 }
 
 func requestCost(o omlx.Overview) string {

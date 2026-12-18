@@ -54,10 +54,11 @@ func NewSources(reg *engine.Registry, cache *omlx.Cache, runner host.Runner, st 
 		},
 		ReadHost: func(ctx context.Context) host.Reading { return host.Sample(ctx, runner, home) },
 		ProbeSupervisor: func(ctx context.Context, c engine.Config) *host.Service {
-			if engine.KindOf(c.Type).Service == nil || !host.IsLocalURL(c.BaseURL) {
+			spec := engine.KindOf(c.Type).Service
+			if spec == nil || !host.IsLocalURL(c.BaseURL) {
 				return nil
 			}
-			svc := host.Probe(ctx, runner, host.PortOf(c.BaseURL))
+			svc := host.Probe(ctx, runner, *spec, host.PortOf(c.BaseURL))
 			return &svc
 		},
 		Quotas: func() ([]store.QuotaUsage, error) {

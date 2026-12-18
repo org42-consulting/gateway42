@@ -28,7 +28,8 @@ type Kind struct {
 var kinds = []Kind{
 	{Type: TypeOMLX, Label: "oMLX", Tabs: []string{"overview", "models", "usage", "service"},
 		Reader: ReaderOMLX, CriticalWhenDown: true, Service: &host.OMLXService},
-	{Type: TypeMfluxible, Label: "mfluxible (images)", Tabs: []string{"overview"}, Reader: ReaderImage},
+	{Type: TypeMfluxible, Label: "mfluxible (images)", Tabs: []string{"overview", "service"},
+		Reader: ReaderImage, Service: &host.MfluxibleService},
 	{Type: TypeOpenAICompat, Label: "OpenAI-compatible", Tabs: []string{"overview"}, Reader: ReaderCompat},
 }
 

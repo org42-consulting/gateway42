@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"os"
 	"time"
 
 	"gateway42/internal/config"
@@ -52,6 +53,9 @@ type Options struct {
 	// pages that read it say "Reading the box…".
 	OMLX    *omlx.Cache
 	Monitor *monitor.Monitor
+
+	// Home is the folder "~" means in a service's log path; "" = the user's.
+	Home string
 }
 
 // Server is the admin console.
@@ -85,6 +89,7 @@ type Server struct {
 	svcTick     time.Duration
 	omlxLogPath string
 	svc         *serviceState
+	home        string // what "~" means in a service's log path
 }
 
 // New returns a Server for opts, with its session store keyed and its page
@@ -112,6 +117,9 @@ func New(opts Options) *Server {
 	}
 	if ws.omlx == nil {
 		ws.omlx = omlx.NewCache(2 * time.Second)
+	}
+	if ws.home = opts.Home; ws.home == "" {
+		ws.home, _ = os.UserHomeDir()
 	}
 	ws.initTemplates()
 	return ws

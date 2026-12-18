@@ -46,6 +46,10 @@ func (e LogEntry) Raw() string {
 
 var header = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[,.]\d+)?) - (\S+) - (DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL) - (.*)$`)
 
+// uvicornHeader is a line of uvicorn's own logger, as mfluxible writes it:
+// a level and the message, no time.
+var uvicornHeader = regexp.MustCompile(`^(DEBUG|INFO|WARNING|ERROR|CRITICAL):\s+(.*)$`)
+
 func levelOf(name string) int {
 	switch name {
 	case "DEBUG":
@@ -67,6 +71,10 @@ func parseLog(lines []string) []LogEntry {
 		l = strings.TrimRight(l, "\r")
 		if m := header.FindStringSubmatch(l); m != nil {
 			out = append(out, LogEntry{Time: m[1], Logger: m[2], Level: levelOf(m[3]), Name: m[3], Msg: m[4]})
+			continue
+		}
+		if m := uvicornHeader.FindStringSubmatch(l); m != nil {
+			out = append(out, LogEntry{Level: levelOf(m[1]), Name: m[1], Msg: m[2]})
 			continue
 		}
 		if l == "" {
@@ -179,4 +187,21 @@ func MaskSecrets(s string) string {
 // LevelName is the label for a minimum-level setting.
 func LevelName(min int) string {
 	return [...]string{"all", "info+", "warning+", "error"}[min]
+}
+
+// DropQuiet leaves out the info entries whose message quiet matches and that
+// carry no lines of their own (a progress bar under a status check stays), and
+// counts them. A nil quiet keeps everything.
+func DropQuiet(entries []LogEntry, quiet *regexp.Regexp) ([]LogEntry, int) {
+	if quiet == nil {
+		return entries, 0
+	}
+	kept := entries[:0:0]
+	for _, e := range entries {
+		if e.Level == LevelInfo && len(e.Cont) == 0 && quiet.MatchString(e.Msg) {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	return kept, len(entries) - len(kept)
 }

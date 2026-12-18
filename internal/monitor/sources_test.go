@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,6 +141,34 @@ func TestProbeSupervisorOnlyForLocalOMLX(t *testing.T) {
 }
 
 var _ host.Runner = (*nullRunner)(nil)
+
+// askRunner is a Mac with nothing installed that records what launchctl was
+// asked about.
+type askRunner struct {
+	nullRunner
+	asked []string
+}
+
+func (a *askRunner) Output(_ context.Context, name string, args ...string) ([]byte, error) {
+	a.mu.Lock()
+	a.asked = append(a.asked, strings.Join(append([]string{name}, args...), " "))
+	a.mu.Unlock()
+	return nil, errors.New("not found")
+}
+
+func TestProbeSupervisorUsesTheKind(t *testing.T) {
+	r := &askRunner{}
+	src := NewSources(engine.New(engine.Options{}), omlx.NewCache(time.Second), r, nil)
+	c := engine.Config{ID: 3, Name: "mfluxible", Type: engine.TypeMfluxible, BaseURL: "http://127.0.0.1:8420/v1"}
+	if got := src.ProbeSupervisor(context.Background(), c); got == nil || got.Agent.Label != "nl.org42.mfluxible" {
+		t.Fatalf("probe = %+v, want the mfluxible agent", got)
+	}
+	joined := strings.Join(r.asked, "\n")
+	if !strings.Contains(joined, "/nl.org42.mfluxible") || !strings.Contains(joined, "/com.mfluxible.serve") ||
+		strings.Contains(joined, "omlx") {
+		t.Errorf("asked:\n%s", joined)
+	}
+}
 
 func TestImageReading(t *testing.T) {
 	health := `{"status":"ok","version":"0.9.3","model_loaded":%s,"available":["flux2-klein-4b"],

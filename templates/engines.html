@@ -179,17 +179,17 @@
 {{if .Local}}{{with .Svc.Active}}
 <div class="eh-actions">
     <button type="button" class="btn btn-small eh-start" data-svc="start" aria-label="Start"{{if or $.Svc.Busy $.Answering}} disabled{{end}}
-        title="{{if $.Answering}}oMLX is already answering{{else}}Start oMLX and wait for it to answer{{end}}">{{template "icon-start"}}</button>
-    <button type="button" class="btn btn-small eh-restart" data-svc="restart" aria-label="Restart" title="Restart oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-restart"}}</button>
-    <button type="button" class="btn btn-danger btn-small eh-stop" data-svc="stop" aria-label="Stop" title="Stop oMLX"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-stop"}}</button>
+        title="{{if $.Answering}}{{$.Svc.Spec.Name}} is already answering{{else}}Start {{$.Svc.Spec.Name}} and wait for it to answer{{end}}">{{template "icon-start"}}</button>
+    <button type="button" class="btn btn-small eh-restart" data-svc="restart" aria-label="Restart" title="Restart {{$.Svc.Spec.Name}}"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-restart"}}</button>
+    <button type="button" class="btn btn-danger btn-small eh-stop" data-svc="stop" aria-label="Stop" title="Stop {{$.Svc.Spec.Name}}"{{if or $.Svc.Busy (not .Loaded)}} disabled{{end}} data-ask>{{template "icon-stop"}}</button>
 </div>
 {{/* What each takes away; the script shows it before asking. */}}
-<div hidden data-cost="stop"><p>Stop oMLX?</p>{{range $.StopCost}}<p>{{.}}</p>{{end}}</div>
-<div hidden data-cost="restart"><p>Restart oMLX?</p>{{range $.RestartCost}}<p>{{.}}</p>{{end}}</div>
+<div hidden data-cost="stop"><p>Stop {{$.Svc.Spec.Name}}?</p>{{range $.StopCost}}<p>{{.}}</p>{{end}}</div>
+<div hidden data-cost="restart"><p>Restart {{$.Svc.Spec.Name}}?</p>{{range $.RestartCost}}<p>{{.}}</p>{{end}}</div>
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
-{{if .Svc.Svc.Conflict}}<p class="eh-warn">Both the Homebrew service and the com.omlx.serve agent are loaded: they fight over the port. Unload one of them.</p>{{end}}
+{{if .Svc.Svc.Conflict}}<p class="eh-warn">{{if .Svc.Svc.Brew.Loaded}}Both the Homebrew service and the com.omlx.serve agent{{else}}Both {{.Svc.Svc.ConflictNames}}{{end}} are loaded: they fight over the port. Unload one of them.</p>{{end}}
 {{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}
 {{range .List}}<span hidden data-list-engine="{{.ID}}" data-state="{{.State}}">{{template "engine-state" .State}}</span>{{end}}
@@ -731,12 +731,12 @@
 
 {{define "service-status"}}
 {{if .Svc.Unread}}
-<p class="text-hint">brew or launchctl did not answer, so gateway42 cannot tell how oMLX is run on this Mac. Reload the page to look again.</p>
+<p class="text-hint">{{if .Spec.BrewFormula}}brew or launchctl{{else}}launchctl{{end}} did not answer, so gateway42 cannot tell how {{.Spec.Name}} is run on this Mac. Reload the page to look again.</p>
 <ul class="sup-paths">{{template "models-volume" $}}</ul>
 {{else}}{{with .Active}}
 <p class="sup-noun">{{.Noun}}</p>
 <p class="text-hint sup-line">{{.Label}} · {{if .Running}}running, pid {{.PID}}{{else if .Loaded}}loaded, not running{{else}}not loaded{{end}}</p>
-<p class="text-hint sup-line">{{or $.Svc.Version "version unknown"}} · port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</p>
+<p class="text-hint sup-line">{{if $.Spec.BrewFormula}}{{or $.Svc.Version "version unknown"}} · {{end}}port {{$.Port}}{{with $.Svc.PortOwner}} · {{.}} pid {{$.Svc.PortPID}}{{end}}</p>
 <ul class="sup-paths">
     {{with .PlistFile}}<li><span class="sup-k">Plist</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the plist path" hidden>{{template "copy-icon"}}</button></li>{{end}}
     {{with .Command}}<li><span class="sup-k">Command</span><code title="{{.}}">{{.}}</code><button type="button" class="sup-copy" data-copy="{{.}}" aria-label="Copy the command" hidden>{{template "copy-icon"}}</button></li>{{end}}
@@ -744,10 +744,12 @@
     {{template "models-volume" $}}
 </ul>
 {{else}}
-<p class="text-hint">gateway42 can start and stop oMLX when Homebrew installed it. If oMLX.app runs it, use the app's own menu.</p>
+<p class="text-hint">{{if .Spec.BrewFormula}}gateway42 can start and stop oMLX when Homebrew installed it. If oMLX.app runs it, use the app's own menu.{{else}}No launchd agent runs {{.Spec.Name}} on this Mac, so gateway42 cannot start or stop it. Its installer sets the agent up.{{end}}</p>
 <ul class="sup-paths">{{template "models-volume" $}}</ul>
 {{end}}{{end}}
 {{end}}
+
+{{define "log-quiet"}}{{with .Quiet}} · {{.}} status check{{if ne . 1}}s{{end}} left out.{{end}}{{end}}
 
 {{define "models-volume"}}{{if .ModelsDir}}<li><span class="sup-k">Models{{if gt .ModelsOf 0}} · disk {{pctOf .ModelsUsed .ModelsOf}}% of {{bytes .ModelsOf}} used{{end}}</span><code title="{{.ModelsDir}}">{{.ModelsDir}}</code><button type="button" class="sup-copy" data-copy="{{.ModelsDir}}" aria-label="Copy the models folder" hidden>{{template "copy-icon"}}</button></li>{{end}}{{end}}
 
@@ -761,7 +763,7 @@
     </div>
     <div class="hl-log-main">
         {{if .Grouped}}
-        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · the last {{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}, the same message counted once</p>
+        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · the last {{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}, the same message counted once{{template "log-quiet" .}}</p>
         {{if .Groups}}
         <ul class="lg-list">
             {{range .Groups}}<li class="lvl-{{.Level}}"><p class="lg-head"><strong>{{.Count}} ×</strong> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> <span class="svc-t">{{.Span}}</span></p>
@@ -770,7 +772,7 @@
         </ul>
         {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}
         {{else}}
-        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries</p>
+        <p class="text-hint svc-log-meta"><code>{{.Path}}</code> · {{.Shown}} of the last {{.Total}} entries{{template "log-quiet" .}}</p>
         <div class="svc-log-box" tabindex="0" aria-label="Server log">
             {{range .Lines}}<div class="svc-line lvl-{{.Level}}"><span class="svc-t">{{.Time}}</span> <span class="svc-lvl">{{.Name}}</span> <span class="svc-src">{{.Logger}}</span> {{.Msg}}{{with .Cont}}<pre>{{.}}</pre>{{end}}</div>
             {{else}}<p class="text-hint">{{if eq .Total 0}}The log is empty.{{else}}No entries match.{{end}}</p>{{end}}

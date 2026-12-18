@@ -418,3 +418,17 @@ func TestImageEngineDownIsAWarning(t *testing.T) {
 		t.Errorf("down 3h past a 2h limit = %+v, want critical", got.Alerts)
 	}
 }
+
+func TestTwoAgentsConflictNamesThem(t *testing.T) {
+	e := Engine{Subject: EngineSubject(3), Name: "mfluxible", State: "running", SupervisorProbed: true,
+		Supervisor: &Supervisor{Conflict: true, Which: "nl.org42.mfluxible and com.mfluxible.serve", Port: 8420}}
+	for _, a := range Evaluate(Input{Now: now, Engines: []Engine{e}}, Thresholds{}).Alerts {
+		if a.Key == KeySupervisors {
+			if want := "mfluxible is run by two services (nl.org42.mfluxible and com.mfluxible.serve); they fight over the port"; a.Text != want {
+				t.Errorf("text %q, want %q", a.Text, want)
+			}
+			return
+		}
+	}
+	t.Error("no supervisor alert")
+}

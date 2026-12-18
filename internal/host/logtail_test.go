@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -164,5 +165,59 @@ func TestLevelName(t *testing.T) {
 		if LevelName(i) != want {
 			t.Errorf("LevelName(%d) = %q", i, LevelName(i))
 		}
+	}
+}
+
+func TestParseUvicornLog(t *testing.T) {
+	got := parseLog([]string{
+		`INFO:     Started server process [501]`,
+		`INFO:     127.0.0.1:50000 - "GET /health HTTP/1.1" 200 OK`,
+		`mfluxible 0.9.3: configuration from /Users/u/.config/mfluxible/config.toml`,
+		`ERROR:    Exception in ASGI application`,
+		`Traceback (most recent call last):`,
+		`  File "x.py", line 1`,
+	})
+	if len(got) != 3 {
+		t.Fatalf("entries = %+v", got)
+	}
+	if got[0].Level != LevelInfo || got[0].Name != "INFO" || got[0].Msg != "Started server process [501]" || got[0].Time != "" {
+		t.Errorf("first = %+v", got[0])
+	}
+	if len(got[1].Cont) != 1 || !strings.HasPrefix(got[1].Cont[0], "mfluxible 0.9.3") {
+		t.Errorf("second = %+v", got[1])
+	}
+	if got[2].Level != LevelError || got[2].Msg != "Exception in ASGI application" || len(got[2].Cont) != 2 {
+		t.Errorf("third = %+v", got[2])
+	}
+}
+
+func TestQuietLinesLeftOut(t *testing.T) {
+	entries := parseLog([]string{
+		`INFO:     Started server process [501]`,
+		`INFO:     127.0.0.1:50000 - "GET /health HTTP/1.1" 200 OK`,
+		`INFO:     127.0.0.1:50001 - "GET /v1/models HTTP/1.1" 200 OK`,
+		`INFO:     127.0.0.1:50002 - "GET /metrics HTTP/1.1" 404 Not Found`,
+		`INFO:     127.0.0.1:50003 - "GET /health HTTP/1.1" 500 Internal Server Error`,
+		`INFO:     192.168.1.5:50004 - "GET /health HTTP/1.1" 200 OK`,
+		`INFO:     127.0.0.1:50005 - "POST /v1/images/generations HTTP/1.1" 200 OK`,
+		`INFO:     127.0.0.1:50006 - "GET /health HTTP/1.1" 200 OK`,
+		`  0%|          | 0/4 [00:00<?, ?it/s]`,
+		`ERROR:    Exception in ASGI application`,
+	})
+	kept, dropped := DropQuiet(entries, MfluxibleService.Quiet)
+	if dropped != 3 {
+		t.Errorf("dropped %d, want 3", dropped)
+	}
+	var msgs []string
+	for _, e := range kept {
+		msgs = append(msgs, e.Msg)
+	}
+	for _, want := range []string{"Started server process", "500 Internal", "192.168.1.5", "POST /v1/images/generations", "50006", "Exception"} {
+		if !slices.ContainsFunc(msgs, func(m string) bool { return strings.Contains(m, want) }) {
+			t.Errorf("left out %q; kept %q", want, msgs)
+		}
+	}
+	if k, d := DropQuiet(entries, nil); len(k) != len(entries) || d != 0 {
+		t.Errorf("no quiet pattern dropped %d", d)
 	}
 }

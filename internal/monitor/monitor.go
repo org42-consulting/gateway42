@@ -498,6 +498,9 @@ func toAlertSupervisor(svc *host.Service, port int) *alert.Supervisor {
 		return nil
 	}
 	s := &alert.Supervisor{Conflict: svc.Conflict(), Port: port}
+	if s.Conflict {
+		s.Which = svc.ConflictNames()
+	}
 	if svc.ForeignPort() {
 		s.PortOwner, s.PortPID = svc.PortOwner, svc.PortPID
 		if s.PortOwner == "" {

@@ -138,7 +138,8 @@ func (t Thresholds) Resolve() Thresholds {
 // Supervisor is what the last probe of an engine's services found worth
 // reporting.
 type Supervisor struct {
-	Conflict  bool   // Homebrew and the launchd agent both loaded
+	Conflict  bool   // two services loaded at once
+	Which     string // the two, named; "" = Homebrew and the launchd agent
 	Port      int    // the engine's port
 	PortOwner string // a process no service started holds the port; "" = none
 	PortPID   int
@@ -349,7 +350,11 @@ func evalEngine(e Engine, in Input, t Thresholds,
 		unknown(s, KeySupervisors, KeyForeignPort)
 	} else if sv := e.Supervisor; sv != nil {
 		if sv.Conflict {
-			add(KeySupervisors, s, Warning, "%s is run by two services (Homebrew and the launchd agent); they fight over the port", e.Name)
+			which := sv.Which
+			if which == "" {
+				which = "Homebrew and the launchd agent"
+			}
+			add(KeySupervisors, s, Warning, "%s is run by two services (%s); they fight over the port", e.Name, which)
 		}
 		if sv.PortOwner != "" {
 			add(KeyForeignPort, s, Warning, "Port %d is held by %s (pid %d), which no service started", sv.Port, sv.PortOwner, sv.PortPID)
