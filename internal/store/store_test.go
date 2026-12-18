@@ -174,6 +174,12 @@ func TestGetUsageByClient(t *testing.T) {
 	seedRequestLog(t, recent, "/v1/chat/completions", "cursor", "", "mystery", 10, 5, 0)
 	// Both counts zero: usage the engine never reported.
 	seedRequestLog(t, recent, "/v1/chat/completions", "cursor", "mystery", "mystery", 0, 0, 1)
+	// Zero tokens because it failed: a request, but not unreported usage.
+	if _, err := db.Exec(`INSERT INTO request_logs(ts, method, path, client_ip, user_name, status_code,
+			model_served, upstream_error) VALUES(?,?,?,?,?,?,?,?)`,
+		recent, "POST", "/v1/chat/completions", "10.0.0.1", "cursor", 502, "mystery", "engine down"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Excluded: outside the window.
 	seedRequestLog(t, old, "/v1/chat/completions", "claude-code", "qwen3:8b", "qwen3:8b", 99_999, 99_999, 0)
@@ -215,9 +221,9 @@ func TestGetUsageByClient(t *testing.T) {
 	}
 
 	// Empty model_served falls back to model_requested.
-	if m := got[key{"cursor", "mystery"}]; m.Requests != 2 || m.InTokens != 10 || m.OutTokens != 5 ||
+	if m := got[key{"cursor", "mystery"}]; m.Requests != 3 || m.InTokens != 10 || m.OutTokens != 5 ||
 		m.Unreported != 1 {
-		t.Errorf("cursor/mystery = %+v, want 2 req / 10 in / 5 out / 1 unreported", m)
+		t.Errorf("cursor/mystery = %+v, want 3 req / 10 in / 5 out / 1 unreported (the 502 is not)", m)
 	}
 
 	for _, r := range rows {

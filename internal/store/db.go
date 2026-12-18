@@ -988,10 +988,11 @@ func (s *Store) TokensByModel(since, engineName string) (map[string]int64, error
 // so without it a client that only polls the model list appears to be a heavy
 // free user and the request counts stop meaning "completions".
 //
-// A row whose counts are both zero is tallied into Unreported instead of being
-// counted as free, because "the engine never answered" and "the stream died
-// before its usage line" are indistinguishable from a genuine zero-token
-// completion in the stored data.
+// An answered row (status below 400) whose counts are both zero is tallied
+// into Unreported instead of being counted as free: a stream that died before
+// its usage line is indistinguishable from a genuine zero-token completion in
+// the stored data. A failed request has no usage to report, so it is not
+// unreported; the Usage page (UsageHours) uses the same rule.
 //
 // The join to users is a LEFT JOIN: user_name is denormalised into request_logs
 // at insert, so a client deleted last week still owns rows, and dropping them
@@ -1007,7 +1008,7 @@ func (s *Store) UsageByClient(since string) ([]UsageRow, error) {
 				SUM(in_tokens) AS in_tokens,
 				SUM(out_tokens) AS out_tokens,
 				SUM(streamed) AS streamed,
-				SUM(CASE WHEN in_tokens=0 AND out_tokens=0 THEN 1 ELSE 0 END) AS unreported
+				SUM(CASE WHEN in_tokens=0 AND out_tokens=0 AND status_code < 400 THEN 1 ELSE 0 END) AS unreported
 			FROM request_logs
 			WHERE ts >= ? AND path IN ('/v1/chat/completions','/v1/messages')
 			GROUP BY user_name, model
