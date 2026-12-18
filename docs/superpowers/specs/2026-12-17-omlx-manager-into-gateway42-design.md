@@ -1,6 +1,6 @@
 # omlx-manager into gateway42: one page to run the box
 
-Date: 2026-12-17 · Status: approved; phases 1 to 4 built
+Date: 2026-12-17 · Status: approved; all five phases built (archiving omlx-manager's repository is the user's step)
 Builds on `2026-12-03-omlx-control-plane-design.md` (its phases 1–5 shipped: live overview, models,
 oMLX usage, server config, host and service) and lifts that design's non-goal "no new alerting".
 
@@ -448,34 +448,50 @@ Read on 2026-12-18 in gateway42 `main` (4f4d97f).
 - omlx-manager: the README says it is retired and points to gateway42. Archiving the GitHub
   repository is the user's own step.
 
+### What the walk settled (2026-12-18)
+
+- **No `--watch` under launchd on this Mac.** `~/Library/LaunchAgents` holds only
+  `com.gateway42.service`, `nl.org42.mfluxible` and `sh.brew.omlx`, and no plist there or in
+  `/Library/LaunchAgents` or `/Library/LaunchDaemons` names omlx-manager. The box installer never
+  installed it. Other boxes cannot be checked from here; omlx-manager's README says how to find and
+  remove a hand-made one.
+- **The saved Hugging Face token is dropped.** omlx-manager could send a token with a download for a
+  gated model; gateway42 sends none, so oMLX uses the token stored on the box (`HF_TOKEN` or its
+  login). MLX models are almost all ungated `mlx-community` copies, and moving it would mean a new
+  secret in gateway42's database and a POST start for downloads. Cost: a gated model needs Org42 to
+  sign oMLX in to Hugging Face on the box.
+- **Sub-keys are shown once.** omlx-manager showed every sub-key's full value at any time; gateway42
+  shows a new key once, then only its last characters, so a key cannot leak from the page. A lost key
+  is rotated, not copied again.
+
 ### Parity table
 
-| omlx-manager | Where it goes |
-|---|---|
-| Home (headline, numbers, loaded models, needs attention) | Dashboard (1) |
-| Engines screen: add, remove, switch | Engines page (exists) |
-| Models: load, unload, settings, pin, favourite, hide, fetch, delete | Models tab (exists) |
-| Models: will-it-fit preview, storage view | Models tab (2) |
-| Usage: leaderboard, delta, heatmap | Usage page (4); oMLX's own history stays on the engine Usage tab |
-| Usage: pricing, cost, budget, forecast | Dropped |
-| Usage: clear session counters | Maintenance (exists) |
-| Splash screen | Panel on oMLX Overview (2) |
-| Service: both supervisors, start, stop, restart | Host & logs (exists) |
-| Service: stop cost | Engine header (2) |
-| Service: start from nothing | Dropped: the Homebrew service covers the box |
-| Sub-keys: create, rotate, delete, copy | Settings (exists) |
-| Activity | Overview (2) |
-| System: numbers, history, health checks | System page (1); checks on Overview (exist) |
-| Alerts, macOS notifications, `--watch` | Monitor, dashboard, System page (1); notifications dropped |
-| Why is it slow? | Overview and Needs attention (2) |
-| Config: snapshots, diff, restore, editor | Settings (exists) |
-| Logs: level, filter, follow; repeated problems | Logs page (4); grouping (2) |
-| Error hints | Flashes (2) |
-| Image engine: health, service, renders, checkpoints | mfluxible (3) |
-| Gateway screen | Dropped: gateway42 is the page |
-| Chat, history, templates, profiles | Dropped: Chat42 |
-| `--print`, `--load`, `--unload`, `--models-json`, `--usage-csv` | Dropped; usage CSV on the Usage page (4) |
-| Themes, toolbar, number keys, palette, copy-to-clipboard | Dropped: terminal-only |
+| omlx-manager | Where it goes | Checked 2026-12-18 |
+|---|---|---|
+| Home (headline, numbers, loaded models, needs attention) | Dashboard (1) | `/admin/panel` |
+| Engines screen: add, remove, switch | Engines page (exists) | `/admin/engines/add`, `/admin/engine-remove`, the engine list |
+| Models: load, unload, settings, pin, favourite, hide, fetch, delete | Models tab (exists) | `/admin/engines/{id}/models/action` (pin, favourite, hide and their undo, unload, delete), `models/settings`, `/admin/omlx-search` with the download stream; the saved Hugging Face token dropped (below) |
+| Models: will-it-fit preview, storage view | Models tab (2) | load preview; `models/storage` |
+| Usage: leaderboard, delta, heatmap | Usage page (4); oMLX's own history stays on the engine Usage tab | `/admin/usage` |
+| Usage: pricing, cost, budget, forecast | Dropped | dropped |
+| Usage: clear session counters | Maintenance (exists) | `config/clear-stats` |
+| Splash screen | Panel on oMLX Overview (2) | Splash card on the oMLX Overview |
+| Service: both supervisors, start, stop, restart | Host & logs (exists) | `internal/host/service.go` (`sh.brew.omlx`, `com.omlx.serve`), `service/{verb}` |
+| Service: stop cost | Engine header (2) | Stop and Restart confirmations |
+| Service: start from nothing | Dropped: the Homebrew service covers the box | dropped |
+| Sub-keys: create, rotate, delete, copy | Settings (exists) | `subkeys`, `subkeys/{fp}/rotate\|delete`; a key is shown once (below) |
+| Activity | Overview (2) | Overview |
+| System: numbers, history, health checks | System page (1); checks on Overview (exist) | `/admin/system`; Overview *Checks* card |
+| Alerts, macOS notifications, `--watch` | Monitor, dashboard, System page (1); notifications dropped | `internal/monitor`, `internal/alert`; every omlx-manager rule has one (budget → token quota); notifications dropped |
+| Why is it slow? | Overview and Needs attention (2) | Overview (`internal/diagnose`) |
+| Config: snapshots, diff, restore, editor | Settings (exists) | `config`, `config/snapshots…` (diff, restore, delete) |
+| Logs: level, filter, follow; repeated problems | Logs page (4); grouping (2) | `/admin/logs`; Repeated problems |
+| Error hints | Flashes (2) | `internal/web/hints.go` |
+| Image engine: health, service, renders, checkpoints | mfluxible (3) | mfluxible kind: Overview, Models switch, Usage renders, Host & logs |
+| Gateway screen | Dropped: gateway42 is the page | dropped |
+| Chat, history, templates, profiles | Dropped: Chat42 | dropped |
+| `--print`, `--load`, `--unload`, `--models-json`, `--usage-csv` | Dropped; usage CSV on the Usage page (4) | dropped; `/admin/usage.csv` |
+| Themes, toolbar, number keys, palette, copy-to-clipboard | Dropped: terminal-only | dropped |
 
 ## Errors and states
 
