@@ -138,7 +138,7 @@
     <table class="help-table">
         <thead><tr><th>Tab</th><th>Shows</th></tr></thead>
         <tbody>
-            <tr><td>Overview</td><td>Live load and memory, what each loaded model is doing, and for oMLX <em>Why is it slow?</em>: the likely causes with what to try. For mfluxible the image model it runs, its memory and today's renders.</td></tr>
+            <tr><td>Overview</td><td>Live load and memory, what each loaded model is doing, and for oMLX <em>Why is it slow?</em>: the likely causes with what to try. When oMLX serves some models through Splash, its faster engine, a Splash card lists them with the memory each uses; oMLX starts and stops Splash by itself. For mfluxible the image model it runs, its memory and today's renders.</td></tr>
             <tr><td>Models</td><td>oMLX: load, unload, configure, delete and download models. mfluxible: switch between the image models saved on this Mac.</td></tr>
             <tr><td>Usage</td><td>oMLX: the engine's own request and token statistics. mfluxible: the renders that went through Gateway42, per day and per client. Both link to the engine's traffic on the <a class="link" href="#help-usage">Usage page</a>.</td></tr>
             <tr><td>Settings</td><td>The connection, and removing the engine. For oMLX also its server settings, sub-keys, snapshots and maintenance.</td></tr>
@@ -185,7 +185,7 @@
         <li><strong>Add engine</strong> (under the list) — name it, select the type, and provide the base URL (with its port) and the API key.</li>
         <li><strong>Settings → Connection</strong> — change its name, type, address or API key. <em>Test connection</em> tries what you typed without saving it. Leave the API key blank to keep the current one; it is never shown back.</li>
         <li><strong>Settings → Remove</strong> — delete an engine you no longer need.</li>
-        <li><strong>Start, Restart, Stop</strong> (top right, oMLX and mfluxible on this Mac) — Restart and Stop ask first. They say which requests fail, which models leave memory and how long loading them again takes. After Stop, the engine stays down until someone starts it here.</li>
+        <li><strong>Start, Restart, Stop</strong> (top right, oMLX and mfluxible on this Mac) — Start does not ask; Restart and Stop ask first. They say which requests fail, which models leave memory and how long loading them again takes. After Stop, the engine stays down until someone starts it here.</li>
         <li><strong>A first mfluxible start</strong> downloads and prepares its image model, which can take up to half an hour. After a minute the page stops waiting and the header and the Dashboard say <em>Starting since</em> until it answers. It counts as failed only when its process exits or the half hour has passed.</li>
         <li><strong>Test all</strong> (under the list) — probe every engine already added. A refusal shows the engine's status and reason, e.g. <code>401 Unauthorized: Invalid API key</code>.</li>
     </ul>
@@ -215,6 +215,7 @@
         <li><strong>Disk space</strong> (oMLX engines) — every model by its size on disk and when it was last used, with what deleting the unused ones would free. <em>Unused</em> means not used in the last 30 days, by oMLX's records and Gateway42's own. A model you just downloaded and have not tried yet counts as unused too.</li>
         <li><strong>Delete</strong> (oMLX engines, under <code>&#8943;</code> or in Disk space) — removes that model's weights from that engine's disk, after a confirmation. This cannot be undone. Logs that referenced the model are not affected.</li>
         <li><strong>Settings → Remove</strong> — deletes the engine from Gateway42's configuration. It does not touch the engine itself or any models on it.</li>
+        <li><strong>When oMLX refuses</strong> a load, an unload or another action, the message says why in oMLX's words. When Gateway42 recognises the cause (out of memory, a prompt longer than the model takes, a model oMLX does not have, oMLX not answering, a timeout) it adds what to do.</li>
     </ul>
 
     <h3>Download Models (oMLX engines)</h3>
@@ -228,6 +229,11 @@
         engines, choose which one in the selector next to <em>Search</em>. A live progress bar shows the bytes
         transferred. The download runs on the oMLX engine: closing the page stops only the progress display.
         The model is routable as soon as the download finishes. Model management needs the engine's main oMLX API key.
+    </p>
+    <p>
+        Most MLX models, such as the <code>mlx-community</code> ones, download for anyone. A <strong>gated</strong> model,
+        whose Hugging Face page asks you to accept its licence first, downloads only when oMLX on that Mac is signed in to
+        Hugging Face with an account that accepted it. Gateway42 cannot sign it in; ask whoever installed the box.
     </p>
 
     <h3>Image models (mfluxible)</h3>
@@ -334,21 +340,25 @@
     <table class="help-table">
         <thead><tr><th>Alert</th><th>What it means</th><th>What to do</th></tr></thead>
         <tbody>
-            <tr><td>is not answering</td><td>The engine failed two checks in a row. Requests for its models fail, or go to another engine that has the same model. For the image engine this is a warning: chat keeps working.</td><td>Use <em>Start</em> on the Dashboard for an engine on this Mac. If it does not come up, the log on its <em>Host &amp; logs</em> tab says why. For another machine, check that machine.</td></tr>
+            <tr><td>is not answering</td><td>The engine failed 2 checks in a row (by default). Requests for its models fail, or go to another engine that has the same model. For oMLX this is critical at once. For another engine, such as the image engine, it is a warning, never critical by default: chat keeps working.</td><td>Use <em>Start</em> on the Dashboard for an engine on this Mac. If it does not come up, the log on its <em>Host &amp; logs</em> tab says why. For another machine, check that machine.</td></tr>
             <tr><td>is starting</td><td>It was started from this console and is still preparing. A first mfluxible start can take half an hour.</td><td>Wait. If it has not come up when the time is over, its <em>Host &amp; logs</em> tab says why.</td></tr>
             <tr><td>is stopped (by the admin)</td><td>Someone stopped it from this console.</td><td>Start it when you need it again.</td></tr>
             <tr><td>rejects its API key</td><td>The engine runs, but refuses the key gateway42 has for it.</td><td>Enter the engine's current key under <em>Engines &amp; Models</em>, <em>Settings</em>.</td></tr>
             <tr><td>model memory pressure</td><td>oMLX is close to the memory it may use for models and may unload some.</td><td>Unload a model you do not need, or use smaller ones.</td></tr>
-            <tr><td>queued and none completing</td><td>Requests are waiting and none finish.</td><td>Look at the engine's <em>Overview</em>. If nothing moves, restart it from its header.</td></tr>
+            <tr><td>queued and none completing</td><td>Requests are waiting and none finish for 3 checks.</td><td>Look at the engine's <em>Overview</em>. If nothing moves, restart it from its header.</td></tr>
             <tr><td>is run by two services</td><td>Both Homebrew and a launchd agent start this engine, and they fight over its port.</td><td>Keep one. The <em>Host &amp; logs</em> tab names the one in use.</td></tr>
             <tr><td>Port … is held by …</td><td>A program that no service started uses the engine's port, so the service cannot start.</td><td>Quit that program, then start the engine.</td></tr>
-            <tr><td>System memory</td><td>The Mac is short of memory; everything on it gets slower.</td><td>Unload models or close other programs.</td></tr>
-            <tr><td>Disk</td><td>The startup disk is nearly full. Downloads and logs may fail.</td><td>Delete models you do not use, or free space elsewhere.</td></tr>
+            <tr><td>System memory</td><td>The Mac's memory is 90% used, critical at 95%. Everything on it gets slower.</td><td>Unload models or close other programs.</td></tr>
+            <tr><td>Disk</td><td>The startup disk is 95% full. Downloads and logs may fail.</td><td>Delete models you do not use, or free space elsewhere.</td></tr>
             <tr><td>thermal throttling</td><td>The Mac is hot and slows itself down.</td><td>Check that air can flow around it. It ends on its own when the load drops.</td></tr>
-            <tr><td>daily token quota</td><td>A client is close to its daily budget, or over it and refused until 00:00 UTC.</td><td>Raise its quota on the <em>Clients</em> page, or let it wait.</td></tr>
+            <tr><td>daily token quota</td><td>A client has used 90% of its daily tokens, or all of them and is refused until 00:00 UTC.</td><td>Raise its quota on the <em>Clients</em> page, or let it wait.</td></tr>
             <tr><td>cannot save its readings</td><td>gateway42 could not write to its database. The Dashboard still shows the latest readings, but alerts from this time may be missing from the history.</td><td>Check the disk space and the Gateway log on the <em>Logs</em> page.</td></tr>
         </tbody>
     </table>
+    <p>
+        These are the limits by default. The Alerts card on the <a class="link" href="/admin/settings-page#alerts">Settings</a>
+        page shows the ones in use and changes them.
+    </p>
 </div>
 
 <!-- Logs -->

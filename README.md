@@ -210,7 +210,9 @@ translation. On top of that the gateway uses oMLX's own API for:
   output tokens, context window, default model) as checked fields, every other key oMLX returns
   behind **Advanced**, with a filter; only changed values are sent, and *Reset to defaults* clears
   them. Below the list, search MLX models on Hugging Face and download them to that engine with live
-  progress. oMLX's admin routes accept only the main key, so a sub-key leaves management unavailable.
+  progress. gateway42 sends no Hugging Face token, so a gated model downloads only when oMLX on that
+  Mac has one of its own (`HF_TOKEN` in its environment, or its Hugging Face login). oMLX's admin
+  routes accept only the main key, so a sub-key leaves management unavailable.
 - **Usage** on the **Usage** tab (`/admin/engines/usage`): oMLX's own statistics for today,
   yesterday, 7, 30 or 90 days, or this month — requests, tokens, cache hits and speed, a leaderboard
   by model with each model's share and the tokens gateway42 relayed for it in the same window, tokens
@@ -249,6 +251,10 @@ translation. On top of that the gateway uses oMLX's own API for:
   whole log, with levels, search and **Repeated problems** (each warning or error once, with how often
   it came, when, and what to do about the ones gateway42 knows), is on the [Logs page](#logs-page).
   gateway42 runs these as its own user, so it needs no extra rights.
+- **Error advice**: when oMLX refuses an action from these pages, the page shows oMLX's message and,
+  for a cause gateway42 recognises (out of memory, a prompt longer than the context window, an unknown
+  model, oMLX unreachable, a timeout, a server error), one line on what to do (`internal/web/hints.go`).
+  Search and download failures get no such line: they are about Hugging Face, not oMLX.
 - **Backend MCP tools** — see [Backend MCP tools](#backend-mcp-tools).
 - **Exact token counts** for `/v1/messages/count_tokens`, and the context window of each model in
   `/v1/models` (`max_model_len`).
@@ -909,6 +915,10 @@ placing the database on a network filesystem; SQLite locking over NFS/SMB is unr
 
 Access at `http://<host>:4200`. Admin-only — not intended for end users.
 
+These pages replace omlx-manager, the terminal app that used to run the box and is now retired. The
+parity table in `docs/superpowers/specs/2026-12-17-omlx-manager-into-gateway42-design.md` says where
+each of its features went, and which were dropped.
+
 ### Default Admin Credentials
 
 - No username
@@ -1236,6 +1246,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `loggroup_test.go` (`internal/host`), `hints_test.go` | Log lines grouped by shape with keys masked first, and the line of advice beside an oMLX error. |
 | `engines_live_test.go`, `engines_storage_test.go`, `stopcost_test.go` | The Overview's live rows and Splash card, the Disk space view, and what the Stop and Restart confirmations say, including when oMLX does not answer. |
 | `system_test.go`, `svgchart_test.go`, `alert_settings_test.go` | The System page's readings, periods and filters; charts that break where nothing is known; the limits on the Settings page. |
+| `help_page_test.go` | The Help page: the address clients should use, each alert's default limit as `internal/alert` has it, and every link within the page landing on a section. |
 | `metrics_auth_test.go` | `/metrics` access by admin session and by `GW42_METRICS_TOKEN`, and that an unset token is not an open door. |
 | `engine_save_test.go` | Against a real SQLite file: a failed read of the engine list aborts an add or remove instead of saving a list that drops every other engine. |
 | `compat_request_test.go` | The OpenAI-compatible request body: an explicit `stream` boolean, sanitised messages, the parameter allow-list, and that a stream asks the engine for usage via `stream_options.include_usage` — with the client's own sub-fields carried through and the caller's decoded request left unmutated. |
