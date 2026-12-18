@@ -12,7 +12,7 @@
     <!-- Read by fetch() callers that POST without a form to build. -->
     <meta name="csrf-token" content="{{$.CSRFToken}}">
     <!-- Everything is served by the gateway itself: the box may run on a network
-         without internet. org42.css is the org42.net stylesheet verbatim;
+         without internet. org42.css is the org42.net stylesheet without its footer;
          gateway42.css builds on it; tailwind.css (preflight + used utilities)
          comes last, where the Play CDN used to append it: the cascade depends
          on that order. -->
@@ -90,12 +90,6 @@
         <div class="content-wrap">
             {{block "content" .}}{{end}}
         </div>
-        <footer class="site-footer">
-            <div class="site-footer-inner">
-                <span><strong>Gateway42.</strong></span>
-                <span class="muted">Built by Org42. Consulting &amp; Advisory</span>
-            </div>
-        </footer>
     </main>
     </div>
     {{block "scripts" .}}{{end}}

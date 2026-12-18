@@ -376,31 +376,6 @@ a.engine-row:hover .engine-name {
     flex: 1;
 }
 
-.site-footer {
-    background: #04090F;
-    color: #EDF2F5;
-    font-size: .875rem;
-}
-
-.site-footer-inner {
-    max-width: 1280px;
-    margin: 0 auto;
-    padding: 28px clamp(20px, 4vw, 48px);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px 24px;
-}
-
-.site-footer strong {
-    font-weight: 500;
-}
-
-/* The footer stays near-black in both themes, so its muted text is fixed too. */
-.site-footer .muted {
-    color: rgba(237, 242, 245, .72);
-}
-
 /* ── Cards: org42.net's .card (flat, shape-xl, surface-container-highest in dark) ── */
 .card-light {
     padding: 28px;

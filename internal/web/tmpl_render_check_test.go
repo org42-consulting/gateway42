@@ -107,6 +107,28 @@ func TestSidebarCarriesBrandNavAndLogout(t *testing.T) {
 			t.Errorf("%s is still in the markup: the header bar did not fully move to the sidebar", gone)
 		}
 	}
+
+	// No page has a footer.
+	for _, gone := range []string{"<footer", "site-footer"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%s is still in the markup: pages have no footer", gone)
+		}
+	}
+}
+
+// Pages have no footer, so neither stylesheet styles one.
+func TestStylesheetsHaveNoFooterRules(t *testing.T) {
+	for _, name := range []string{"static/org42.css", "static/gateway42.css"} {
+		b, err := fs.ReadFile(staticFS, name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(strings.ToLower(line), "footer") {
+				t.Errorf("%s:%d still mentions a footer: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
 }
 
 // The stylesheet is not compiled against the templates, so a class the markup
@@ -121,13 +143,13 @@ func TestStylesheetDefinesTheLayoutClasses(t *testing.T) {
 	for _, want := range []string{
 		".app-shell", ".sidebar", ".brand-block", ".brand-logo", ".brand-tagline",
 		".sidebar-nav", ".engine-box", ".sidebar-account", ".logout-form",
-		".main-content", ".content-wrap", ".site-footer",
+		".main-content", ".content-wrap",
 	} {
 		if !strings.Contains(css, want+" ") && !strings.Contains(css, want+" {") {
 			t.Errorf("stylesheet does not define %s, which base.html uses", want)
 		}
 	}
-	for _, gone := range []string{".site-header", ".header-inner", ".header-logo", ".header-wordmark", ".header-actions"} {
+	for _, gone := range []string{".site-header", ".header-inner", ".header-logo", ".header-wordmark", ".header-actions", ".site-footer"} {
 		if strings.Contains(css, gone) {
 			t.Errorf("stylesheet still styles %s for markup that no longer exists", gone)
 		}
