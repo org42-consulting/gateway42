@@ -113,7 +113,7 @@
 <table class="data-table usage-board">
     <thead><tr><th>Name</th><th class="col-80">Requests</th><th class="col-80">Input</th><th class="col-80">Output</th><th class="col-80">Renders</th><th class="col-80">Failed</th><th class="col-80">Refused</th><th class="usage-share"><span class="sr-only">Share</span></th></tr></thead>
     <tbody>
-        {{range .}}<tr><td class="usage-name">{{.Name}}</td><td class="usage-num">{{humanNum .Requests}}</td><td class="usage-num">{{humanNum64 .In}}</td><td class="usage-num">{{humanNum64 .Out}}</td><td class="usage-num">{{humanNum .Renders}}</td><td class="usage-num">{{humanNum .Failed}}</td><td class="usage-num">{{humanNum .Refused}}</td><td class="usage-share"><span class="usage-bar"><span class="usage-bar-fill {{.Bar}}"></span></span></td></tr>
+        {{range .}}<tr><td class="usage-name">{{.Name}}{{if .Unreported}}<span class="text-hint usage-note">{{.Unreported}} unreported</span>{{end}}</td><td class="usage-num">{{humanNum .Requests}}</td><td class="usage-num">{{humanNum64 .In}}</td><td class="usage-num">{{humanNum64 .Out}}</td><td class="usage-num">{{humanNum .Renders}}</td><td class="usage-num">{{humanNum .Failed}}</td><td class="usage-num">{{humanNum .Refused}}</td><td class="usage-share"><span class="usage-bar"><span class="usage-bar-fill {{.Bar}}"></span></span></td></tr>
         {{end}}
     </tbody>
 </table>

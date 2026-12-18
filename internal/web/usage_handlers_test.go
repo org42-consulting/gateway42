@@ -249,3 +249,17 @@ func TestUsageHeatmapAndOutcomeMarkup(t *testing.T) {
 		}
 	}
 }
+
+// A request the engine answered without token counts is not a zero-token
+// request: the boards say how many there were, as the dashboard does, and
+// never let 0 stand for "not reported".
+func TestUsageBoardsShowUnreported(t *testing.T) {
+	r := usageSetup(t)
+	seedUse(t, time.Now().Add(-time.Hour), "", "bob", "qwen3", "", "omlx", 200, 0, 0, "")
+	seedUse(t, time.Now().Add(-2*time.Hour), "", "bob", "qwen3", "", "omlx", 200, 0, 0, "")
+	body := usageGet(t, r, "/admin/usage")
+	// Once on each board: Clients, Models, Engines.
+	if n := strings.Count(body, `<span class="text-hint usage-note">2 unreported</span>`); n != 3 {
+		t.Errorf("%d boards say 2 unreported, want 3", n)
+	}
+}

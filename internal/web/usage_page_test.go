@@ -334,3 +334,18 @@ func TestLeadersNameTheRequestsWithoutAnEngine(t *testing.T) {
 		t.Errorf("engines board = %q, want studio and (none) for the requests refused before an engine was picked", names)
 	}
 }
+
+// An hour of requests the engine answered without token counts is not an
+// hour of "0 tokens": its tooltip says how many went unreported.
+func TestHeatmapNamesUnreportedHours(t *testing.T) {
+	loc := amsterdam(t)
+	span := usageSpanFor("today", time.Date(2026, 12, 18, 23, 0, 0, 0, loc), loc)
+	h := uh(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), "a", "m", "e", 3, 0, 0) // 10:00 local
+	h.Unreported = 3
+	// Another hour has tokens, so the map measures tokens (with none at all it counts requests).
+	other := uh(time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC), "a", "m", "e", 1, 10, 0)
+	p := buildUsagePage(usageInput{Filter: UsageFilter{Period: "today"}, Span: span, Loc: loc, Hours: []store.UsageHour{h, other}})
+	if got := p.Heat.Rows[0].Cells[10].Title; got != "Fri 18 Dec, 10:00 · 0 tokens · 3 unreported" {
+		t.Errorf("the unreported hour = %q", got)
+	}
+}

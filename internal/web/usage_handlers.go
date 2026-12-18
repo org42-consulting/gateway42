@@ -66,9 +66,10 @@ func (ws *Server) handleUsagePage(w http.ResponseWriter, r *http.Request) {
 var usageCSVHeader = []string{"day", "client", "model", "engine", "requests", "renders", "input_tokens",
 	"output_tokens", "unreported", "failed", "refused_quota", "refused_rate_limit"}
 
-// csvSafe keeps a spreadsheet from running a cell as a formula. Model names
-// come from API callers, so a cell starting with =, +, -, @, a tab or a
-// carriage return gets a leading apostrophe.
+// csvSafe keeps a spreadsheet from running a cell as a formula. Model names,
+// User-Agents and prompts come from API callers, so a cell starting with =,
+// +, -, @, a tab or a carriage return gets a leading apostrophe. Every CSV
+// the console writes passes its text cells through it.
 func csvSafe(s string) string {
 	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
 		return "'" + s

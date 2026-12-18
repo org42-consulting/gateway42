@@ -290,7 +290,8 @@
     <p>
         The heatmap has a row per day and a column per hour. It shows tokens, or requests when there are no tokens
         (an image engine). The shading is a log scale, so a quiet hour still shows beside a busy one; point at a cell
-        for its figure. The leaderboards list the top 20 clients, models and engines, then <em>Other</em>. Speed is
+        for its figure and any unreported requests. The leaderboards list the top 20 clients, models and engines,
+        then <em>Other</em>, with the number of unreported requests under a name that has any. Speed is
         per model, from completed chat requests: time to first token (median, and the 95th percentile from 20
         requests up), output tokens per second and duration.
     </p>

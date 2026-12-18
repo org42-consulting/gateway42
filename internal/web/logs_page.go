@@ -208,7 +208,7 @@ func (ws *Server) handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Req
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"timestamp", "level", "logger", "message"})
 	for _, e := range entries {
-		cw.Write([]string{e.TS, e.Level, e.Name, e.Msg})
+		cw.Write([]string{e.TS, csvSafe(e.Level), csvSafe(e.Name), csvSafe(e.Msg)})
 	}
 	cw.Flush()
 }

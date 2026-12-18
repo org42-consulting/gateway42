@@ -958,7 +958,7 @@ func (ws *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"log_id", "prompt", "response", "timestamp"})
 	for _, row := range rows {
-		cw.Write([]string{strconv.Itoa(row.ID), row.Prompt, row.Response, row.TS})
+		cw.Write([]string{strconv.Itoa(row.ID), csvSafe(row.Prompt), csvSafe(row.Response), row.TS})
 	}
 	cw.Flush()
 	slog.Info("CSV export", "uid", uid)
@@ -994,12 +994,15 @@ func (ws *Server) handleExportAllLogs(w http.ResponseWriter, r *http.Request) {
 	for it.Next() {
 		row := it.Row()
 		cw.Write([]string{
-			strconv.Itoa(row.ID), row.TS, row.Method, row.Path,
-			row.ClientIP, row.UserName, strconv.Itoa(row.StatusCode),
-			row.RequestID, row.ModelRequested, row.ModelServed, row.EngineName, row.EngineType,
+			// The text cells go through csvSafe: a model name or a
+			// User-Agent is whatever the caller sent.
+			strconv.Itoa(row.ID), row.TS, csvSafe(row.Method), csvSafe(row.Path),
+			row.ClientIP, csvSafe(row.UserName), strconv.Itoa(row.StatusCode),
+			csvSafe(row.RequestID), csvSafe(row.ModelRequested), csvSafe(row.ModelServed),
+			csvSafe(row.EngineName), csvSafe(row.EngineType),
 			strconv.Itoa(row.Streamed), strconv.Itoa(row.TTFTMs), strconv.Itoa(row.DurationMs),
 			strconv.Itoa(row.InTokens), strconv.Itoa(row.OutTokens),
-			row.StopReason, row.Outcome, row.UpstreamError, row.UserAgent,
+			csvSafe(row.StopReason), csvSafe(row.Outcome), csvSafe(row.UpstreamError), csvSafe(row.UserAgent),
 		})
 	}
 	cw.Flush()

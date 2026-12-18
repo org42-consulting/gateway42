@@ -395,6 +395,7 @@ func usageHeatmap(hours []store.UsageHour, span usageSpan, loc *time.Location, m
 	}
 	rowOf := map[string]int{}
 	grid := make([][24]int64, len(span.Days))
+	unreported := make([][24]int, len(span.Days)) // said in the tooltip, never read as 0 tokens
 	for i, d := range span.Days {
 		rowOf[d.Format("2006-01-02")] = i
 	}
@@ -406,6 +407,7 @@ func usageHeatmap(hours []store.UsageHour, span usageSpan, loc *time.Location, m
 			continue
 		}
 		grid[i][lt.Hour()] += measured(h, measure)
+		unreported[i][lt.Hour()] += h.Unreported
 		if grid[i][lt.Hour()] > max {
 			max = grid[i][lt.Hour()]
 		}
@@ -427,8 +429,11 @@ func usageHeatmap(hours []store.UsageHour, span usageSpan, loc *time.Location, m
 				continue
 			}
 			v := grid[i][c]
-			row.Cells = append(row.Cells, UsageHeatCell{Class: "hm-" + strconv.Itoa(heatLevel(v, max)),
-				Title: start.In(loc).Format("Mon 2 Jan, 15:04") + " · " + plural(v, measure)})
+			title := start.In(loc).Format("Mon 2 Jan, 15:04") + " · " + plural(v, measure)
+			if n := unreported[i][c]; n > 0 && measure == "tokens" {
+				title += " · " + humanNum(n) + " unreported"
+			}
+			row.Cells = append(row.Cells, UsageHeatCell{Class: "hm-" + strconv.Itoa(heatLevel(v, max)), Title: title})
 		}
 		hm.Rows = append(hm.Rows, row)
 	}

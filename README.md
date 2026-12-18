@@ -991,10 +991,11 @@ database, never an engine.
   earlier span: a fresh box, a reset log or the 30-day view show no change rather than a guess.
 - **The heatmap** has a row per day and a column per hour. It measures tokens, or requests when the
   selection has none (an image engine). The shading is a log scale, so a quiet hour still shows beside
-  a busy one; each cell's tooltip has the figure. Hours outside the period, and an hour a clock change
-  skips, are blank.
+  a busy one; each cell's tooltip has the figure, and any unreported requests in that hour. Hours
+  outside the period, and an hour a clock change skips, are blank.
 - **Leaderboards** for clients, models and engines (the top 20, then *Other*). A client's *Refused*
-  adds its quota refusals and its rate-limit refusals.
+  adds its quota refusals and its rate-limit refusals. A name with unreported requests says how many
+  under it.
 - **Speed**, per model, from completed chat requests: time to first token (median and 95th percentile,
   the latter from 20 requests up), output tokens per second (median) and duration.
 - **How requests ended**: completed; cut short (the client left or the stream broke); failed (the
@@ -1119,6 +1120,9 @@ address, so a reload, or a link with `?q=req_…`, lands on the same view.
   and what to do; *Download* is the whole current log. Status checks are left out and keys are masked.
   The engine's **Host & logs** tab keeps the last 20 entries at info and up, with Follow and Download,
   and links here.
+- Every CSV the console writes (these two, the Usage CSV and a client's AI interaction log) starts a
+  text cell that a spreadsheet would run as a formula with `'`: a model name, a User-Agent or a prompt
+  is whatever the caller sent.
 
 ### Reset System
 
