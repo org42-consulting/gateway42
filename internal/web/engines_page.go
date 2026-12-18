@@ -19,8 +19,8 @@ import (
 
 // The Engines page: live load and memory of each engine (phase 1 of the
 // oMLX control plane, docs/superpowers/specs/2026-12-03-omlx-control-plane-design.md).
-// The list of engines stands beside the selected one; every tab is about that
-// engine (docs/superpowers/specs/2026-12-07-engines-list-beside-engine-design.md).
+// The engines are chips at the top of the selected engine's card; every tab is
+// about that engine (docs/superpowers/specs/2026-12-18-engines-chip-strip-design.md).
 // oMLX engines get every tab; other OpenAI-compatible engines get Settings and
 // the Overview, read from the routes they share (omlx.CompatSnapshot).
 

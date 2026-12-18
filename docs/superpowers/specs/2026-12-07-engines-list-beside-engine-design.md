@@ -1,6 +1,8 @@
 # Engines page: list beside the engine
 
 Status: approved 2026-12-07. Layout B chosen from a clickable mockup on 2026-12-07.
+Layout superseded 2026-12-18: the list beside the engine became chips inside the engine card
+(`2026-12-18-engines-chip-strip-design.md`).
 Builds on `2026-12-03-engines-layout-c-design.md` and replaces its engine pills
 and header figures.
 

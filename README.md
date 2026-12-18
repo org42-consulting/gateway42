@@ -1010,8 +1010,8 @@ database, never an engine.
 
 ### Engine Management (Engines & Models page)
 
-The Engines & Models page lists every engine with its status; everything beside the list is about the selected
-engine. You can:
+The Engines & Models page shows every engine as a chip across the top of the engine card, with its status in a few
+words, as on the Dashboard; everything below the chips is about the selected engine. You can:
 
 - **Add** a new oMLX or OpenAI-compatible engine — name it, provide the base URL (with its port) and the API key
 - **Edit** an engine's connection details or API key on its **Settings** tab — leave the key blank to keep the current one

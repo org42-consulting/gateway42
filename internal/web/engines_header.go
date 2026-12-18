@@ -15,12 +15,12 @@ import (
 // The engine header: status, version, uptime and the service controls, above
 // every tab. It loads after the page, so a slow launchctl probe never holds
 // the page up. It also carries every engine's state and status line for the
-// engine list, so the list stays current and never disagrees with the header.
+// engine chips, so they stay current and never disagree with the header.
 
 // HeaderView is the engine header fragment.
 type HeaderView struct {
 	O     omlx.Overview
-	List  []ChipState // every engine, for the engine list
+	List  []ChipState // every engine, for the engine chips
 	Port  int
 	Local bool        // the engine runs on this Mac: show the supervisor and controls
 	Svc   ServiceView // Local only
@@ -78,7 +78,7 @@ func (ws *Server) handleEngineHeader(w http.ResponseWriter, r *http.Request) {
 	ws.renderFragment(w, "engine-head", &v)
 }
 
-// ChipState is one engine as the engine list shows it: the state that colours
+// ChipState is one engine as its chip shows it: the state that colours
 // its dot (running, down, auth, starting, stopped or unknown) and its status
 // line.
 type ChipState struct {
@@ -132,7 +132,7 @@ func (c ChipState) agreeWith(live omlx.State) ChipState {
 	return c
 }
 
-// chipStates is every engine's chip, in the engine list's order, from the
+// chipStates is every engine's chip, in the configured order, from the
 // monitor's latest check; the engine the header just read agrees with o.
 func (ws *Server) chipStates(o omlx.Overview, now time.Time) []ChipState {
 	cards := ws.engineCards(now)

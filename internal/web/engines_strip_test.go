@@ -194,3 +194,17 @@ func TestEnginePageScriptUpdatesChips(t *testing.T) {
 		t.Error("the page script still writes into .eng-item")
 	}
 }
+
+// TestHelpSaysChips: Help describes the engine chips, not a list beside the
+// engine.
+func TestHelpSaysChips(t *testing.T) {
+	enginesSetup(t)
+	// One space for every run of white space: the source wraps its lines.
+	body := strings.Join(strings.Fields(serveEngines(t, adminGet(t, "/admin/help")).Body.String()), " ")
+	if !strings.Contains(body, "as a chip across the top of the engine card") {
+		t.Error("Help does not describe the engine chips")
+	}
+	if strings.Contains(body, "beside the list") {
+		t.Error("Help still describes a list beside the engine")
+	}
+}

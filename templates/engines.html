@@ -1,6 +1,6 @@
-{{/* Engines page (engines_page.go): the list of engines, and beside it the
-     selected engine with its tabs, or the form that adds one. Everything in
-     .eng-main is about the selected engine. "engine-overview" is also served
+{{/* Engines page (engines_page.go): the selected engine with its tabs, or the
+     form that adds one, under a row of chips, one per engine ("engine-strip").
+     Everything in .eng-main is about the selected engine. "engine-overview" is also served
      alone at /admin/engines/{id}/overview, which the auto-refresh swaps in, so
      the first render and every refresh come from this one template. */}}
 {{define "content"}}
