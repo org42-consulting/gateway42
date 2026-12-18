@@ -851,32 +851,10 @@ func (s *Store) InsertRequestLog(method, path, clientIP, userName string, status
 	s.enqueueRequestLog(method, path, clientIP, userName, status, detail)
 }
 
-func (s *Store) RequestLogsCount(search string) (int, error) {
-	var count int
-	var err error
-	switch {
-	case search != "" && s.fts5:
-		err = s.r.QueryRow(
-			`SELECT COUNT(*) FROM request_logs_fts WHERE request_logs_fts MATCH ?`,
-			ftsPhrase(search),
-		).Scan(&count)
-	case search != "":
-		p := "%" + search + "%"
-		err = s.r.QueryRow(
-			`SELECT COUNT(*) FROM request_logs WHERE user_name LIKE ? OR path LIKE ? OR client_ip LIKE ?
-			OR model_served LIKE ? OR engine_name LIKE ?`,
-			p, p, p, p, p,
-		).Scan(&count)
-	default:
-		err = s.r.QueryRow(`SELECT COUNT(*) FROM request_logs`).Scan(&count)
-	}
-	return count, err
-}
-
-// requestLogCols is the column list shared by every request_logs read. It is
-// one list rather than three repeated literals because the scan order has to
-// match the SELECT order exactly, and 21 columns repeated per query is three
-// chances to drift.
+// requestLogCols is the column list shared by every request_logs read, and
+// requestLogDest the matching scan targets: one list each rather than
+// repeated literals, because the scan order has to match the SELECT order
+// exactly and 21 columns repeated per query is a chance to drift.
 var requestLogCols = []string{
 	"id", "ts", "method", "path", "client_ip", "user_name", "status_code",
 	"request_id", "model_requested", "model_served", "engine_name", "engine_type",
@@ -884,58 +862,13 @@ var requestLogCols = []string{
 	"stop_reason", "outcome", "upstream_error", "user_agent",
 }
 
-var (
-	requestLogColumns  = strings.Join(requestLogCols, ", ")
-	requestLogColumnsR = "r." + strings.Join(requestLogCols, ", r.")
-)
+var requestLogColumns = strings.Join(requestLogCols, ", ")
 
-func (s *Store) RequestLogsPage(search string, limit, offset int) ([]RequestLogRow, error) {
-	var (
-		sqlRows *sql.Rows
-		err     error
-	)
-	switch {
-	case search != "" && s.fts5:
-		sqlRows, err = s.r.Query(
-			`SELECT `+requestLogColumnsR+`
-			FROM request_logs_fts f
-			JOIN request_logs r ON r.id = f.rowid
-			WHERE request_logs_fts MATCH ?
-			ORDER BY r.ts DESC LIMIT ? OFFSET ?`,
-			ftsPhrase(search), limit, offset,
-		)
-	case search != "":
-		p := "%" + search + "%"
-		sqlRows, err = s.r.Query(
-			`SELECT `+requestLogColumns+` FROM request_logs
-			WHERE user_name LIKE ? OR path LIKE ? OR client_ip LIKE ?
-			OR model_served LIKE ? OR engine_name LIKE ?
-			ORDER BY ts DESC LIMIT ? OFFSET ?`,
-			p, p, p, p, p, limit, offset,
-		)
-	default:
-		sqlRows, err = s.r.Query(
-			`SELECT `+requestLogColumns+` FROM request_logs
-			ORDER BY ts DESC LIMIT ? OFFSET ?`,
-			limit, offset,
-		)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer sqlRows.Close()
-	var out []RequestLogRow
-	for sqlRows.Next() {
-		var r RequestLogRow
-		if err := sqlRows.Scan(&r.ID, &r.TS, &r.Method, &r.Path, &r.ClientIP, &r.UserName, &r.StatusCode,
-			&r.RequestID, &r.ModelRequested, &r.ModelServed, &r.EngineName, &r.EngineType,
-			&r.Streamed, &r.TTFTMs, &r.DurationMs, &r.InTokens, &r.OutTokens,
-			&r.StopReason, &r.Outcome, &r.UpstreamError, &r.UserAgent); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, sqlRows.Err()
+func requestLogDest(r *RequestLogRow) []any {
+	return []any{&r.ID, &r.TS, &r.Method, &r.Path, &r.ClientIP, &r.UserName, &r.StatusCode,
+		&r.RequestID, &r.ModelRequested, &r.ModelServed, &r.EngineName, &r.EngineType,
+		&r.Streamed, &r.TTFTMs, &r.DurationMs, &r.InTokens, &r.OutTokens,
+		&r.StopReason, &r.Outcome, &r.UpstreamError, &r.UserAgent}
 }
 
 // ── Usage queries ─────────────────────────────────────────────────────────────
@@ -1311,10 +1244,7 @@ func (it *RequestLogIter) Next() bool {
 		return false
 	}
 	r := &it.row
-	if err := it.rows.Scan(&r.ID, &r.TS, &r.Method, &r.Path, &r.ClientIP, &r.UserName, &r.StatusCode,
-		&r.RequestID, &r.ModelRequested, &r.ModelServed, &r.EngineName, &r.EngineType,
-		&r.Streamed, &r.TTFTMs, &r.DurationMs, &r.InTokens, &r.OutTokens,
-		&r.StopReason, &r.Outcome, &r.UpstreamError, &r.UserAgent); err != nil {
+	if err := it.rows.Scan(requestLogDest(r)...); err != nil {
 		it.err = fmt.Errorf("scan: %w", err)
 		return false
 	}

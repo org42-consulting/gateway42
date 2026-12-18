@@ -221,3 +221,22 @@ func TestQuietLinesLeftOut(t *testing.T) {
 		t.Errorf("no quiet pattern dropped %d", d)
 	}
 }
+
+func TestTerms(t *testing.T) {
+	cases := []struct {
+		q        string
+		pos, neg []string
+	}{
+		{"a -b  C", []string{"a", "c"}, []string{"b"}},
+		{"-", []string{"-"}, nil},
+		{"", nil, nil},
+		{"   ", nil, nil},
+		{"-X --", nil, []string{"x", "-"}},
+	}
+	for _, c := range cases {
+		pos, neg := Terms(c.q)
+		if !slices.Equal(pos, c.pos) || !slices.Equal(neg, c.neg) {
+			t.Errorf("Terms(%q) = %q, %q; want %q, %q", c.q, pos, neg, c.pos, c.neg)
+		}
+	}
+}

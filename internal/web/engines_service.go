@@ -246,9 +246,10 @@ type GroupRow struct {
 // LevelCount is one entry of the log's level list: how many entries that
 // minimum level shows for the current search, before the display cap.
 type LevelCount struct {
-	Key, Label string
-	N          int
-	On         bool
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	N     int    `json:"n"`
+	On    bool   `json:"on"`
 }
 
 // logLevels are the level list's entries, lowest first.

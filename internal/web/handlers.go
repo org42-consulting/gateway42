@@ -14,7 +14,6 @@ import (
 	"gateway42/internal/auth"
 	"gateway42/internal/engine"
 	"gateway42/internal/httpx"
-	"gateway42/internal/logging"
 	"gateway42/internal/monitor"
 	"gateway42/internal/store"
 	"log/slog"
@@ -930,119 +929,6 @@ func (ws *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 		BaseData: ws.newBaseData(w, r),
 		Search:   search,
 	})
-}
-
-func (ws *Server) handleAdminLogsData(w http.ResponseWriter, r *http.Request) {
-	if !ws.IsAdmin(r) {
-		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
-		return
-	}
-	const pageSize = 10
-	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	page := maxInt(1, queryInt(r, "page", 1))
-
-	total, err := ws.store.RequestLogsCount(search)
-	if err != nil {
-		slog.Error("getRequestLogsCount", "err", err)
-		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
-		return
-	}
-
-	pages := maxInt(1, (total+pageSize-1)/pageSize)
-	page = minInt(page, pages)
-	offset := (page - 1) * pageSize
-
-	slice, err := ws.store.RequestLogsPage(search, pageSize, offset)
-	if err != nil {
-		slog.Error("getRequestLogsPage", "err", err)
-		httpx.JSON(w, 500, map[string]string{"error": "Internal server error"})
-		return
-	}
-
-	httpx.JSON(w, 200, map[string]interface{}{
-		"logs":   slice,
-		"count":  len(slice),
-		"total":  total,
-		"page":   page,
-		"pages":  pages,
-		"search": search,
-	})
-}
-
-func (ws *Server) handleAdminSystemLogs(w http.ResponseWriter, r *http.Request) {
-	if !ws.IsAdmin(r) {
-		httpx.JSON(w, 401, map[string]string{"error": "Unauthorized"})
-		return
-	}
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	page := maxInt(1, queryInt(r, "page", 1))
-
-	entries := ws.logs.Entries()
-	// Reverse (newest first)
-	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
-		entries[i], entries[j] = entries[j], entries[i]
-	}
-	if q != "" {
-		var filtered []logging.Entry
-		for _, e := range entries {
-			if strings.Contains(strings.ToLower(e.Msg), q) {
-				filtered = append(filtered, e)
-			}
-		}
-		entries = filtered
-	}
-
-	total := len(entries)
-	pages := maxInt(1, (total+9)/10)
-	page = minInt(page, pages)
-	start := (page - 1) * 10
-	end := minInt(start+10, total)
-	var slice []logging.Entry
-	if start < total {
-		slice = entries[start:end]
-	}
-
-	httpx.JSON(w, 200, map[string]interface{}{
-		"logs":   slice,
-		"count":  len(slice),
-		"total":  total,
-		"page":   page,
-		"pages":  pages,
-		"search": q,
-	})
-}
-
-func (ws *Server) handleAdminSystemLogsExport(w http.ResponseWriter, r *http.Request) {
-	if !ws.IsAdmin(r) {
-		http.Redirect(w, r, "/", http.StatusFound)
-		return
-	}
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	entries := ws.logs.Entries()
-	// Reverse
-	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
-		entries[i], entries[j] = entries[j], entries[i]
-	}
-	if q != "" {
-		var filtered []logging.Entry
-		for _, e := range entries {
-			if strings.Contains(strings.ToLower(e.Msg), q) {
-				filtered = append(filtered, e)
-			}
-		}
-		entries = filtered
-	}
-
-	w.Header().Set("Content-Type", "text/csv")
-	w.Header().Set("Content-Disposition", "attachment; filename=system_logs.csv")
-	w.Header().Set("Cache-Control", "no-store")
-
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"timestamp", "level", "logger", "message"})
-	for _, e := range entries {
-		cw.Write([]string{e.TS, e.Level, e.Name, e.Msg})
-	}
-	cw.Flush()
 }
 
 func (ws *Server) handleAdminSystemLogsReset(w http.ResponseWriter, r *http.Request) {

@@ -128,39 +128,53 @@ func ReadLog(path string, maxBytes int64) ([]LogEntry, error) {
 	return parseLog(lines), sc.Err()
 }
 
-// FilterLog keeps the entries at or above minLevel that match every positive term
-// and none of the negative ones. Terms are space separated and case
-// insensitive; a leading '-' excludes. Searching covers continuation lines too.
-func FilterLog(entries []LogEntry, minLevel int, query string) []LogEntry {
-	var pos, neg []string
-	for _, t := range strings.Fields(strings.ToLower(query)) {
+// Terms splits a log search into the words every match must hold (pos) and
+// the ones it must not (neg). Words are space separated and lower-cased; a
+// leading '-' excludes the rest of the word, and a lone '-' is a word. Every
+// log search on the console reads its query through here.
+func Terms(q string) (pos, neg []string) {
+	for _, t := range strings.Fields(strings.ToLower(q)) {
 		if strings.HasPrefix(t, "-") && len(t) > 1 {
 			neg = append(neg, t[1:])
 		} else {
 			pos = append(pos, t)
 		}
 	}
+	return pos, neg
+}
+
+// Matches reports whether text holds every word in pos and none in neg,
+// ignoring case. The words are Terms' lower-cased ones.
+func Matches(text string, pos, neg []string) bool {
+	low := strings.ToLower(text)
+	for _, t := range pos {
+		if !strings.Contains(low, t) {
+			return false
+		}
+	}
+	for _, t := range neg {
+		if strings.Contains(low, t) {
+			return false
+		}
+	}
+	return true
+}
+
+// FilterLog keeps the entries at or above minLevel that match every positive term
+// and none of the negative ones (see Terms). Searching covers continuation
+// lines too.
+func FilterLog(entries []LogEntry, minLevel int, query string) []LogEntry {
+	pos, neg := Terms(query)
 	if minLevel <= LevelDebug && len(pos) == 0 && len(neg) == 0 {
 		return entries
 	}
 	var out []LogEntry
-next:
 	for _, e := range entries {
 		if e.Level < minLevel {
 			continue
 		}
-		if len(pos)+len(neg) > 0 {
-			raw := strings.ToLower(e.Raw())
-			for _, t := range pos {
-				if !strings.Contains(raw, t) {
-					continue next
-				}
-			}
-			for _, t := range neg {
-				if strings.Contains(raw, t) {
-					continue next
-				}
-			}
+		if len(pos)+len(neg) > 0 && !Matches(e.Raw(), pos, neg) {
+			continue
 		}
 		out = append(out, e)
 	}
