@@ -18,9 +18,10 @@ func enginesSetup(t *testing.T) {
 	withLiveEngines(t, newLiveOMLX(t)) // 1 studio (oMLX, this Mac), 2 cloud (OpenAI-compatible)
 }
 
-// TestRemoveComesBackToShownEngine: removing an engine from the list while
-// another is shown comes back to the shown one; removing the shown one, or
-// naming none or one that is not there, goes to the engines page.
+// TestRemoveComesBackToShownEngine: a remove form that names the engine shown
+// ("selected", which no page sends any more) comes back to the shown one;
+// removing the shown one, or naming none or one that is not there, goes to
+// the engines page.
 func TestRemoveComesBackToShownEngine(t *testing.T) {
 	withSessionStore(t)
 	withTestDB(t)

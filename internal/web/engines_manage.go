@@ -5,8 +5,8 @@ import (
 	"strconv"
 )
 
-// Adding, editing and removing engines. Add has a page of its own, beside the
-// engine list; an engine's connection and its removal are cards on its
+// Adding, editing and removing engines. Add has a page of its own, under the
+// engine chips; an engine's connection and its removal are cards on its
 // Settings tab. The forms post to /admin/engine-settings and
 // /admin/engine-remove and come back to the addresses below.
 

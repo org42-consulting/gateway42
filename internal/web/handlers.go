@@ -568,9 +568,11 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("Engine removed", "id", editID)
 	ws.addFlash(w, r, "success", "Engine removed")
-	// The engine list's remove buttons name the engine the page was showing:
-	// removing another one comes back to it, not to the first engine. Only
-	// an engine ID is taken, so the field cannot send the admin elsewhere.
+	// A remove form may name the engine the page was showing ("selected"):
+	// removing another one comes back to it, not to the first engine. No page
+	// sends it since the engine chips replaced the list, whose rows had remove
+	// buttons; Settings removes the engine it shows. Only an engine ID is
+	// taken, so the field cannot send the admin elsewhere.
 	to := enginesPage
 	if shown, err := strconv.Atoi(r.FormValue("selected")); err == nil && shown != editID {
 		for _, e := range filtered {

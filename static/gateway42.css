@@ -2411,16 +2411,18 @@ label.search-label {
     outline-offset: 2px;
 }
 
+/* The name and the status line both wrap inside the chip, even a model name
+   with nowhere to break. */
 .eng-chip-text {
     display: flex;
     flex-direction: column;
     gap: 1px;
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .eng-chip-name {
     font-weight: 500;
-    overflow-wrap: anywhere;
 }
 
 .eng-chip-name small {

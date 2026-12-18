@@ -151,8 +151,8 @@ func TestUnusableEngineKeepsTheStrip(t *testing.T) {
 }
 
 // TestEngineStripCSS: the strip wraps, a chip never gets wider than the card
-// and its name wraps inside it, the focus ring is not clipped, and the list's
-// rules are gone.
+// and its name and status line wrap inside it, the focus ring is not clipped,
+// and the list's rules are gone.
 func TestEngineStripCSS(t *testing.T) {
 	b, err := fs.ReadFile(staticFS, "static/gateway42.css")
 	if err != nil {
@@ -167,7 +167,7 @@ func TestEngineStripCSS(t *testing.T) {
 	for sel, want := range map[string]string{
 		".eng-strip":              "flex-wrap: wrap",
 		".eng-chip":               "max-width: 100%",
-		".eng-chip-name":          "overflow-wrap: anywhere",
+		".eng-chip-text":          "overflow-wrap: anywhere",
 		".eng-chip:focus-visible": "outline-offset: 2px",
 	} {
 		if !strings.Contains(between(css, sel+" {", "}"), want) {
