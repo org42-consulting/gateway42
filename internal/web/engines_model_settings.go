@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/httpx"
@@ -311,13 +312,16 @@ func (ws *Server) handleResetModelSettings(w http.ResponseWriter, r *http.Reques
 }
 
 // jsonAttr renders v as JSON, for a data- attribute the panel's script
-// compares against ("null" for an unset setting).
+// compares against ("null" for an unset setting). & < > stay as they are, as
+// JSON.stringify leaves them; html/template escapes the attribute itself.
 func jsonAttr(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return "null"
 	}
-	return string(b)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // fmtVal renders a setting's value for an input: "" when unset, numbers

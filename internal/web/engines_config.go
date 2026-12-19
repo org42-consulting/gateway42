@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -24,28 +25,68 @@ import (
 // global settings, snapshots of them kept in gateway42's database, sub-keys,
 // and the reload and clear-stats actions.
 
-// ConfigField is one setting in the editor. Kind is "bool", "number",
-// "list", "enum", "text" or "secret" (a redacted value: an empty box leaves
-// it unchanged).
-type ConfigField struct {
-	Path, Label, Kind string
-	Value             string // as the input shows it
-	Initial           string // JSON the script compares against
-	Enum              []string
-	Restart           bool
-	Risky             string
-	Set               bool // a secret that has a value (never shown)
+// ConfigOption is one choice of a choice, select or model row; On marks the
+// current value.
+type ConfigOption struct {
+	Value, Label string
+	On           bool
 }
 
-// ConfigSection is the editor's fields under one top-level key.
+// ConfigField is one setting in the editor. Kind is "bool", "number",
+// "list", "enum", "text" or "secret" (a redacted value: an empty box leaves
+// it unchanged): how the script reads it. Control is how it shows: "switch",
+// "choice", "select", "model", "number", "text" or "secret".
+type ConfigField struct {
+	Path, ID, Label, Kind, Control string
+	Hint, Unit, Placeholder        string
+	Value                          string // as the input shows it
+	Initial                        string // JSON the script compares against
+	Options                        []ConfigOption
+	Restart                        bool
+	Risky                          string
+	Set                            bool   // a secret that has a value (never shown)
+	Find                           string // what the find box matches, lowercased
+}
+
+// ConfigSection is one section of the oMLX settings card (omlxLayout).
 type ConfigSection struct {
-	Name   string
-	Fields []ConfigField
+	ID, Title, Desc, Icon string
+	Fields                []ConfigField
+	Restart               bool // a setting in it takes effect after a restart
+}
+
+// SSDRow is the Cache section's "SSD cache in use" row: the figure, the
+// delete button's confirm text, or that the folder is not available.
+type SSDRow struct {
+	Text, Confirm string
+	Unavailable   bool
+}
+
+// ssdRow words u for the row; !ok means oMLX's figures could not be read.
+func ssdRow(u omlx.CacheUsage, ok bool) SSDRow {
+	switch {
+	case !ok:
+		return SSDRow{Text: "Size unknown", Confirm: "Really delete?"}
+	case u.Unavailable:
+		return SSDRow{Text: "The SSD cache folder is not available.", Unavailable: true}
+	case u.SizeBytes == 0 && u.Files == 0:
+		return SSDRow{Text: "Empty", Confirm: "Really delete?"}
+	}
+	size := engine.FormatBytes(u.SizeBytes)
+	if size == "" {
+		size = "0 KB"
+	}
+	text := size
+	if u.MaxBytes > 0 {
+		text += " of " + engine.FormatBytes(u.MaxBytes)
+	}
+	return SSDRow{Text: text + " · " + plural(int64(u.Files), "files"), Confirm: "Delete " + size + "?"}
 }
 
 // ConfigView is the Settings tab's body for one engine.
 type ConfigView struct {
 	EngineID  int
+	SSD       SSDRow
 	Sections  []ConfigSection
 	Snapshots []store.ConfigSnapshot
 	SubKeys   []SubKeyRow
@@ -107,32 +148,127 @@ func editablePath(flat omlx.Flat, path string) bool {
 	return slices.Contains(omlx.Editable(flat), path)
 }
 
-func buildConfigSections(flat omlx.Flat) []ConfigSection {
-	var paths []string
-	for p := range flat {
-		if editablePath(flat, p) {
-			paths = append(paths, p)
+// buildConfigSections lays the editable settings in flat out by omlxLayout.
+// Editable settings the table does not name go last in Advanced; sections
+// with nothing to show are left out. models are the engine's model IDs for
+// the model rows, which are text boxes when !modelsOK.
+func buildConfigSections(flat omlx.Flat, models []string, modelsOK bool) []ConfigSection {
+	named := map[string]bool{}
+	for _, s := range omlxLayout {
+		for _, r := range s.Rows {
+			named[r.Path] = true
 		}
 	}
-	slices.Sort(paths)
-	var out []ConfigSection
-	for _, p := range paths {
-		sec, leaf, _ := strings.Cut(p, ".")
-		if len(out) == 0 || out[len(out)-1].Name != sec {
-			out = append(out, ConfigSection{Name: sec})
+	var rest []string
+	for p := range flat {
+		if !named[p] && !omlxHidden[p] && editablePath(flat, p) {
+			rest = append(rest, p)
 		}
-		v := flat[p]
-		f := ConfigField{Path: p, Label: leaf, Kind: fieldKind(p, v), Value: fieldValue(v), Set: v == omlx.Redacted, Enum: omlx.Enum(p),
-			Restart: omlx.NeedsRestart(p), Risky: omlx.Risky(p)}
-		if f.Kind != "secret" {
-			f.Initial = jsonAttr(f.Value)
-			if f.Kind == "bool" {
-				f.Initial = jsonAttr(v)
+	}
+	slices.Sort(rest)
+	var out []ConfigSection
+	for i, spec := range omlxLayout {
+		rows := spec.Rows
+		if i == len(omlxLayout)-1 {
+			rows = slices.Clone(rows)
+			for _, p := range rest {
+				rows = append(rows, settingSpec{Path: p, Label: tidyLabel(p)})
 			}
 		}
-		out[len(out)-1].Fields = append(out[len(out)-1].Fields, f)
+		sec := ConfigSection{ID: spec.ID, Title: spec.Title, Desc: spec.Desc, Icon: spec.Icon}
+		for _, r := range rows {
+			if !editablePath(flat, r.Path) {
+				continue
+			}
+			f := configField(flat, r, spec.Title, models, modelsOK)
+			sec.Restart = sec.Restart || f.Restart
+			sec.Fields = append(sec.Fields, f)
+		}
+		if len(sec.Fields) > 0 {
+			out = append(out, sec)
+		}
 	}
 	return out
+}
+
+// configField builds the editor row for r from its live value.
+func configField(flat omlx.Flat, r settingSpec, section string, models []string, modelsOK bool) ConfigField {
+	v := flat[r.Path]
+	f := ConfigField{Path: r.Path, ID: strings.ReplaceAll(r.Path, ".", "-"), Label: r.Label, Hint: r.Hint, Unit: r.Unit,
+		Placeholder: r.Placeholder, Kind: fieldKind(r.Path, v), Value: fieldValue(v), Set: v == omlx.Redacted,
+		Restart: omlx.NeedsRestart(r.Path), Risky: omlx.Risky(r.Path)}
+	f.Control = controlOf(r, f.Kind, modelsOK)
+	switch f.Control {
+	case "select", "choice":
+		opts := r.Options
+		if opts == nil {
+			opts = same(omlx.Enum(r.Path)...)
+		}
+		other := f.Value
+		if r.Path == "idle_timeout.idle_timeout_seconds" && f.Value != "" {
+			other = f.Value + " seconds"
+		}
+		f.Options = withCurrent(opts, f.Value, other)
+	case "model":
+		opts := append([]ConfigOption{{Value: "", Label: "Not set"}}, same(models...)...)
+		f.Options = withCurrent(opts, f.Value, f.Value+" (not on this server)")
+	}
+	if f.Kind != "secret" {
+		f.Initial = jsonAttr(f.Value)
+		if f.Kind == "bool" {
+			f.Initial = jsonAttr(v)
+		}
+	}
+	f.Find = strings.ToLower(strings.Join([]string{f.Label, f.Hint, f.Path, section}, " "))
+	return f
+}
+
+// controlOf picks how a row shows: a redacted value is always a password box,
+// a true/false value always a switch and only it, a model row without a model
+// list a text box; otherwise the table's control, else one from the value.
+func controlOf(r settingSpec, kind string, modelsOK bool) string {
+	switch kind {
+	case "secret":
+		return "secret"
+	case "bool":
+		return "switch" // any other control would read it as false
+	}
+	c := r.Control
+	switch {
+	case c == "model" && !modelsOK:
+		return "text"
+	case c == "switch" && kind != "bool":
+		c = ""
+	}
+	if c != "" {
+		return c
+	}
+	switch kind {
+	case "bool":
+		return "switch"
+	case "number":
+		return "number"
+	case "enum":
+		return "select"
+	}
+	return "text"
+}
+
+// withCurrent returns a copy of opts with the current value marked. A value
+// none of them has is added as one more option, labelled other ("Not set"
+// when the value is empty), so a save of another setting never changes it.
+func withCurrent(opts []ConfigOption, cur, other string) []ConfigOption {
+	out := slices.Clone(opts)
+	for i := range out {
+		if out[i].Value == cur {
+			out[i].On = true
+			return out
+		}
+	}
+	if cur == "" {
+		other = "Not set"
+	}
+	return append(out, ConfigOption{Value: cur, Label: other, On: true})
 }
 
 // liveConfig reads engine a's settings, flattened and redacted.
@@ -146,13 +282,31 @@ func liveConfig(r *http.Request, a *engine.OpenAICompatAdapter) (omlx.Flat, erro
 
 func (ws *Server) configView(r *http.Request, id int, a *engine.OpenAICompatAdapter) ConfigView {
 	v := ConfigView{EngineID: id}
-	// One read serves both the settings and the sub-key list.
-	raw, err := omlx.GlobalSettings(r.Context(), a)
+	// The three reads of oMLX run at once, so the tab waits for the slowest.
+	// One settings read serves both the settings and the sub-key list; the
+	// model rows offer the engine's own models.
+	var (
+		wg         sync.WaitGroup
+		raw        map[string]any
+		ms         omlx.ModelsStatus
+		u          omlx.CacheUsage
+		err        error
+		merr, uerr error
+	)
+	wg.Go(func() { raw, err = omlx.GlobalSettings(r.Context(), a) })
+	wg.Go(func() { ms, merr = omlx.Models(r.Context(), a) })
+	wg.Go(func() { u, uerr = omlx.SSDCacheUsage(r.Context(), a) })
+	wg.Wait()
 	if err != nil {
 		v.Err = omlxErrMessage(err)
 		v.SubKeyErr = v.Err
 	} else {
-		v.Sections = buildConfigSections(omlx.Normalize(raw))
+		var ids []string
+		for _, m := range ms.Models {
+			ids = append(ids, m.ID)
+		}
+		v.Sections = buildConfigSections(omlx.Normalize(raw), ids, merr == nil)
+		v.SSD = ssdRow(u, uerr == nil)
 		v.SubKeys = subKeyRowsOf(omlx.SubKeysOf(raw))
 	}
 	v.Snapshots, err = ws.store.ListConfigSnapshots(id)
@@ -186,13 +340,22 @@ func (ws *Server) handleConfigFragment(w http.ResponseWriter, r *http.Request) {
 func configChanges(flat omlx.Flat, changes map[string]any) (body map[string]any, paths []string, err error) {
 	body = map[string]any{}
 	for path, in := range changes {
+		name := settingLabel(path)
 		if !editablePath(flat, path) {
-			return nil, nil, fmt.Errorf("%s cannot be changed here", path)
+			return nil, nil, fmt.Errorf("%s cannot be changed here", name)
 		}
 		cur := flat[path]
 		typed := fmt.Sprint(in)
 		if in == nil {
 			typed = ""
+		}
+		if omlx.Clearable(path) && strings.TrimSpace(typed) == "" {
+			if cur != nil {
+				field, _ := omlx.PostField(path)
+				body[field] = nil // oMLX unsets these when sent null
+				paths = append(paths, path)
+			}
+			continue
 		}
 		var val any
 		if cur == omlx.Redacted {
@@ -202,7 +365,11 @@ func configChanges(flat omlx.Flat, changes map[string]any) (body map[string]any,
 			val = typed
 		} else {
 			if val, err = omlx.ParseSetting(path, cur, typed); err != nil {
-				return nil, nil, err
+				// The card shows names, not code paths.
+				if strings.TrimSpace(typed) == "" {
+					return nil, nil, fmt.Errorf("%s cannot be left empty", name)
+				}
+				return nil, nil, errors.New(strings.Replace(err.Error(), path, name, 1))
 			}
 			if reflect.DeepEqual(val, cur) {
 				continue
@@ -268,15 +435,19 @@ func (ws *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.omlx.Invalidate(id)
-	out := fmt.Sprintf("Saved %d setting(s)", len(paths))
+	out := "Saved " + plural(int64(len(paths)), "settings")
 	var restart []string
 	for _, p := range paths {
 		if omlx.NeedsRestart(p) {
-			restart = append(restart, p)
+			restart = append(restart, settingLabel(p))
 		}
 	}
-	if len(restart) > 0 {
-		out += " · " + strings.Join(restart, ", ") + " takes effect after a restart"
+	switch len(restart) {
+	case 0:
+	case 1:
+		out += " · " + restart[0] + " takes effect after a restart"
+	default:
+		out += " · " + strings.Join(restart, ", ") + " take effect after a restart"
 	}
 	if msg != "" {
 		out += " · oMLX: " + msg
@@ -432,6 +603,10 @@ func (ws *Server) handleConfigAction(w http.ResponseWriter, r *http.Request) {
 		err, done = omlx.ReloadModels(r.Context(), a), "Model list reloaded"
 	case "clear-stats":
 		err, done = omlx.ClearStats(r.Context(), a), "Live stats cleared"
+	case "clear-ssd-cache":
+		var n int
+		n, err = omlx.ClearSSDCache(r.Context(), a)
+		done = "Deleted " + plural(int64(n), "SSD cache files")
 	default:
 		httpx.JSON(w, http.StatusBadRequest, actionResult{Message: "Unknown action"})
 		return
@@ -442,5 +617,12 @@ func (ws *Server) handleConfigAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.omlx.Invalidate(id)
-	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: done})
+	res := actionResult{OK: true, Message: done}
+	if act == "clear-ssd-cache" {
+		// The page puts the new figure in the row without reloading the
+		// card, so unsaved edits stay.
+		u, uerr := omlx.SSDCacheUsage(r.Context(), a)
+		res.Usage = ssdRow(u, uerr == nil).Text
+	}
+	httpx.JSON(w, http.StatusOK, res)
 }

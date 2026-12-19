@@ -304,6 +304,7 @@ func (ws *Server) handleModelsFragment(w http.ResponseWriter, r *http.Request) {
 type actionResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
+	Usage   string `json:"usage,omitempty"` // the SSD cache figure after a delete
 }
 
 // handleModelAction runs one model action: load (in the background, 202),

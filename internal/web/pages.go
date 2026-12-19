@@ -210,6 +210,9 @@ var templateFuncs = template.FuncMap{
 	"jsonAttr":    jsonAttr,
 	"fmtVal":      fmtVal,
 	"int64ToInt":  func(n int64) int { return int(n) },
+	// omlxSections lists the oMLX settings card's sections for the
+	// Settings tab's left menu.
+	"omlxSections": omlxSectionLinks,
 }
 
 // pageTemplates is every page rendered inside base.html; login is standalone.

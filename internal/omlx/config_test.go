@@ -4,11 +4,14 @@ package omlx
 // gateway42 keeps snapshots in its database).
 
 import (
+	"context"
 	"encoding/json"
 	"math"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A trimmed copy of the real GET /admin/api/global-settings shape (oMLX 0.7.3):
@@ -307,7 +310,7 @@ func TestEditableExcludesSecretsAndUnwritable(t *testing.T) {
 }
 
 func TestRestartAndRisk(t *testing.T) {
-	for _, p := range []string{"server.host", "server.port", "mcp.config_path"} {
+	for _, p := range []string{"server.host", "server.port", "mcp.config_path", "memory.prefill_memory_guard", "cache.hot_cache_only", "cache.ane_compile_cache"} {
 		if !NeedsRestart(p) {
 			t.Errorf("%s needs a restart", p)
 		}
@@ -322,6 +325,23 @@ func TestRestartAndRisk(t *testing.T) {
 	}
 	if Risky("sampling.top_k") != "" {
 		t.Error("an ordinary setting has no warning")
+	}
+}
+
+func TestClearable(t *testing.T) {
+	for _, p := range []string{"claude_code.opus_model", "claude_code.sonnet_model", "claude_code.haiku_model",
+		"integrations.codex_model", "integrations.opencode_model", "integrations.openclaw_model", "integrations.hermes_model",
+		"integrations.pi_model", "integrations.vibe_model", "integrations.copilot_model", "integrations.dsh_model",
+		"idle_timeout.idle_timeout_seconds", "sampling.max_context_window_policy",
+		"integrations.splash_path", "integrations.splash_max_memory_gb", "integrations.splash_ssd_cache_gb"} {
+		if !Clearable(p) {
+			t.Errorf("%s is cleared with null", p)
+		}
+	}
+	for _, p := range []string{"sampling.max_tokens", "server.host"} {
+		if Clearable(p) {
+			t.Errorf("%s must not be cleared", p)
+		}
 	}
 }
 
@@ -497,5 +517,26 @@ func TestRestorePlanSkipsBindingByField(t *testing.T) {
 		if len(body) != 0 || len(apply) != 0 || len(skipped) != 1 {
 			t.Errorf("%s: body %v apply %v skipped %v", p, body, apply, skipped)
 		}
+	}
+}
+
+// TestClearSSDCacheWaitsLonger: oMLX deletes the files inside the request, so
+// a large cache needs longer than the usual 15 s before gateway42 gives up.
+func TestClearSSDCacheWaitsLonger(t *testing.T) {
+	if clearSSDTimeout < time.Minute {
+		t.Errorf("Delete SSD cache gives up after %s", clearSSDTimeout)
+	}
+	saved := clearSSDTimeout
+	t.Cleanup(func() { clearSSDTimeout = saved })
+	clearSSDTimeout = 50 * time.Millisecond
+	f := catchAll(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(time.Second):
+		case <-r.Context().Done():
+		}
+		w.Write([]byte(`{"status":"ok","total_deleted":1}`))
+	})
+	if _, err := ClearSSDCache(context.Background(), adapter(f, "k")); err == nil {
+		t.Error("the delete's own limit is not used")
 	}
 }

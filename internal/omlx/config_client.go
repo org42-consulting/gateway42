@@ -2,9 +2,11 @@ package omlx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"gateway42/internal/engine"
 	"net/http"
+	"time"
 )
 
 // The oMLX server-config calls behind the Engines page's Settings tab.
@@ -105,4 +107,45 @@ func ClearStats(ctx context.Context, a *engine.OpenAICompatAdapter) error {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	return engine.OMLXJSON(ctx, a, http.MethodPost, "/admin/api/stats/clear", nil, nil)
+}
+
+// CacheUsage is how much SSD cache oMLX holds, from its runtime cache figures.
+type CacheUsage struct {
+	SizeBytes   int64 `json:"total_size_bytes"`
+	Files       int   `json:"total_num_files"`
+	MaxBytes    int64 `json:"disk_max_bytes"` // 0: no maximum given
+	Unavailable bool  `json:"ssd_cache_unavailable"`
+}
+
+// SSDCacheUsage reads the SSD cache's size from oMLX's stats.
+func SSDCacheUsage(ctx context.Context, a *engine.OpenAICompatAdapter) (CacheUsage, error) {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	var resp struct {
+		RuntimeCache *CacheUsage `json:"runtime_cache"`
+	}
+	if err := engine.OMLXJSON(ctx, a, http.MethodGet, "/admin/api/stats", nil, &resp); err != nil {
+		return CacheUsage{}, err
+	}
+	if resp.RuntimeCache == nil {
+		return CacheUsage{}, errors.New("oMLX reports no runtime cache figures")
+	}
+	return *resp.RuntimeCache, nil
+}
+
+// clearSSDTimeout bounds Delete SSD cache: oMLX deletes every file inside the
+// request, which for a large cache takes longer than the usual limit.
+var clearSSDTimeout = 2 * time.Minute
+
+// ClearSSDCache deletes every model's SSD cache files, loaded or not, and
+// returns how many were deleted. oMLX refuses (409) while a Splash model is
+// busy.
+func ClearSSDCache(ctx context.Context, a *engine.OpenAICompatAdapter) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, clearSSDTimeout)
+	defer cancel()
+	var resp struct {
+		TotalDeleted int `json:"total_deleted"`
+	}
+	err := engine.OMLXJSON(ctx, a, http.MethodPost, "/admin/api/ssd-cache/clear", nil, &resp)
+	return resp.TotalDeleted, err
 }
