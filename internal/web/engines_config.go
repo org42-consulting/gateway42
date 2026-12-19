@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -281,20 +282,30 @@ func liveConfig(r *http.Request, a *engine.OpenAICompatAdapter) (omlx.Flat, erro
 
 func (ws *Server) configView(r *http.Request, id int, a *engine.OpenAICompatAdapter) ConfigView {
 	v := ConfigView{EngineID: id}
-	// One read serves both the settings and the sub-key list.
-	raw, err := omlx.GlobalSettings(r.Context(), a)
+	// The three reads of oMLX run at once, so the tab waits for the slowest.
+	// One settings read serves both the settings and the sub-key list; the
+	// model rows offer the engine's own models.
+	var (
+		wg         sync.WaitGroup
+		raw        map[string]any
+		ms         omlx.ModelsStatus
+		u          omlx.CacheUsage
+		err        error
+		merr, uerr error
+	)
+	wg.Go(func() { raw, err = omlx.GlobalSettings(r.Context(), a) })
+	wg.Go(func() { ms, merr = omlx.Models(r.Context(), a) })
+	wg.Go(func() { u, uerr = omlx.SSDCacheUsage(r.Context(), a) })
+	wg.Wait()
 	if err != nil {
 		v.Err = omlxErrMessage(err)
 		v.SubKeyErr = v.Err
 	} else {
-		// The model rows offer the engine's own models.
-		ms, merr := omlx.Models(r.Context(), a)
 		var ids []string
 		for _, m := range ms.Models {
 			ids = append(ids, m.ID)
 		}
 		v.Sections = buildConfigSections(omlx.Normalize(raw), ids, merr == nil)
-		u, uerr := omlx.SSDCacheUsage(r.Context(), a)
 		v.SSD = ssdRow(u, uerr == nil)
 		v.SubKeys = subKeyRowsOf(omlx.SubKeysOf(raw))
 	}

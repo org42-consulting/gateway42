@@ -505,6 +505,55 @@ func TestSSDCacheScriptKeepsEdits(t *testing.T) {
 	}
 }
 
+// The settings, the model list and the SSD cache size are three reads of
+// oMLX. The tab asks for them at once, so it waits for the slowest instead of
+// all three in a row: here the settings answer only after both other reads
+// have arrived, and give up after two seconds.
+func TestConfigReadsOMLXAtOnce(t *testing.T) {
+	withTestDB(t)
+	withSessionStore(t)
+	initTemplates()
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	both := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/admin/api/global-settings":
+			select {
+			case <-both:
+				w.Write([]byte(configSettings))
+			case <-time.After(2 * time.Second):
+				w.WriteHeader(http.StatusGatewayTimeout)
+				w.Write([]byte(`{"detail":"asked for the settings alone"}`))
+			}
+		case "/v1/models/status", "/admin/api/stats":
+			mu.Lock()
+			if !seen[r.URL.Path] {
+				seen[r.URL.Path] = true
+				if len(seen) == 2 {
+					close(both)
+				}
+			}
+			mu.Unlock()
+			if r.URL.Path == "/admin/api/stats" {
+				w.Write([]byte(ssdStats))
+			} else {
+				w.Write([]byte(`{"models":[{"id":"a"}]}`))
+			}
+		default:
+			w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	ec := engine.Config{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: srv.URL, APIKey: liveKey}
+	useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: engine.NewAdapter(ec, 2)})
+	_, r := oneServer(t)
+	body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
+	if !strings.Contains(body, `data-path="server.port"`) || !strings.Contains(body, "22.6 GB of 200.0 GB") || !strings.Contains(body, `<option value="a"`) {
+		t.Errorf("the tab read oMLX one thing at a time: %s", between(body, `<section class="card" data-card="settings"`, `<details`))
+	}
+}
+
 // Delete SSD cache answers in its own row, next to the button: the card's
 // status line is at the bottom of a long card, and scrolling to it took the
 // page away from the Cache section.
