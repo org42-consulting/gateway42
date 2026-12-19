@@ -3576,6 +3576,11 @@ label.search-label {
     min-width: 0;
 }
 
+/* Delete SSD cache answers under its row's explanation. */
+.os-lab .models-flash {
+    margin: 0;
+}
+
 .os-name {
     font-size: .9375rem;
     font-weight: 500;

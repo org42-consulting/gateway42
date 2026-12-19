@@ -724,6 +724,7 @@
             <div class="os-lab">
                 <span class="os-name">SSD cache in use</span>
                 {{if not $.SSD.Unavailable}}<span class="os-hint">Deletes every model's SSD cache files. Prompts are read in full again until it fills up.</span>{{end}}
+                <p class="models-flash cfg-flash os-ssd-flash" role="status" aria-live="polite"></p>
             </div>
             <div class="os-ctl">
                 <span class="os-ssd-usage">{{$.SSD.Text}}</span>
@@ -1320,13 +1321,15 @@
             setTimeout(function () { load(note, card); }, 5000);
         }
     }
-    function say(card, text, bad) {
+    // say shows text in the card's status line, or in here, a status line
+    // beside the button; that one is in view already, so the page stays put.
+    function say(card, text, bad, here) {
         root.querySelectorAll('.cfg-flash').forEach(function (f) { f.textContent = ''; });
-        const f = root.querySelector('[data-card="' + card + '"] .cfg-flash');
+        const f = here || root.querySelector('[data-card="' + card + '"] > .cfg-flash');
         if (!f) return;
         f.textContent = text || '';
         f.classList.toggle('is-error', !!bad);
-        f.scrollIntoView({ block: 'nearest' });
+        if (!here) f.scrollIntoView({ block: 'nearest' });
     }
     async function post(path, fields, base) {
         const body = new FormData();
@@ -1466,7 +1469,7 @@
                 if (fig && res.usage) fig.textContent = res.usage;
                 btn.dataset.confirm = 'Really delete?';
             }
-            say(card, res.message, !res.ok);
+            say(card, res.message, !res.ok, btn.closest('.os-ssd').querySelector('.os-ssd-flash'));
             return;
         }
         case 'keycreate': r = await post('', { name: document.getElementById('cfg-key-name').value }, '/subkeys'); break;

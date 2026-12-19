@@ -344,7 +344,8 @@ func TestConfigCards(t *testing.T) {
 			if !strings.Contains(cards[i], ">"+title+"</h2>") {
 				t.Errorf("oMLX failing %v: card %d is not %s", fail, i+1, title)
 			}
-			if strings.Count(cards[i], "cfg-flash") != 1 {
+			// The SSD cache row has a line of its own besides the card's.
+			if strings.Count(cards[i], "cfg-flash")-strings.Count(cards[i], "cfg-flash os-ssd-flash") != 1 {
 				t.Errorf("oMLX failing %v: the %s card needs one message line of its own", fail, title)
 			}
 		}
@@ -501,6 +502,35 @@ func TestSSDCacheScriptKeepsEdits(t *testing.T) {
 	}
 	if strings.Contains(act, "load(") {
 		t.Error("deleting the SSD cache reloads the card and throws away unsaved edits")
+	}
+}
+
+// Delete SSD cache answers in its own row, next to the button: the card's
+// status line is at the bottom of a long card, and scrolling to it took the
+// page away from the Cache section.
+func TestSSDCacheAnswersInItsRow(t *testing.T) {
+	row := between(ssdBody(t, ssdStats), `<div class="os-row os-ssd"`, `</details>`)
+	if !strings.Contains(row, `<p class="models-flash cfg-flash os-ssd-flash" role="status" aria-live="polite"></p>`) {
+		t.Errorf("the SSD cache row has no status line: %s", row)
+	}
+	js := settingsScript(t)
+	act := between(js, "case 'clear-ssd-cache'", "case 'keycreate'")
+	if !strings.Contains(act, ".os-ssd-flash") {
+		t.Errorf("the answer does not go to the row: %s", act)
+	}
+	sayFn := between(js, "function say(", "\n    }")
+	for _, want := range []string{"function say(card, text, bad, here)", `'"] > .cfg-flash'`, "if (!here) f.scrollIntoView("} {
+		if !strings.Contains(sayFn, want) {
+			t.Errorf("say lacks %q: %s", want, sayFn)
+		}
+	}
+	css, err := os.ReadFile("../../static/gateway42.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The status line's own bottom margin would open a gap under the row's explanation.
+	if m := between(string(css), ".os-lab .models-flash {", "}"); !strings.Contains(m, "margin: 0") {
+		t.Errorf("the row's status line keeps its margin: %q", m)
 	}
 }
 
