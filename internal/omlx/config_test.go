@@ -307,7 +307,7 @@ func TestEditableExcludesSecretsAndUnwritable(t *testing.T) {
 }
 
 func TestRestartAndRisk(t *testing.T) {
-	for _, p := range []string{"server.host", "server.port", "mcp.config_path"} {
+	for _, p := range []string{"server.host", "server.port", "mcp.config_path", "memory.prefill_memory_guard", "cache.hot_cache_only", "cache.ane_compile_cache"} {
 		if !NeedsRestart(p) {
 			t.Errorf("%s needs a restart", p)
 		}
@@ -322,6 +322,23 @@ func TestRestartAndRisk(t *testing.T) {
 	}
 	if Risky("sampling.top_k") != "" {
 		t.Error("an ordinary setting has no warning")
+	}
+}
+
+func TestClearable(t *testing.T) {
+	for _, p := range []string{"claude_code.opus_model", "claude_code.sonnet_model", "claude_code.haiku_model",
+		"integrations.codex_model", "integrations.opencode_model", "integrations.openclaw_model", "integrations.hermes_model",
+		"integrations.pi_model", "integrations.vibe_model", "integrations.copilot_model", "integrations.dsh_model",
+		"idle_timeout.idle_timeout_seconds", "sampling.max_context_window_policy",
+		"integrations.splash_path", "integrations.splash_max_memory_gb", "integrations.splash_ssd_cache_gb"} {
+		if !Clearable(p) {
+			t.Errorf("%s is cleared with null", p)
+		}
+	}
+	for _, p := range []string{"sampling.max_tokens", "server.host"} {
+		if Clearable(p) {
+			t.Errorf("%s must not be cleared", p)
+		}
 	}
 }
 

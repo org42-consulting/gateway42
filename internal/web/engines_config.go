@@ -24,23 +24,34 @@ import (
 // global settings, snapshots of them kept in gateway42's database, sub-keys,
 // and the reload and clear-stats actions.
 
-// ConfigField is one setting in the editor. Kind is "bool", "number",
-// "list", "enum", "text" or "secret" (a redacted value: an empty box leaves
-// it unchanged).
-type ConfigField struct {
-	Path, Label, Kind string
-	Value             string // as the input shows it
-	Initial           string // JSON the script compares against
-	Enum              []string
-	Restart           bool
-	Risky             string
-	Set               bool // a secret that has a value (never shown)
+// ConfigOption is one choice of a choice, select or model row; On marks the
+// current value.
+type ConfigOption struct {
+	Value, Label string
+	On           bool
 }
 
-// ConfigSection is the editor's fields under one top-level key.
+// ConfigField is one setting in the editor. Kind is "bool", "number",
+// "list", "enum", "text" or "secret" (a redacted value: an empty box leaves
+// it unchanged): how the script reads it. Control is how it shows: "switch",
+// "choice", "select", "model", "number", "text" or "secret".
+type ConfigField struct {
+	Path, ID, Label, Kind, Control string
+	Hint, Unit, Placeholder        string
+	Value                          string // as the input shows it
+	Initial                        string // JSON the script compares against
+	Options                        []ConfigOption
+	Restart                        bool
+	Risky                          string
+	Set                            bool   // a secret that has a value (never shown)
+	Find                           string // what the find box matches, lowercased
+}
+
+// ConfigSection is one section of the oMLX settings card (omlxLayout).
 type ConfigSection struct {
-	Name   string
-	Fields []ConfigField
+	ID, Title, Desc, Icon string
+	Fields                []ConfigField
+	Restart               bool // a setting in it takes effect after a restart
 }
 
 // ConfigView is the Settings tab's body for one engine.
@@ -107,32 +118,124 @@ func editablePath(flat omlx.Flat, path string) bool {
 	return slices.Contains(omlx.Editable(flat), path)
 }
 
-func buildConfigSections(flat omlx.Flat) []ConfigSection {
-	var paths []string
-	for p := range flat {
-		if editablePath(flat, p) {
-			paths = append(paths, p)
+// buildConfigSections lays the editable settings in flat out by omlxLayout.
+// Editable settings the table does not name go last in Advanced; sections
+// with nothing to show are left out. models are the engine's model IDs for
+// the model rows, which are text boxes when !modelsOK.
+func buildConfigSections(flat omlx.Flat, models []string, modelsOK bool) []ConfigSection {
+	named := map[string]bool{}
+	for _, s := range omlxLayout {
+		for _, r := range s.Rows {
+			named[r.Path] = true
 		}
 	}
-	slices.Sort(paths)
-	var out []ConfigSection
-	for _, p := range paths {
-		sec, leaf, _ := strings.Cut(p, ".")
-		if len(out) == 0 || out[len(out)-1].Name != sec {
-			out = append(out, ConfigSection{Name: sec})
+	var rest []string
+	for p := range flat {
+		if !named[p] && !omlxHidden[p] && editablePath(flat, p) {
+			rest = append(rest, p)
 		}
-		v := flat[p]
-		f := ConfigField{Path: p, Label: leaf, Kind: fieldKind(p, v), Value: fieldValue(v), Set: v == omlx.Redacted, Enum: omlx.Enum(p),
-			Restart: omlx.NeedsRestart(p), Risky: omlx.Risky(p)}
-		if f.Kind != "secret" {
-			f.Initial = jsonAttr(f.Value)
-			if f.Kind == "bool" {
-				f.Initial = jsonAttr(v)
+	}
+	slices.Sort(rest)
+	var out []ConfigSection
+	for i, spec := range omlxLayout {
+		rows := spec.Rows
+		if i == len(omlxLayout)-1 {
+			rows = slices.Clone(rows)
+			for _, p := range rest {
+				rows = append(rows, settingSpec{Path: p, Label: tidyLabel(p)})
 			}
 		}
-		out[len(out)-1].Fields = append(out[len(out)-1].Fields, f)
+		sec := ConfigSection{ID: spec.ID, Title: spec.Title, Desc: spec.Desc, Icon: spec.Icon}
+		for _, r := range rows {
+			if !editablePath(flat, r.Path) {
+				continue
+			}
+			f := configField(flat, r, spec.Title, models, modelsOK)
+			sec.Restart = sec.Restart || f.Restart
+			sec.Fields = append(sec.Fields, f)
+		}
+		if len(sec.Fields) > 0 {
+			out = append(out, sec)
+		}
 	}
 	return out
+}
+
+// configField builds the editor row for r from its live value.
+func configField(flat omlx.Flat, r settingSpec, section string, models []string, modelsOK bool) ConfigField {
+	v := flat[r.Path]
+	f := ConfigField{Path: r.Path, ID: strings.ReplaceAll(r.Path, ".", "-"), Label: r.Label, Hint: r.Hint, Unit: r.Unit,
+		Placeholder: r.Placeholder, Kind: fieldKind(r.Path, v), Value: fieldValue(v), Set: v == omlx.Redacted,
+		Restart: omlx.NeedsRestart(r.Path), Risky: omlx.Risky(r.Path)}
+	f.Control = controlOf(r, f.Kind, modelsOK)
+	switch f.Control {
+	case "select", "choice":
+		opts := r.Options
+		if opts == nil {
+			opts = same(omlx.Enum(r.Path)...)
+		}
+		other := f.Value
+		if r.Path == "idle_timeout.idle_timeout_seconds" && f.Value != "" {
+			other = f.Value + " seconds"
+		}
+		f.Options = withCurrent(opts, f.Value, other)
+	case "model":
+		opts := append([]ConfigOption{{Value: "", Label: "Not set"}}, same(models...)...)
+		f.Options = withCurrent(opts, f.Value, f.Value+" (not on this server)")
+	}
+	if f.Kind != "secret" {
+		f.Initial = jsonAttr(f.Value)
+		if f.Kind == "bool" {
+			f.Initial = jsonAttr(v)
+		}
+	}
+	f.Find = strings.ToLower(strings.Join([]string{f.Label, f.Hint, f.Path, section}, " "))
+	return f
+}
+
+// controlOf picks how a row shows: a redacted value is always a password box,
+// a model row without a model list a text box, a switch only for true/false;
+// otherwise the table's control, else one from the value.
+func controlOf(r settingSpec, kind string, modelsOK bool) string {
+	if kind == "secret" {
+		return "secret"
+	}
+	c := r.Control
+	switch {
+	case c == "model" && !modelsOK:
+		return "text"
+	case c == "switch" && kind != "bool":
+		c = ""
+	}
+	if c != "" {
+		return c
+	}
+	switch kind {
+	case "bool":
+		return "switch"
+	case "number":
+		return "number"
+	case "enum":
+		return "select"
+	}
+	return "text"
+}
+
+// withCurrent returns a copy of opts with the current value marked. A value
+// none of them has is added as one more option, labelled other ("Not set"
+// when the value is empty), so a save of another setting never changes it.
+func withCurrent(opts []ConfigOption, cur, other string) []ConfigOption {
+	out := slices.Clone(opts)
+	for i := range out {
+		if out[i].Value == cur {
+			out[i].On = true
+			return out
+		}
+	}
+	if cur == "" {
+		other = "Not set"
+	}
+	return append(out, ConfigOption{Value: cur, Label: other, On: true})
 }
 
 // liveConfig reads engine a's settings, flattened and redacted.
@@ -152,7 +255,13 @@ func (ws *Server) configView(r *http.Request, id int, a *engine.OpenAICompatAdap
 		v.Err = omlxErrMessage(err)
 		v.SubKeyErr = v.Err
 	} else {
-		v.Sections = buildConfigSections(omlx.Normalize(raw))
+		// The model rows offer the engine's own models.
+		ms, merr := omlx.Models(r.Context(), a)
+		var ids []string
+		for _, m := range ms.Models {
+			ids = append(ids, m.ID)
+		}
+		v.Sections = buildConfigSections(omlx.Normalize(raw), ids, merr == nil)
 		v.SubKeys = subKeyRowsOf(omlx.SubKeysOf(raw))
 	}
 	v.Snapshots, err = ws.store.ListConfigSnapshots(id)
@@ -193,6 +302,14 @@ func configChanges(flat omlx.Flat, changes map[string]any) (body map[string]any,
 		typed := fmt.Sprint(in)
 		if in == nil {
 			typed = ""
+		}
+		if omlx.Clearable(path) && strings.TrimSpace(typed) == "" {
+			if cur != nil {
+				field, _ := omlx.PostField(path)
+				body[field] = nil // oMLX unsets these when sent null
+				paths = append(paths, path)
+			}
+			continue
 		}
 		var val any
 		if cur == omlx.Redacted {
@@ -268,15 +385,19 @@ func (ws *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.omlx.Invalidate(id)
-	out := fmt.Sprintf("Saved %d setting(s)", len(paths))
+	out := "Saved " + plural(int64(len(paths)), "settings")
 	var restart []string
 	for _, p := range paths {
 		if omlx.NeedsRestart(p) {
-			restart = append(restart, p)
+			restart = append(restart, settingLabel(p))
 		}
 	}
-	if len(restart) > 0 {
-		out += " · " + strings.Join(restart, ", ") + " takes effect after a restart"
+	switch len(restart) {
+	case 0:
+	case 1:
+		out += " · " + restart[0] + " takes effect after a restart"
+	default:
+		out += " · " + strings.Join(restart, ", ") + " take effect after a restart"
 	}
 	if msg != "" {
 		out += " · oMLX: " + msg

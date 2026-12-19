@@ -332,9 +332,11 @@ func Editable(live Flat) []string {
 }
 
 // restartPaths are changes the server only applies after a restart (its own
-// documentation: network binding and the MCP config path).
+// documentation and admin page: network binding, the MCP config path, the
+// memory guard, memory-only cache and the Neural Engine compile cache).
 var restartPaths = map[string]bool{
 	"server.host": true, "server.port": true, "mcp.config_path": true,
+	"memory.prefill_memory_guard": true, "cache.hot_cache_only": true, "cache.ane_compile_cache": true,
 }
 
 // NeedsRestart reports whether a change to path only takes effect on restart.
@@ -345,19 +347,39 @@ func NeedsRestart(path string) bool { return restartPaths[path] }
 func Risky(path string) string {
 	switch path {
 	case "server.host", "server.port":
-		return "changing the bind address or port can lock you (and every client) out; it takes effect after a restart"
+		return "A wrong address or port locks out gateway42 and every client until it is fixed."
 	case "model.model_dir", "model.model_dirs":
-		return "models are discovered from here; a wrong path makes them all disappear"
+		return "Models are found here: a wrong folder makes them all disappear."
 	case "cache.ssd_cache_dir":
-		return "the cache is rebuilt from scratch in the new location"
+		return "In a new folder the cache starts again from empty."
 	}
 	return ""
 }
 
-// enums are settings with a closed set of values.
+// clearable are settings oMLX clears when it is sent null: its request model
+// reads which fields were sent, and these are optional there.
+var clearable = map[string]bool{
+	"claude_code.opus_model": true, "claude_code.sonnet_model": true, "claude_code.haiku_model": true,
+	"integrations.codex_model": true, "integrations.opencode_model": true, "integrations.openclaw_model": true,
+	"integrations.hermes_model": true, "integrations.pi_model": true, "integrations.vibe_model": true,
+	"integrations.copilot_model": true, "integrations.dsh_model": true,
+	"idle_timeout.idle_timeout_seconds": true, "sampling.max_context_window_policy": true,
+	"integrations.splash_path": true, "integrations.splash_max_memory_gb": true, "integrations.splash_ssd_cache_gb": true,
+}
+
+// Clearable reports whether an empty value for path is sent as null, which
+// unsets it, rather than refused.
+func Clearable(path string) bool { return clearable[path] }
+
+// enums are settings with a closed set of values (oMLX 0.8.6's own lists).
 var enums = map[string][]string{
-	"memory.memory_guard_tier": {"safe", "balanced", "aggressive", "custom"},
-	"server.log_level":         {"debug", "info", "warning", "error", "critical"},
+	"memory.memory_guard_tier":      {"safe", "balanced", "aggressive", "custom"},
+	"server.log_level":              {"trace", "debug", "info", "warning", "error", "critical"},
+	"server.sse_keepalive_mode":     {"chunk", "comment", "off"},
+	"server.burst_decode_mode":      {"off", "light", "balanced", "aggressive"},
+	"scheduler.prefill_priority":    {"context", "speed"},
+	"claude_code.mode":              {"cloud", "local"},
+	"integrations.splash_kv_format": {"int8", "bf16", "nvfp4"},
 }
 
 // Enum returns the allowed values for a setting, or nil.

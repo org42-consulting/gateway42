@@ -687,14 +687,14 @@
     {{else}}
     <input type="search" class="ms-filter cfg-filter" placeholder="Filter settings…" aria-label="Filter settings">
     {{range .Sections}}
-    <section class="cfg-section" data-section="{{.Name}}">
-        <h3 class="ov-h">{{.Name}}</h3>
+    <section class="cfg-section" data-section="{{.ID}}">
+        <h3 class="ov-h">{{.Title}}</h3>
         <div class="cfg-grid">
             {{range .Fields}}
             <label class="cfg-field" data-key="{{.Path}}">
                 <span class="cfg-label"><code>{{.Label}}</code>{{if .Restart}} <span class="cfg-badge">needs restart</span>{{end}}</span>
                 {{if eq .Kind "bool"}}<input type="checkbox" data-path="{{.Path}}" data-kind="bool" data-initial="{{.Initial}}"{{if eq .Value "true"}} checked{{end}}>
-                {{else if eq .Kind "enum"}}{{$v := .Value}}<select class="select-md" data-path="{{.Path}}" data-kind="enum" data-initial="{{.Initial}}">{{range .Enum}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>
+                {{else if eq .Kind "enum"}}<select class="select-md" data-path="{{.Path}}" data-kind="enum" data-initial="{{.Initial}}">{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
                 {{else if eq .Kind "secret"}}<input type="password" autocomplete="new-password" data-path="{{.Path}}" data-kind="secret" placeholder="{{if .Set}}•••• set · type to replace{{else}}not set · type to set{{end}}">
                 {{else}}<input type="text" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}" value="{{.Value}}">{{end}}
                 {{with .Risky}}<span class="cfg-risky">⚠ {{.}}</span>{{end}}

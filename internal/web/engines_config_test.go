@@ -120,8 +120,8 @@ func TestConfigBodyGroupsAndFlags(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("config body: %d", rec.Code)
 	}
-	for _, want := range []string{">server<", ">sampling<", `data-path="sampling.temperature"`, `data-path="server.port"`,
-		"lock you", "needs restart", `data-path="integrations.web_search_brave_api_key"`, `type="password"`} {
+	for _, want := range []string{">Server<", ">Generation defaults<", `data-path="sampling.temperature"`, `data-path="server.port"`,
+		"locks out", "needs restart", `data-path="integrations.web_search_brave_api_key"`, `type="password"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("config body lacks %q", want)
 		}
@@ -156,7 +156,7 @@ func TestConfigSaveSendsPostFields(t *testing.T) {
 func TestConfigSaveNamesRestart(t *testing.T) {
 	_, r := configSetup(t)
 	rec := serve(r, saveConfig(t, `{"server.port":"8001"}`))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "server.port") || !strings.Contains(rec.Body.String(), "restart") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Saved 1 setting · Port takes effect after a restart") {
 		t.Errorf("save port: %d %s", rec.Code, rec.Body)
 	}
 }
