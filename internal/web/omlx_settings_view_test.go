@@ -204,3 +204,16 @@ func TestHelpSaysSections(t *testing.T) {
 		t.Error("help does not say the settings are in oMLX's sections")
 	}
 }
+
+// TestInitialKeepsAmpersand: the rendered data-initial of a URL with a query
+// decodes to what JSON.stringify gives for the box's value.
+func TestInitialKeepsAmpersand(t *testing.T) {
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.settings = strings.Replace(c.settings, `"splash_max_memory_gb": null`, `"splash_max_memory_gb": null, "web_search_searxng_url": "http://searx.local/?a=1&b=2"`, 1)
+	c.mu.Unlock()
+	row := rowOf(serve(r, adminGet(t, "/admin/engines/1/config")).Body.String(), "integrations.web_search_searxng_url")
+	if !strings.Contains(row, `data-initial="&#34;http://searx.local/?a=1&amp;b=2&#34;"`) {
+		t.Errorf("SearXNG row: %s", row)
+	}
+}

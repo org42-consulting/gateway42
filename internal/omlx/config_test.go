@@ -4,11 +4,14 @@ package omlx
 // gateway42 keeps snapshots in its database).
 
 import (
+	"context"
 	"encoding/json"
 	"math"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A trimmed copy of the real GET /admin/api/global-settings shape (oMLX 0.7.3):
@@ -514,5 +517,26 @@ func TestRestorePlanSkipsBindingByField(t *testing.T) {
 		if len(body) != 0 || len(apply) != 0 || len(skipped) != 1 {
 			t.Errorf("%s: body %v apply %v skipped %v", p, body, apply, skipped)
 		}
+	}
+}
+
+// TestClearSSDCacheWaitsLonger: oMLX deletes the files inside the request, so
+// a large cache needs longer than the usual 15 s before gateway42 gives up.
+func TestClearSSDCacheWaitsLonger(t *testing.T) {
+	if clearSSDTimeout < time.Minute {
+		t.Errorf("Delete SSD cache gives up after %s", clearSSDTimeout)
+	}
+	saved := clearSSDTimeout
+	t.Cleanup(func() { clearSSDTimeout = saved })
+	clearSSDTimeout = 50 * time.Millisecond
+	f := catchAll(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(time.Second):
+		case <-r.Context().Done():
+		}
+		w.Write([]byte(`{"status":"ok","total_deleted":1}`))
+	})
+	if _, err := ClearSSDCache(context.Background(), adapter(f, "k")); err == nil {
+		t.Error("the delete's own limit is not used")
 	}
 }

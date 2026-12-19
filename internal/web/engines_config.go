@@ -223,11 +223,14 @@ func configField(flat omlx.Flat, r settingSpec, section string, models []string,
 }
 
 // controlOf picks how a row shows: a redacted value is always a password box,
-// a model row without a model list a text box, a switch only for true/false;
-// otherwise the table's control, else one from the value.
+// a true/false value always a switch and only it, a model row without a model
+// list a text box; otherwise the table's control, else one from the value.
 func controlOf(r settingSpec, kind string, modelsOK bool) string {
-	if kind == "secret" {
+	switch kind {
+	case "secret":
 		return "secret"
+	case "bool":
+		return "switch" // any other control would read it as false
 	}
 	c := r.Control
 	switch {
@@ -326,8 +329,9 @@ func (ws *Server) handleConfigFragment(w http.ResponseWriter, r *http.Request) {
 func configChanges(flat omlx.Flat, changes map[string]any) (body map[string]any, paths []string, err error) {
 	body = map[string]any{}
 	for path, in := range changes {
+		name := settingLabel(path)
 		if !editablePath(flat, path) {
-			return nil, nil, fmt.Errorf("%s cannot be changed here", path)
+			return nil, nil, fmt.Errorf("%s cannot be changed here", name)
 		}
 		cur := flat[path]
 		typed := fmt.Sprint(in)
@@ -350,7 +354,11 @@ func configChanges(flat omlx.Flat, changes map[string]any) (body map[string]any,
 			val = typed
 		} else {
 			if val, err = omlx.ParseSetting(path, cur, typed); err != nil {
-				return nil, nil, err
+				// The card shows names, not code paths.
+				if strings.TrimSpace(typed) == "" {
+					return nil, nil, fmt.Errorf("%s cannot be left empty", name)
+				}
+				return nil, nil, errors.New(strings.Replace(err.Error(), path, name, 1))
 			}
 			if reflect.DeepEqual(val, cur) {
 				continue

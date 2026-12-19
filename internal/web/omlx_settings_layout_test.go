@@ -284,3 +284,44 @@ func TestOMLXSectionLinks(t *testing.T) {
 		t.Error("templates cannot list the sections")
 	}
 }
+
+// TestJSONAttrKeepsHTMLCharacters: the script compares JSON.stringify of the
+// control's value with data-initial, and JSON.stringify leaves & < > as they
+// are: so must data-initial, or an unchanged URL with a query counts as an
+// unsaved change.
+func TestJSONAttrKeepsHTMLCharacters(t *testing.T) {
+	if got := jsonAttr("http://searx.local/?a=1&b=<2>"); got != `"http://searx.local/?a=1&b=<2>"` {
+		t.Errorf("jsonAttr = %s", got)
+	}
+	if got := jsonAttr(nil); got != "null" {
+		t.Errorf("jsonAttr(nil) = %s", got)
+	}
+}
+
+// TestBoolValueIsASwitch: a true/false value read as anything but a switch
+// would be sent as false on the next save, whatever the table says.
+func TestBoolValueIsASwitch(t *testing.T) {
+	flat := flatOf(t, fullSettings)
+	flat["cache.hot_cache_max_size"] = true // a text row in the table
+	if f := fieldOf(t, buildConfigSections(flat, nil, true), "cache.hot_cache_max_size"); f.Control != "switch" || f.Kind != "bool" {
+		t.Errorf("bool value in a text row: control %q kind %q", f.Control, f.Kind)
+	}
+}
+
+// TestRefusalsUseNames: the card shows names, not code paths, so a refused
+// value is explained by name.
+func TestRefusalsUseNames(t *testing.T) {
+	flat := omlx.Flat{"sampling.temperature": 0.6, "sampling.max_tokens": float64(32768), "server.log_level": "info"}
+	for in, want := range map[string]string{
+		`{"sampling.temperature":"0,7"}`: "Temperature is a number",
+		`{"sampling.max_tokens":""}`:     "Longest reply cannot be left empty",
+		`{"server.log_level":"loud"}`:    "Log level must be one of: trace",
+	} {
+		var ch map[string]any
+		json.Unmarshal([]byte(in), &ch)
+		_, _, err := configChanges(flat, ch)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sampling.") || strings.Contains(err.Error(), "server.") {
+			t.Errorf("%s: %v, want %q", in, err, want)
+		}
+	}
+}
