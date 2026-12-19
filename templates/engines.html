@@ -1289,11 +1289,29 @@
         const ids = storedOpen();
         root.querySelectorAll('details.os-sec').forEach(function (d) { d.open = ids.includes(d.dataset.section); });
     }
-    // openFromHash opens the section a link like #os-cache points at.
-    function openFromHash() {
-        if (!location.hash.startsWith('#os-')) return;
-        const d = document.getElementById(location.hash.slice(1));
-        if (d && d.matches('details.os-sec')) { d.open = true; storeOpen(); d.scrollIntoView({ block: 'start' }); }
+    // reveal opens section d, emptying the find box first when it hides d.
+    function reveal(d) {
+        if (d.hidden) {
+            const box = document.getElementById('os-find');
+            if (box) box.value = '';
+            find('');
+        }
+        d.open = true;
+        storeOpen();
+    }
+    // asked is a section a link asked for before it was on the tab: the
+    // page's own #os- address, or a menu click while the tab was loading or
+    // could not load. The next load opens it and goes to it.
+    let asked = location.hash.startsWith('#os-') ? location.hash.slice(4) : '';
+    function goAsked() {
+        const d = asked && document.getElementById('os-' + asked);
+        asked = '';
+        if (d && d.matches('details.os-sec')) { reveal(d); d.scrollIntoView({ block: 'start' }); }
+    }
+    // links hides the menu's links to sections the tab does not have: one
+    // with none of its settings, or all of them when oMLX did not answer.
+    function links() {
+        document.querySelectorAll('[data-os-open]').forEach(function (a) { a.hidden = !document.getElementById('os-' + a.dataset.osOpen); });
     }
     // load puts the cards in place. With keep, a settings card that holds
     // unsaved edits stays as it is: the snapshot, maintenance and sub-key
@@ -1310,7 +1328,8 @@
             if (neu) neu.replaceWith(old);
             root.replaceChildren(...box.childNodes);
             root.removeAttribute('aria-busy');
-            if (!neu) { finding = false; restoreOpen(); }
+            if (!neu) { finding = false; restoreOpen(); links(); }
+            goAsked();
             if (note) say(card, note);
         } catch (e) {
             if (keep && Object.keys(changes()).length > 0) {
@@ -1412,11 +1431,12 @@
         root.querySelectorAll('details.os-sec').forEach(function (d) { d.open = all.dataset.osall === 'open'; });
         storeOpen();
     });
-    // The left menu's section links open their section before the page jumps to it.
+    // The left menu's section links open their section before the page jumps
+    // to it; one not on the tab yet is opened by the next load.
     document.querySelectorAll('[data-os-open]').forEach(function (a) {
         a.addEventListener('click', function () {
             const d = document.getElementById('os-' + a.dataset.osOpen);
-            if (d) { d.open = true; storeOpen(); }
+            if (d) reveal(d); else asked = a.dataset.osOpen;
         });
     });
     root.addEventListener('click', async function (e) {
@@ -1497,7 +1517,7 @@
         document.getElementById('cfg-newkey-value').textContent = '';
         document.getElementById('cfg-newkey').hidden = true;
     });
-    load().then(openFromHash);
+    load();
 })();
 // Engine header (every tab): status and the service controls, every 10 s. The
 // answer also carries every engine's state and status line, for the engine

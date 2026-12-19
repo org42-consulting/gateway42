@@ -505,6 +505,36 @@ func TestSSDCacheScriptKeepsEdits(t *testing.T) {
 	}
 }
 
+// A section link in the left menu lands even when its section was not on the
+// tab yet (the first load had failed or not finished: the next load goes
+// there) or the find box hid it (the box is emptied). A link to a section the
+// tab does not have is hidden.
+func TestSectionLinksAlwaysLand(t *testing.T) {
+	js := settingsScript(t)
+	if strings.Contains(js, ".then(openFromHash)") {
+		t.Error("the page's #os- address is looked at once, even after a failed load")
+	}
+	nav := between(js, "// The left menu's section links", "\n    });")
+	if !strings.Contains(nav, "asked = a.dataset.osOpen") || !strings.Contains(nav, "reveal(d)") {
+		t.Errorf("a link to a section not on the tab yet is dropped: %s", nav)
+	}
+	rv := between(js, "function reveal(d) {", "\n    }")
+	for _, want := range []string{"if (d.hidden)", ".value = ''", "find('')", "d.open = true"} {
+		if !strings.Contains(rv, want) {
+			t.Errorf("reveal lacks %q: a section the find box hides stays hidden", want)
+		}
+	}
+	ld := between(js, "async function load(", "} catch (e) {")
+	for _, want := range []string{"goAsked()", "links()"} {
+		if !strings.Contains(ld, want) {
+			t.Errorf("a load does not call %s", want)
+		}
+	}
+	if l := between(js, "function links() {", "\n    }"); !strings.Contains(l, "a.hidden = !document.getElementById('os-' + a.dataset.osOpen)") {
+		t.Errorf("links to sections the tab lacks stay: %q", l)
+	}
+}
+
 // The settings, the model list and the SSD cache size are three reads of
 // oMLX. The tab asks for them at once, so it waits for the slowest instead of
 // all three in a row: here the settings answer only after both other reads
