@@ -226,7 +226,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/diff", ws.handleSnapshotDiff).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/restore", ws.handleSnapshotRestore).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/delete", ws.handleSnapshotDelete).Methods("POST")
-	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/{act:reload|clear-stats}", ws.handleConfigAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/{act:reload|clear-stats|clear-ssd-cache}", ws.handleConfigAction).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys", ws.handleCreateSubKey).Methods("POST")
 	r.HandleFunc("/admin/engines/service", ws.handleServiceTab).Methods("GET")
 	r.HandleFunc("/admin/engines/add", ws.handleEngineAdd).Methods("GET")

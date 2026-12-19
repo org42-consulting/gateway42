@@ -240,7 +240,8 @@ translation. On top of that the gateway uses oMLX's own API for:
   idle timeout, the context cap or a Splash setting unsets it. Settings that need a restart carry
   a *Restart* tag and risky ones (bind address, port, model and cache folders) a warning; a setting
   a newer oMLX adds shows at the end of Advanced. Only changed values are sent, from the bar that
-  shows while anything is unsaved. oMLX's own API key is not editable here, since gateway42 depends on it. Before
+  shows while anything is unsaved. The Cache section shows how much SSD cache is in use, with
+  *Delete SSD cache* (oMLX's `/admin/api/ssd-cache/clear`, asked in place; it keeps unsaved edits). oMLX's own API key is not editable here, since gateway42 depends on it. Before
   every save and restore gateway42 stores a **snapshot** of the settings in its own database
   (the newest 30 automatic ones are kept, named ones until deleted). Snapshots never hold a secret;
   a restore shows what it will change first and never moves the bind address or port. Also on this

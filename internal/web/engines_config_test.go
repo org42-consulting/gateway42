@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"gateway42/internal/engine"
+	"gateway42/internal/omlx"
 	"gateway42/internal/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -39,9 +41,14 @@ type configOMLX struct {
 	mu       sync.Mutex
 	settings string
 	models   string // GET /v1/models/status; empty answers like any other GET
-	writes   []string
-	reads    int  // GETs of global-settings
-	fail     bool // answer every request with 500
+	stats    string // GET /admin/api/stats; empty answers like any other GET
+	// POST /admin/api/ssd-cache/clear answers clearStatus (0: 200) with
+	// clearBody (empty: three files deleted).
+	clearStatus int
+	clearBody   string
+	writes      []string
+	reads       int  // GETs of global-settings
+	fail        bool // answer every request with 500
 }
 
 func newConfigOMLX(t *testing.T) *configOMLX {
@@ -64,8 +71,23 @@ func newConfigOMLX(t *testing.T) *configOMLX {
 			w.Write([]byte(c.models))
 			return
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/admin/api/stats" && c.stats != "" {
+			w.Write([]byte(c.stats))
+			return
+		}
 		if r.Method != http.MethodGet {
 			c.writes = append(c.writes, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(b)))
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/admin/api/ssd-cache/clear" {
+			if c.clearStatus != 0 {
+				w.WriteHeader(c.clearStatus)
+			}
+			if c.clearBody == "" {
+				w.Write([]byte(`{"status":"ok","total_deleted":3,"distributed_ranks":0}`))
+			} else {
+				w.Write([]byte(c.clearBody))
+			}
+			return
 		}
 		w.Write([]byte(`{"success":true,"message":""}`))
 	}))
@@ -273,7 +295,7 @@ func TestConfigNeedsCSRF(t *testing.T) {
 	withSessionStore(t)
 	withConfigEngine(t, newConfigOMLX(t))
 	router := setupRouter()
-	for _, p := range []string{"/admin/engines/1/config", "/admin/engines/1/config/snapshots", "/admin/engines/1/config/reload", "/admin/engines/1/config/clear-stats"} {
+	for _, p := range []string{"/admin/engines/1/config", "/admin/engines/1/config/snapshots", "/admin/engines/1/config/reload", "/admin/engines/1/config/clear-stats", "/admin/engines/1/config/clear-ssd-cache"} {
 		req := requestWithSession(t, http.MethodPost, p, map[interface{}]interface{}{"admin": true, csrfSessionKey: testCSRF})
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Body = io.NopCloser(strings.NewReader(`changes={}`))
@@ -365,5 +387,119 @@ func TestSnapshotLabelCutAtCharacters(t *testing.T) {
 	l, _ := st.ListConfigSnapshots(1)
 	if len(l) != 1 || !utf8.ValidString(l[0].Label) || utf8.RuneCountInString(l[0].Label) != 80 {
 		t.Errorf("label %q", l)
+	}
+}
+
+// ssdStats is oMLX's runtime cache figure: 22.6 GB in 3 files of 200 GB.
+const ssdStats = `{"runtime_cache": {"total_size_bytes": 22600000000, "total_num_files": 3, "disk_max_bytes": 200000000000,
+ "ssd_cache_unavailable": false, "ssd_cache_dir": "/Volumes/ssd/cache"}}`
+
+func TestSSDRowText(t *testing.T) {
+	for _, c := range []struct {
+		u             omlx.CacheUsage
+		ok            bool
+		text, confirm string
+	}{
+		{omlx.CacheUsage{SizeBytes: 22.6e9, Files: 3, MaxBytes: 200e9}, true, "22.6 GB of 200.0 GB · 3 files", "Delete 22.6 GB?"},
+		{omlx.CacheUsage{SizeBytes: 22.6e9, Files: 1}, true, "22.6 GB · 1 file", "Delete 22.6 GB?"},
+		{omlx.CacheUsage{MaxBytes: 200e9}, true, "Empty", "Really delete?"},
+		{omlx.CacheUsage{}, false, "Size unknown", "Really delete?"},
+	} {
+		if r := ssdRow(c.u, c.ok); r.Text != c.text || r.Confirm != c.confirm || r.Unavailable {
+			t.Errorf("%+v %v: %+v, want %q %q", c.u, c.ok, r, c.text, c.confirm)
+		}
+	}
+	if r := ssdRow(omlx.CacheUsage{Unavailable: true}, true); !r.Unavailable {
+		t.Error("an unavailable folder is not said")
+	}
+}
+
+func ssdBody(t *testing.T, stats string) string {
+	t.Helper()
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.stats = stats
+	c.mu.Unlock()
+	return serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
+}
+
+func TestSSDCacheRowInCacheSection(t *testing.T) {
+	cache := between(ssdBody(t, ssdStats), `data-section="cache"`, `</details>`)
+	for _, want := range []string{"SSD cache in use", `<span class="os-ssd-usage">22.6 GB of 200.0 GB · 3 files</span>`,
+		`data-cact="clear-ssd-cache" data-confirm="Delete 22.6 GB?"`, ">Delete SSD cache</button>", `data-find="ssd cache in use`} {
+		if !strings.Contains(cache, want) {
+			t.Errorf("Cache section lacks %q", want)
+		}
+	}
+	if !strings.Contains(between(ssdBody(t, ssdStats), `id="os-cache"`, `</summary>`), ">2 settings<") {
+		t.Error("the SSD cache row is counted as a setting")
+	}
+}
+
+func TestSSDCacheRowUnavailable(t *testing.T) {
+	cache := between(ssdBody(t, strings.Replace(ssdStats, `"ssd_cache_unavailable": false`, `"ssd_cache_unavailable": true`, 1)), `data-section="cache"`, `</details>`)
+	if !strings.Contains(cache, "The SSD cache folder is not available.") || strings.Contains(cache, `data-cact="clear-ssd-cache"`) {
+		t.Errorf("unavailable folder: %s", cache)
+	}
+}
+
+func TestSSDCacheRowUnknown(t *testing.T) {
+	cache := between(ssdBody(t, ""), `data-section="cache"`, `</details>`)
+	if !strings.Contains(cache, `<span class="os-ssd-usage">Size unknown</span>`) || !strings.Contains(cache, `data-confirm="Really delete?"`) {
+		t.Errorf("unknown size: %s", cache)
+	}
+}
+
+func TestClearSSDCache(t *testing.T) {
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.stats = ssdStats
+	c.mu.Unlock()
+	rec := serve(r, adminPost(t, "/admin/engines/1/config/clear-ssd-cache", nil))
+	var res struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+		Usage   string `json:"usage"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &res)
+	if rec.Code != 200 || !res.OK || res.Message != "Deleted 3 SSD cache files" || res.Usage != "22.6 GB of 200.0 GB · 3 files" {
+		t.Errorf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if w := c.written(); len(w) != 1 || !strings.HasPrefix(w[0], "POST /admin/api/ssd-cache/clear") {
+		t.Errorf("writes %q", w)
+	}
+}
+
+func TestClearSSDCacheBusy(t *testing.T) {
+	c, r := configSetup(t)
+	c.mu.Lock()
+	c.clearStatus = http.StatusConflict
+	c.clearBody = `{"detail":"Splash model is busy; try again when it is idle"}`
+	c.mu.Unlock()
+	rec := serve(r, adminPost(t, "/admin/engines/1/config/clear-ssd-cache", nil))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "busy") || strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Errorf("busy: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSSDCacheScriptKeepsEdits(t *testing.T) {
+	b, err := os.ReadFile("../../templates/engines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(b)
+	i := strings.Index(js, "case 'clear-ssd-cache'")
+	if i < 0 {
+		t.Fatal("no clear-ssd-cache action in the script")
+	}
+	act := js[i+1:]
+	act = act[:strings.Index(act, "case '")]
+	for _, want := range []string{"armed(", "/clear-ssd-cache", ".os-ssd-usage"} {
+		if !strings.Contains(act, want) {
+			t.Errorf("the action lacks %q", want)
+		}
+	}
+	if strings.Contains(act, "load(") {
+		t.Error("deleting the SSD cache reloads the card and throws away unsaved edits")
 	}
 }

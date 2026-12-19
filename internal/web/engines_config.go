@@ -54,9 +54,38 @@ type ConfigSection struct {
 	Restart               bool // a setting in it takes effect after a restart
 }
 
+// SSDRow is the Cache section's "SSD cache in use" row: the figure, the
+// delete button's confirm text, or that the folder is not available.
+type SSDRow struct {
+	Text, Confirm string
+	Unavailable   bool
+}
+
+// ssdRow words u for the row; !ok means oMLX's figures could not be read.
+func ssdRow(u omlx.CacheUsage, ok bool) SSDRow {
+	switch {
+	case !ok:
+		return SSDRow{Text: "Size unknown", Confirm: "Really delete?"}
+	case u.Unavailable:
+		return SSDRow{Text: "The SSD cache folder is not available.", Unavailable: true}
+	case u.SizeBytes == 0 && u.Files == 0:
+		return SSDRow{Text: "Empty", Confirm: "Really delete?"}
+	}
+	size := engine.FormatBytes(u.SizeBytes)
+	if size == "" {
+		size = "0 KB"
+	}
+	text := size
+	if u.MaxBytes > 0 {
+		text += " of " + engine.FormatBytes(u.MaxBytes)
+	}
+	return SSDRow{Text: text + " · " + plural(int64(u.Files), "files"), Confirm: "Delete " + size + "?"}
+}
+
 // ConfigView is the Settings tab's body for one engine.
 type ConfigView struct {
 	EngineID  int
+	SSD       SSDRow
 	Sections  []ConfigSection
 	Snapshots []store.ConfigSnapshot
 	SubKeys   []SubKeyRow
@@ -262,6 +291,8 @@ func (ws *Server) configView(r *http.Request, id int, a *engine.OpenAICompatAdap
 			ids = append(ids, m.ID)
 		}
 		v.Sections = buildConfigSections(omlx.Normalize(raw), ids, merr == nil)
+		u, uerr := omlx.SSDCacheUsage(r.Context(), a)
+		v.SSD = ssdRow(u, uerr == nil)
 		v.SubKeys = subKeyRowsOf(omlx.SubKeysOf(raw))
 	}
 	v.Snapshots, err = ws.store.ListConfigSnapshots(id)
@@ -553,6 +584,10 @@ func (ws *Server) handleConfigAction(w http.ResponseWriter, r *http.Request) {
 		err, done = omlx.ReloadModels(r.Context(), a), "Model list reloaded"
 	case "clear-stats":
 		err, done = omlx.ClearStats(r.Context(), a), "Live stats cleared"
+	case "clear-ssd-cache":
+		var n int
+		n, err = omlx.ClearSSDCache(r.Context(), a)
+		done = "Deleted " + plural(int64(n), "SSD cache files")
 	default:
 		httpx.JSON(w, http.StatusBadRequest, actionResult{Message: "Unknown action"})
 		return
@@ -563,5 +598,12 @@ func (ws *Server) handleConfigAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.omlx.Invalidate(id)
-	httpx.JSON(w, http.StatusOK, actionResult{OK: true, Message: done})
+	res := actionResult{OK: true, Message: done}
+	if act == "clear-ssd-cache" {
+		// The page puts the new figure in the row without reloading the
+		// card, so unsaved edits stay.
+		u, uerr := omlx.SSDCacheUsage(r.Context(), a)
+		res.Usage = ssdRow(u, uerr == nil).Text
+	}
+	httpx.JSON(w, http.StatusOK, res)
 }

@@ -719,6 +719,18 @@
             </div>
         </div>
         {{end}}
+        {{if eq .ID "cache"}}
+        <div class="os-row os-ssd" data-find="ssd cache in use delete ssd cache cache">
+            <div class="os-lab">
+                <span class="os-name">SSD cache in use</span>
+                {{if not $.SSD.Unavailable}}<span class="os-hint">Deletes every model's SSD cache files. Prompts are read in full again until it fills up.</span>{{end}}
+            </div>
+            <div class="os-ctl">
+                <span class="os-ssd-usage">{{$.SSD.Text}}</span>
+                {{if not $.SSD.Unavailable}}<button type="button" class="btn btn-outline btn-danger btn-small" data-cact="clear-ssd-cache" data-confirm="{{$.SSD.Confirm}}">Delete SSD cache</button>{{end}}
+            </div>
+        </div>
+        {{end}}
     </details>
     {{end}}
     <p class="os-nomatch" hidden></p>
@@ -1313,7 +1325,7 @@
                 method: 'POST', headers: { 'X-CSRF-Token': token }, body: body });
             if (resp.status === 401) { location.href = '/'; return null; }
             const data = await resp.json().catch(() => ({}));
-            return { ok: resp.ok, key: data.key, message: data.message || (resp.ok ? '' : 'Failed (' + resp.status + ')') };
+            return { ok: resp.ok, key: data.key, usage: data.usage, message: data.message || (resp.ok ? '' : 'Failed (' + resp.status + ')') };
         } catch (e) {
             return { ok: false, message: 'Could not reach the gateway.' };
         }
@@ -1429,6 +1441,23 @@
         case 'snapdelete': if (!armed(btn)) return; r = await post('/snapshots/' + sid + '/delete', {}); break;
         case 'reload': r = await post('/reload', {}); break;
         case 'clear-stats': if (!armed(btn)) return; r = await post('/clear-stats', {}); break;
+        case 'clear-ssd-cache': {
+            // Answered in place: reloading the card would throw away unsaved edits.
+            if (!armed(btn)) return;
+            btn.disabled = true;
+            const res = await post('/clear-ssd-cache', {});
+            btn.disabled = false;
+            btn.dataset.armed = '';
+            btn.textContent = btn.dataset.label;
+            if (!res) return;
+            if (res.ok) {
+                const fig = root.querySelector('.os-ssd-usage');
+                if (fig && res.usage) fig.textContent = res.usage;
+                btn.dataset.confirm = 'Really delete?';
+            }
+            say(card, res.message, !res.ok);
+            return;
+        }
         case 'keycreate': r = await post('', { name: document.getElementById('cfg-key-name').value }, '/subkeys'); break;
         case 'keyrotate': if (!armed(btn)) return; r = await post('/' + btn.closest('tr').dataset.fp + '/rotate', {}, '/subkeys'); break;
         case 'keydelete': if (!armed(btn)) return; r = await post('/' + btn.closest('tr').dataset.fp + '/delete', {}, '/subkeys'); break;
