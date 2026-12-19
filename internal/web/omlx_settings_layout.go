@@ -5,8 +5,8 @@ import "strings"
 // The oMLX Settings card lays the settings out the way oMLX's own Settings page
 // does: in its sections, in its order, with a plain name, a one-line
 // explanation and a fitting control for each. omlxLayout is that table. A
-// setting gateway42 can save that the table does not name (a newer oMLX) lands
-// at the end of Advanced under a tidied name, so nothing vanishes.
+// setting gateway42 can save that the table does not name lands at the end of
+// Advanced under a tidied name; one it cannot save is not shown at all.
 
 // settingSpec is one row of the table. Control is "switch", "choice",
 // "select", "model", "number", "text" or "secret"; empty takes it from the

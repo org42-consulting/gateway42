@@ -232,15 +232,17 @@ translation. On top of that the gateway uses oMLX's own API for:
   `/admin/api/global-settings`, each answer cached for 2 seconds; a route or field an older oMLX lacks
   blanks only its own section. The same overview is available as JSON at
   `/admin/engines/{id}/overview.json` (admin session required).
-- **oMLX settings** on the **Settings** tab (`/admin/engines/config`): every setting oMLX accepts
-  through `/admin/api/global-settings`, in oMLX's own sections, each opening and closing (the
-  browser remembers which are open), with plain names and explanations, switches, choices,
-  dropdowns and numbers with their units. A find box searches names, explanations and code names.
-  Applications picks each coding tool's model from the engine's models; emptying a model, the
-  idle timeout, the context cap or a Splash setting unsets it. Settings that need a restart carry
-  a *Restart* tag and risky ones (bind address, port, model and cache folders) a warning; a setting
-  a newer oMLX adds shows at the end of Advanced. Only changed values are sent, from the bar that
-  shows while anything is unsaved. The Cache section shows how much SSD cache is in use, with
+- **oMLX settings** on the **Settings** tab (`/admin/engines/config`): the settings gateway42 knows
+  how to save through oMLX's `/admin/api/global-settings`, in oMLX's own sections, each opening
+  and closing (the browser remembers which are open), with plain names and explanations,
+  switches, choices, dropdowns and numbers with their units. A find box searches names,
+  explanations and code names. Applications picks each coding tool's model from the engine's
+  models; emptying a model, the idle timeout, the context cap or a Splash setting unsets it.
+  Settings that need a restart carry a *Restart* tag and risky ones (bind address, port, model and
+  cache folders) a warning. A setting a newer oMLX adds shows only once gateway42 knows how to save
+  it (until then, change it on oMLX's own admin page); one it can save but has no row for shows at
+  the end of Advanced. Only changed values are sent, from the bar that shows while anything is
+  unsaved. The Cache section shows how much SSD cache is in use, with
   *Delete SSD cache* (oMLX's `/admin/api/ssd-cache/clear`, asked in place; it keeps unsaved edits). oMLX's own API key is not editable here, since gateway42 depends on it. Before
   every save and restore gateway42 stores a **snapshot** of the settings in its own database
   (the newest 30 automatic ones are kept, named ones until deleted). Snapshots never hold a secret;
