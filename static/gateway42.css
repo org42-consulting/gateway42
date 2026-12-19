@@ -188,7 +188,7 @@ body {
     margin-top: auto;
     padding: 18px;
     background: var(--md-surface-container);
-    border-radius: var(--shape-lg);
+    border-radius: var(--shape-md);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1312,7 +1312,7 @@ html {
     flex-direction: column;
     gap: 6px;
     padding: 22px 24px;
-    border-radius: var(--shape-xl);
+    border-radius: var(--shape-md);
     min-width: 0;
     container-type: inline-size;
     background: var(--md-surface-container-highest);
@@ -2170,7 +2170,7 @@ label.search-label {
     flex-direction: column;
     gap: 4px;
     padding: 14px 16px;
-    border-radius: var(--shape-lg, 16px);
+    border-radius: var(--shape-md);
     /* A tint of the text colour, not a surface token: the card these sit on
        is itself surface-container-highest in the dark theme. */
     background: color-mix(in srgb, var(--md-on-surface) 7%, transparent);
@@ -3199,9 +3199,9 @@ label.search-label {
     min-width: 170px;
     margin-top: 4px;
     padding: 6px;
-    border-radius: var(--shape-lg, 16px);
-    background: var(--md-surface-container-highest);
-    box-shadow: 0 6px 24px color-mix(in srgb, #000 25%, transparent);
+    border-radius: var(--shape-sm);
+    background: var(--md-surface-container-high);
+    box-shadow: 4px 4px 8px color-mix(in srgb, #000 25%, transparent);
 }
 
 .ml-menu button {
@@ -3213,6 +3213,7 @@ label.search-label {
     font: inherit;
     text-align: left;
     cursor: pointer;
+    font-size: smaller;
 }
 
 .ml-menu button:hover,
