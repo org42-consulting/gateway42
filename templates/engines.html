@@ -1294,17 +1294,28 @@
         const d = document.getElementById(location.hash.slice(1));
         if (d && d.matches('details.os-sec')) { d.open = true; storeOpen(); d.scrollIntoView({ block: 'start' }); }
     }
-    async function load(note, card) {
+    // load puts the cards in place. With keep, a settings card that holds
+    // unsaved edits stays as it is: the snapshot, maintenance and sub-key
+    // actions change nothing in it.
+    async function load(note, card, keep) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/config');
             if (resp.status === 401) { location.href = '/'; return; }
             if (!resp.ok) throw new Error(resp.status);
-            root.innerHTML = await resp.text();
+            const box = document.createElement('div');
+            box.innerHTML = await resp.text();
+            const old = keep && Object.keys(changes()).length > 0 ? root.querySelector('[data-card="settings"]') : null;
+            const neu = old && box.querySelector('[data-card="settings"]');
+            if (neu) neu.replaceWith(old);
+            root.replaceChildren(...box.childNodes);
             root.removeAttribute('aria-busy');
-            finding = false;
-            restoreOpen();
+            if (!neu) { finding = false; restoreOpen(); }
             if (note) say(card, note);
         } catch (e) {
+            if (keep && Object.keys(changes()).length > 0) {
+                say(card, (note ? note + ' · the page' : 'The page') + ' could not refresh; reload it to see the result.', true);
+                return;
+            }
             root.innerHTML = '<div class="card"><p class="text-hint">Could not reach the gateway — retrying…</p></div>';
             setTimeout(function () { load(note, card); }, 5000);
         }
@@ -1470,7 +1481,8 @@
             document.getElementById('cfg-newkey-value').textContent = r.key;
             document.getElementById('cfg-newkey').hidden = false;
         }
-        if (r.ok) await load(r.message, card); else say(card, r.message, true);
+        // Only Save and Restore change the settings; the other actions keep unsaved edits.
+        if (r.ok) await load(r.message, card, card !== 'settings' && btn.dataset.cact !== 'restore'); else say(card, r.message, true);
         // The box is above the cards: bring it to the admin, after the reload.
         if (r.key) document.getElementById('cfg-newkey').scrollIntoView({ block: 'center' });
     });

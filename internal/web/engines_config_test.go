@@ -503,3 +503,44 @@ func TestSSDCacheScriptKeepsEdits(t *testing.T) {
 		t.Error("deleting the SSD cache reloads the card and throws away unsaved edits")
 	}
 }
+
+// settingsScript is the Settings tab's script: from its opening comment to the
+// next script on the page.
+func settingsScript(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../templates/engines.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := between(string(b), "// Settings tab, the oMLX cards", "// Engine header (every tab)")
+	if js == "" {
+		t.Fatal("no Settings tab script")
+	}
+	return js
+}
+
+// The snapshot, maintenance and sub-key actions change nothing in the settings
+// card: their reload keeps it, unsaved edits and all. Save, Discard and
+// Restore change the settings, so theirs rebuilds it.
+func TestOtherActionsKeepUnsavedEdits(t *testing.T) {
+	js := settingsScript(t)
+	ld := between(js, "async function load(", "\n    function ")
+	for _, want := range []string{"async function load(note, card, keep)", `'[data-card="settings"]'`, ".replaceWith(", "changes()"} {
+		if !strings.Contains(ld, want) {
+			t.Errorf("load lacks %q", want)
+		}
+	}
+	if strings.Contains(ld, "root.innerHTML = await resp.text()") {
+		t.Error("load still replaces every card at once")
+	}
+	if c := between(ld, "} catch (e) {", "root.innerHTML"); !strings.Contains(c, "keep &&") {
+		t.Errorf("a refresh that fails wipes held edits: %s", c)
+	}
+	tail := between(js, "if (r.ok) await load(", ";")
+	if !strings.Contains(tail, "card !== 'settings'") || !strings.Contains(tail, "!== 'restore'") {
+		t.Errorf("the reload after an action does not keep the settings card: %s", tail)
+	}
+	if !strings.Contains(js, "case 'discard': await load(); return;") {
+		t.Error("Discard no longer rebuilds the settings card")
+	}
+}
