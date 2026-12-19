@@ -130,7 +130,10 @@
 <div class="set-layout">
     <nav class="set-nav" aria-label="Settings sections">
         <a href="#set-connection">Connection</a>
-        {{if and .Engine.OMLX .Engine.Usable}}<a href="#set-server">Server</a>
+        {{if and .Engine.OMLX .Engine.Usable}}<div class="os-navgroup">
+            <a href="#set-server" class="os-navlabel">oMLX settings</a>
+            {{range omlxSections}}<a href="#os-{{.ID}}" class="os-navsub" data-os-open="{{.ID}}">{{.Title}}</a>
+            {{end}}</div>
         <a href="#set-subkeys">Sub-keys</a>
         <a href="#set-snapshots">Snapshots</a>
         <a href="#set-maintenance">Maintenance</a>{{end}}
@@ -681,30 +684,50 @@
 {{define "config-body"}}
 <div class="cfg card-stack">
     <section class="card" data-card="settings" id="set-server" aria-labelledby="cfg-settings-h">
-    <h2 id="cfg-settings-h">Server</h2>
-    <p class="text-hint wraps cfg-note">Settings stored in oMLX itself.</p>
+    <h2 id="cfg-settings-h">oMLX settings</h2>
+    <p class="text-hint wraps cfg-note">Stored in oMLX itself. Settings marked <span class="os-tag">Restart</span> take effect after oMLX restarts.</p>
     {{if .Err}}<p class="ml-err">{{.Err}}</p>
     {{else}}
-    <input type="search" class="ms-filter cfg-filter" placeholder="Filter settings…" aria-label="Filter settings">
+    <div class="os-tools">
+        <input type="search" id="os-find" placeholder="Find a setting…" aria-label="Find a setting" autocomplete="off">
+        <button type="button" class="btn btn-text btn-small" data-osall="open">Open all</button>
+        <button type="button" class="btn btn-text btn-small" data-osall="close">Close all</button>
+    </div>
+    <div class="os-list">
     {{range .Sections}}
-    <section class="cfg-section" data-section="{{.ID}}">
-        <h3 class="ov-h">{{.Title}}</h3>
-        <div class="cfg-grid">
-            {{range .Fields}}
-            <label class="cfg-field" data-key="{{.Path}}">
-                <span class="cfg-label"><code>{{.Label}}</code>{{if .Restart}} <span class="cfg-badge">needs restart</span>{{end}}</span>
-                {{if eq .Kind "bool"}}<input type="checkbox" data-path="{{.Path}}" data-kind="bool" data-initial="{{.Initial}}"{{if eq .Value "true"}} checked{{end}}>
-                {{else if eq .Kind "enum"}}<select class="select-md" data-path="{{.Path}}" data-kind="enum" data-initial="{{.Initial}}">{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-                {{else if eq .Kind "secret"}}<input type="password" autocomplete="new-password" data-path="{{.Path}}" data-kind="secret" placeholder="{{if .Set}}•••• set · type to replace{{else}}not set · type to set{{end}}">
-                {{else}}<input type="text" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}" value="{{.Value}}">{{end}}
-                {{with .Risky}}<span class="cfg-risky">⚠ {{.}}</span>{{end}}
-            </label>
-            {{end}}
+    <details class="os-sec" id="os-{{.ID}}" data-section="{{.ID}}">
+        <summary class="os-head">
+            <svg class="os-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{.Icon}}"></path></svg>
+            <span class="os-titles"><span class="os-title">{{.Title}}</span><span class="os-desc">{{.Desc}}</span></span>
+            <span class="os-badges"><span class="os-pill" hidden></span>{{if .Restart}}<span class="os-tag">Restart</span>{{end}}<span class="os-count">{{len .Fields}} setting{{if ne (len .Fields) 1}}s{{end}}</span></span>
+            <svg class="os-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+        </summary>
+        {{range .Fields}}
+        <div class="os-row" data-key="{{.Path}}" data-find="{{.Find}}">
+            <div class="os-lab">
+                <span class="os-name"><span class="os-dot" aria-hidden="true"></span>{{if eq .Control "choice"}}<span id="os-n-{{.ID}}">{{.Label}}</span>{{else}}<label for="os-f-{{.ID}}">{{.Label}}</label>{{end}}{{if .Restart}} <span class="os-tag">Restart</span>{{end}}</span>
+                {{with .Hint}}<span class="os-hint">{{.}}</span>{{end}}
+                {{with .Risky}}<span class="os-warn">{{.}}</span>{{end}}
+            </div>
+            <div class="os-ctl">
+                {{if eq .Control "switch"}}<input type="checkbox" role="switch" class="os-switch" id="os-f-{{.ID}}" data-path="{{.Path}}" data-kind="bool" data-initial="{{.Initial}}"{{if eq .Value "true"}} checked{{end}}>
+                {{else if eq .Control "choice"}}{{$id := .ID}}<fieldset class="os-seg" aria-labelledby="os-n-{{.ID}}" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}">{{range .Options}}<label class="os-segb"><input type="radio" name="os-r-{{$id}}" value="{{.Value}}"{{if .On}} checked{{end}}>{{.Label}}</label>{{end}}</fieldset>
+                {{else if or (eq .Control "select") (eq .Control "model")}}<select class="select-md" id="os-f-{{.ID}}" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}">{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+                {{else if eq .Control "secret"}}<input type="password" id="os-f-{{.ID}}" autocomplete="new-password" data-path="{{.Path}}" data-kind="secret" placeholder="{{if .Set}}•••• set · type to replace{{else}}not set · type to set{{end}}">
+                {{else if eq .Control "number"}}<input type="text" inputmode="decimal" class="os-num" id="os-f-{{.ID}}" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}" value="{{.Value}}"{{with .Placeholder}} placeholder="{{.}}"{{end}}>{{with .Unit}}<span class="os-unit">{{.}}</span>{{end}}
+                {{else}}<input type="text" id="os-f-{{.ID}}" data-path="{{.Path}}" data-kind="{{.Kind}}" data-initial="{{.Initial}}" value="{{.Value}}"{{with .Placeholder}} placeholder="{{.}}"{{end}}>{{end}}
+            </div>
         </div>
-    </section>
+        {{end}}
+    </details>
     {{end}}
-    <div class="cfg-actions"><button type="button" class="btn btn-small" data-cact="save">Save</button>
-        <span class="text-hint wraps">Only changed settings are sent. gateway42 keeps a snapshot of the settings before every save.</span></div>
+    <p class="os-nomatch" hidden></p>
+    </div>
+    <div class="os-save" hidden role="region" aria-label="Unsaved changes">
+        <span class="os-save-text"></span>
+        <button type="button" class="btn btn-outline btn-small" data-cact="discard">Discard</button>
+        <button type="button" class="btn btn-small" data-cact="save">Save</button>
+    </div>
     {{end}}
     <p class="models-flash cfg-flash" role="status" aria-live="polite"></p>
     </section>
@@ -1231,11 +1254,34 @@
 // and reload it. Delete and Clear ask in place: the first click arms the
 // button, a second within 4 s confirms. The answer shows in the card the
 // button is in, named by data-card because the reload replaces the cards.
+// The oMLX settings sit in sections that open and close; which are open is
+// kept per engine in localStorage and put back after every reload. While a
+// setting is unsaved, a bar at the bottom of the screen counts the changes.
 (function () {
     const root = document.getElementById('config');
     if (!root) return;
     const id = root.dataset.engineId;
     const token = document.querySelector('meta[name="csrf-token"]').content;
+    const openKey = 'gw42.omlx-open.' + id;
+    let finding = false; // the find box opens sections without remembering them
+    function storedOpen() {
+        try { return JSON.parse(localStorage.getItem(openKey) || '[]'); } catch (e) { return []; }
+    }
+    function storeOpen() {
+        if (finding) return;
+        const ids = Array.from(root.querySelectorAll('details.os-sec[open]'), function (d) { return d.dataset.section; });
+        try { localStorage.setItem(openKey, JSON.stringify(ids)); } catch (e) { /* private mode: not remembered */ }
+    }
+    function restoreOpen() {
+        const ids = storedOpen();
+        root.querySelectorAll('details.os-sec').forEach(function (d) { d.open = ids.includes(d.dataset.section); });
+    }
+    // openFromHash opens the section a link like #os-cache points at.
+    function openFromHash() {
+        if (!location.hash.startsWith('#os-')) return;
+        const d = document.getElementById(location.hash.slice(1));
+        if (d && d.matches('details.os-sec')) { d.open = true; storeOpen(); d.scrollIntoView({ block: 'start' }); }
+    }
     async function load(note, card) {
         try {
             const resp = await fetch('/admin/engines/' + id + '/config');
@@ -1243,6 +1289,8 @@
             if (!resp.ok) throw new Error(resp.status);
             root.innerHTML = await resp.text();
             root.removeAttribute('aria-busy');
+            finding = false;
+            restoreOpen();
             if (note) say(card, note);
         } catch (e) {
             root.innerHTML = '<div class="card"><p class="text-hint">Could not reach the gateway — retrying…</p></div>';
@@ -1285,16 +1333,64 @@
             const k = el.dataset.kind;
             if (k === 'bool') { if (JSON.stringify(el.checked) !== el.dataset.initial) out[el.dataset.path] = el.checked; return; }
             if (k === 'secret') { if (el.value !== '') out[el.dataset.path] = el.value; return; }
-            if (JSON.stringify(el.value) !== el.dataset.initial) out[el.dataset.path] = el.value;
+            let v = el.value;
+            if (el.tagName === 'FIELDSET') { const c = el.querySelector('input:checked'); v = c ? c.value : ''; }
+            if (JSON.stringify(v) !== el.dataset.initial) out[el.dataset.path] = v;
         });
         return out;
     }
+    // count marks the changed rows and sections and shows the unsaved bar.
+    function count() {
+        const changed = Object.keys(changes());
+        root.querySelectorAll('.os-row[data-key]').forEach(function (r) { r.classList.toggle('is-changed', changed.includes(r.dataset.key)); });
+        root.querySelectorAll('details.os-sec').forEach(function (d) {
+            const n = d.querySelectorAll('.os-row.is-changed').length;
+            const pill = d.querySelector('.os-pill');
+            if (pill) { pill.hidden = n === 0; pill.textContent = n + ' changed'; }
+        });
+        const bar = root.querySelector('.os-save');
+        if (!bar) return;
+        bar.hidden = changed.length === 0;
+        bar.querySelector('.os-save-text').textContent = changed.length + ' unsaved change' + (changed.length === 1 ? '' : 's') + ' · gateway42 takes a snapshot first';
+    }
+    // find hides the rows the text is not in (name, explanation, code name or
+    // section title) and opens the sections left; an empty box puts the
+    // remembered sections back.
+    function find(text) {
+        const q = text.trim().toLowerCase();
+        finding = q !== '';
+        let any = false;
+        root.querySelectorAll('details.os-sec').forEach(function (d) {
+            let n = 0;
+            d.querySelectorAll('.os-row[data-find]').forEach(function (r) {
+                r.hidden = finding && !r.dataset.find.includes(q);
+                if (!r.hidden) n++;
+            });
+            d.hidden = finding && n === 0;
+            if (finding && n > 0) { d.open = true; any = true; }
+        });
+        const none = root.querySelector('.os-nomatch');
+        if (none) { none.hidden = !finding || any; none.textContent = 'No setting matches “' + text.trim() + '”.'; }
+        if (!finding) restoreOpen();
+    }
     root.addEventListener('input', function (e) {
-        if (!e.target.classList.contains('cfg-filter')) return;
-        const q = e.target.value.toLowerCase();
-        root.querySelectorAll('.cfg-field').forEach(function (f) { f.hidden = q !== '' && !f.dataset.key.includes(q); });
-        root.querySelectorAll('.cfg-section[data-section]').forEach(function (s) {
-            s.hidden = !s.querySelector('.cfg-field:not([hidden])');
+        if (e.target.id === 'os-find') { find(e.target.value); return; }
+        count();
+    });
+    root.addEventListener('change', function (e) { if (e.target.id !== 'os-find') count(); });
+    // toggle does not bubble: listen while it goes down.
+    root.addEventListener('toggle', function (e) { if (e.target.matches('details.os-sec')) storeOpen(); }, true);
+    root.addEventListener('click', function (e) {
+        const all = e.target.closest('[data-osall]');
+        if (!all) return;
+        root.querySelectorAll('details.os-sec').forEach(function (d) { d.open = all.dataset.osall === 'open'; });
+        storeOpen();
+    });
+    // The left menu's section links open their section before the page jumps to it.
+    document.querySelectorAll('[data-os-open]').forEach(function (a) {
+        a.addEventListener('click', function () {
+            const d = document.getElementById('os-' + a.dataset.osOpen);
+            if (d) { d.open = true; storeOpen(); }
         });
     });
     root.addEventListener('click', async function (e) {
@@ -1305,6 +1401,7 @@
         const sid = row ? row.dataset.sid : btn.dataset.sid;
         let r = null;
         switch (btn.dataset.cact) {
+        case 'discard': await load(); return;
         case 'save': {
             const c = changes();
             if (Object.keys(c).length === 0) { say(card, 'Nothing changed.'); return; }
@@ -1356,7 +1453,7 @@
         document.getElementById('cfg-newkey-value').textContent = '';
         document.getElementById('cfg-newkey').hidden = true;
     });
-    load();
+    load().then(openFromHash);
 })();
 // Engine header (every tab): status and the service controls, every 10 s. The
 // answer also carries every engine's state and status line, for the engine

@@ -232,10 +232,15 @@ translation. On top of that the gateway uses oMLX's own API for:
   `/admin/api/global-settings`, each answer cached for 2 seconds; a route or field an older oMLX lacks
   blanks only its own section. The same overview is available as JSON at
   `/admin/engines/{id}/overview.json` (admin session required).
-- **Server config** on the **Settings** tab (`/admin/engines/config`): every setting oMLX accepts
-  through `/admin/api/global-settings`, grouped by section and searchable, with settings that need
-  a restart and risky ones (bind address, port, model and cache folders) flagged; only changed
-  values are sent. oMLX's own API key is not editable here, since gateway42 depends on it. Before
+- **oMLX settings** on the **Settings** tab (`/admin/engines/config`): every setting oMLX accepts
+  through `/admin/api/global-settings`, in oMLX's own sections, each opening and closing (the
+  browser remembers which are open), with plain names and explanations, switches, choices,
+  dropdowns and numbers with their units. A find box searches names, explanations and code names.
+  Applications picks each coding tool's model from the engine's models; emptying a model, the
+  idle timeout, the context cap or a Splash setting unsets it. Settings that need a restart carry
+  a *Restart* tag and risky ones (bind address, port, model and cache folders) a warning; a setting
+  a newer oMLX adds shows at the end of Advanced. Only changed values are sent, from the bar that
+  shows while anything is unsaved. oMLX's own API key is not editable here, since gateway42 depends on it. Before
   every save and restore gateway42 stores a **snapshot** of the settings in its own database
   (the newest 30 automatic ones are kept, named ones until deleted). Snapshots never hold a secret;
   a restore shows what it will change first and never moves the bind address or port. Also on this

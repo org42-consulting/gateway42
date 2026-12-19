@@ -17,14 +17,17 @@ import (
 )
 
 // configSettings is a trimmed GET /admin/api/global-settings answer: plain
-// settings, one that needs a restart, a risky one, a secret outside auth, and
-// the auth and system sections that must never show.
+// settings, one that needs a restart, a risky one, a secret outside auth, a
+// choice, a number with a unit, a model, and the auth and system sections that
+// must never show.
 const configSettings = `{
  "server": {"host": "127.0.0.1", "port": 8000, "log_level": "info"},
  "sampling": {"temperature": 0.6, "max_tokens": 32768},
  "cache": {"enabled": true, "ssd_cache_dir": "/Volumes/ssd/cache"},
+ "memory": {"memory_guard_tier": "balanced"},
+ "claude_code": {"opus_model": null},
  "mcp": {"config_path": "/Users/u/mcp.json"},
- "integrations": {"web_search_brave_api_key": "brave-secret-1"},
+ "integrations": {"web_search_brave_api_key": "brave-secret-1", "splash_max_memory_gb": null},
  "auth": {"api_key": "main-secret", "sub_keys": [{"key": "omlx-0123456789abcdef0123456789abcdef", "name": "ci", "created_at": "2026-11-30"}]},
  "system": {"total_memory": 1}
 }`
@@ -35,6 +38,7 @@ type configOMLX struct {
 	srv      *httptest.Server
 	mu       sync.Mutex
 	settings string
+	models   string // GET /v1/models/status; empty answers like any other GET
 	writes   []string
 	reads    int  // GETs of global-settings
 	fail     bool // answer every request with 500
@@ -54,6 +58,10 @@ func newConfigOMLX(t *testing.T) *configOMLX {
 		if r.Method == http.MethodGet && r.URL.Path == "/admin/api/global-settings" {
 			c.reads++
 			w.Write([]byte(c.settings))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models/status" && c.models != "" {
+			w.Write([]byte(c.models))
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -121,7 +129,7 @@ func TestConfigBodyGroupsAndFlags(t *testing.T) {
 		t.Fatalf("config body: %d", rec.Code)
 	}
 	for _, want := range []string{">Server<", ">Generation defaults<", `data-path="sampling.temperature"`, `data-path="server.port"`,
-		"locks out", "needs restart", `data-path="integrations.web_search_brave_api_key"`, `type="password"`} {
+		"locks out", `<span class="os-tag">Restart</span>`, `data-path="integrations.web_search_brave_api_key"`, `type="password"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("config body lacks %q", want)
 		}
@@ -306,7 +314,7 @@ func TestConfigCards(t *testing.T) {
 		c.mu.Unlock()
 		body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
 		cards := strings.Split(body, `class="card`)[1:]
-		titles := []string{"Server", "Sub-keys", "Snapshots", "Maintenance"}
+		titles := []string{"oMLX settings", "Sub-keys", "Snapshots", "Maintenance"}
 		if len(cards) != len(titles) {
 			t.Fatalf("oMLX failing %v: %d cards, want %d", fail, len(cards), len(titles))
 		}
@@ -343,7 +351,7 @@ func TestConfigEmptySecretIsPassword(t *testing.T) {
 	c.settings = strings.Replace(c.settings, `"brave-secret-1"`, `""`, 1)
 	c.mu.Unlock()
 	body := serve(r, adminGet(t, "/admin/engines/1/config")).Body.String()
-	f := between(body, `data-key="integrations.web_search_brave_api_key"`, `</label>`)
+	f := rowOf(body, "integrations.web_search_brave_api_key")
 	if !strings.Contains(f, `type="password"`) || !strings.Contains(f, "not set") || strings.Contains(f, "•••• set") {
 		t.Errorf("empty secret field: %s", f)
 	}
