@@ -166,11 +166,27 @@ func TestConfigSectionsCSS(t *testing.T) {
 			t.Errorf("css lacks %q", want)
 		}
 	}
+	// gateway42's label rule is a block at hint size: a row's name must not be.
+	if l := between(css, ".os-name label {", "}"); !strings.Contains(l, "display: inline") || !strings.Contains(l, "font: inherit") {
+		t.Errorf("row names take the form label style: %q", l)
+	}
+	// .btn-danger fills the button; Delete SSD cache is an outline in the danger colour.
+	if d := between(css, ".btn-outline.btn-danger {", "}"); !strings.Contains(d, "--btn-bg: transparent") {
+		t.Errorf("an outline danger button is filled: %q", d)
+	}
+	// Small capitals would spell the brand OMLX.
+	if l := between(css, ".set-nav a.os-navlabel {", "}"); strings.Contains(l, "uppercase") {
+		t.Errorf("the menu label is in capitals: %q", l)
+	}
 	if save := between(css, ".os-save {", "}"); !strings.Contains(save, "position: sticky") {
 		t.Errorf(".os-save is not sticky: %s", save)
 	}
 	if m := between(css, "@media (max-width: 760px) {\n    .os-row", "}"); !strings.Contains(m, "grid-template-columns: minmax(0, 1fr)") {
 		t.Errorf("a narrow screen keeps two columns: %q", m)
+	}
+	// On a narrow screen the badges take a second line; the chevron stays on the first.
+	if narrow := between(css, "@media (max-width: 760px) {\n    .os-row", "@media (prefers-reduced-motion"); !strings.Contains(between(narrow, ".os-chev {", "}"), "grid-row: 1") {
+		t.Errorf("a narrow header puts the chevron on a line of its own: %q", narrow)
 	}
 	for _, gone := range []string{".cfg-grid", ".cfg-field", ".cfg-filter", ".cfg-badge", ".cfg-risky", ".cfg-section", ".cfg-label", ".cfg-actions"} {
 		if strings.Contains(css, gone) {

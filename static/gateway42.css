@@ -464,6 +464,13 @@ label {
     --btn-fg: var(--md-on-secondary);
 }
 
+/* An outline in the danger colour, such as Delete SSD cache. */
+.btn-outline.btn-danger {
+    --btn-bg: transparent;
+    --btn-fg: var(--md-secondary);
+    --btn-ring: var(--md-secondary);
+}
+
 .btn-warning {
     --btn-bg: var(--md-secondary-container);
     --btn-fg: var(--md-on-secondary-container);
@@ -3574,6 +3581,14 @@ label.search-label {
     font-weight: 500;
 }
 
+/* The name is a <label>: not the form's block label at hint size. */
+.os-name label {
+    display: inline;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+}
+
 /* A dot before the name while the row holds an unsaved edit. */
 .os-dot {
     display: none;
@@ -3743,9 +3758,6 @@ label.search-label {
 }
 
 .set-nav a.os-navlabel {
-    font-size: .75rem;
-    letter-spacing: .08em;
-    text-transform: uppercase;
     color: var(--md-on-surface-variant);
 }
 
@@ -3770,7 +3782,13 @@ label.search-label {
 
     .os-badges {
         grid-column: 2 / 4;
+        grid-row: 2;
         justify-content: flex-start;
+    }
+
+    .os-chev {
+        grid-column: 3;
+        grid-row: 1;
     }
 }
 
