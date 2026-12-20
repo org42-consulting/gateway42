@@ -3694,7 +3694,7 @@ label.search-label {
     margin: 0;
     padding: 3px;
     border: 0;
-    border-radius: var(--shape-sm);
+    border-radius: var(--shape-full);
     background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
 }
 
@@ -3703,8 +3703,9 @@ label.search-label {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
+    margin: 4px;
     padding: 4px 14px;
-    border-radius: calc(var(--shape-sm) - 2px);
+    border-radius: var(--shape-full);
     font-size: .875rem;
     cursor: pointer;
 }

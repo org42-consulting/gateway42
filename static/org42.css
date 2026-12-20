@@ -994,7 +994,7 @@ h5 {
 }
 
 .card {
-	border-radius: var(--shape-md);
+	border-radius: var(--shape-lg);
 	padding: var(--sp-6);
 	transition:
 		transform var(--dur-medium) var(--ease-emphasized),
