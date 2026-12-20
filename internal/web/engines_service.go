@@ -37,6 +37,9 @@ type serviceState struct {
 	jobs    map[int]*serviceJob
 	logPath map[int]string
 	models  map[int]modelsDirAt
+	// checking is the engine whose update check runs, 0 = none (see
+	// engine_updates.go).
+	checking int
 }
 
 type modelsDirAt struct {

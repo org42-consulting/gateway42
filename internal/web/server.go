@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"gateway42/internal/config"
@@ -91,7 +92,8 @@ type Server struct {
 	longWait    time.Duration // replaces a kind's StartWait when set (tests)
 	switchWait  time.Duration // how long an image model switch may take to answer
 	svc         *serviceState
-	home        string // what "~" means in a service's log path
+	updMu       sync.Mutex // guards changes to the stored engineUpdate states
+	home        string     // what "~" means in a service's log path
 }
 
 // New returns a Server for opts, with its session store keyed and its page
@@ -227,6 +229,9 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/restore", ws.handleSnapshotRestore).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/snapshots/{sid:[0-9]+}/delete", ws.handleSnapshotDelete).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/{act:reload|clear-stats|clear-ssd-cache}", ws.handleConfigAction).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates", ws.handleUpdates).Methods("GET")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates/check", ws.handleUpdateCheck).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates/daily", ws.handleUpdateDaily).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys", ws.handleCreateSubKey).Methods("POST")
 	r.HandleFunc("/admin/engines/service", ws.handleServiceTab).Methods("GET")
 	r.HandleFunc("/admin/engines/add", ws.handleEngineAdd).Methods("GET")

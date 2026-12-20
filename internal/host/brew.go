@@ -12,7 +12,7 @@ import (
 // An engine's version and updates, as Homebrew knows them. The service
 // commands are in service.go.
 
-// ErrNotBrew: Homebrew did not install the engine on this Mac.
+// ErrNotBrew means that Homebrew did not install the engine on this Mac.
 var ErrNotBrew = errors.New("not installed with Homebrew")
 
 const (

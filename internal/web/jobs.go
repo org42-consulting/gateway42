@@ -15,6 +15,9 @@ import (
 // not answered by then, the action answers at once and a job watches the
 // start in the background; the header and the dashboard say how it goes.
 
+// verbUpdate is the job that updates an engine through Homebrew.
+const verbUpdate = "update"
+
 // serviceJob is a service action that outlives its request.
 type serviceJob struct {
 	Verb, Model, Previous string // Model and Previous: a model switch (Task 8)

@@ -780,7 +780,26 @@
             <button type="button" class="btn btn-outline btn-small" data-cact="clear-stats" data-confirm="Reset the Overview's averages?">Clear live stats</button>
         </div>
         <p class="text-hint wraps cfg-note">Reload rescans oMLX's model folders. Clearing live stats zeroes the request and token counters behind the Overview's averages.</p>
+        <div id="engine-updates" class="cfg-updates" aria-live="polite"><p class="text-hint">Asking Homebrew about updates…</p></div>
     </section>
+</div>
+{{end}}
+
+{{/* The Maintenance card's updates block. It loads after the cards, since
+     Homebrew takes a second to answer; data-busy makes the script look again. */}}
+{{define "engine-updates"}}
+<div{{if .Busy}} data-busy{{end}}>
+    <h3 class="cfg-updates-h">Updates</h3>
+    <p class="cfg-updates-line">{{.Line}}</p>
+    {{with .Failed}}<p class="text-hint wraps">{{.}}</p>{{end}}
+    {{with .Blocked}}<p class="text-hint wraps">{{.}}</p>{{end}}
+    {{if .Controls}}
+    <div class="flex-row cfg-updates-row">
+        <label class="cfg-updates-daily" for="upd-daily"><input type="checkbox" role="switch" class="os-switch" id="upd-daily"{{if .Daily}} checked{{end}}> Check for updates daily</label>
+        <button type="button" class="btn btn-outline btn-small" data-cact="update-check"{{if .Busy}} disabled{{end}}>Check now</button>
+    </div>
+    <p class="text-hint wraps cfg-note">Checks through Homebrew, which needs internet. Nothing is installed until you ask for it.</p>
+    {{end}}
 </div>
 {{end}}
 
@@ -1330,6 +1349,7 @@
             root.removeAttribute('aria-busy');
             if (!neu) { finding = false; restoreOpen(); links(); }
             goAsked();
+            loadUpdates();
             if (note) say(card, note);
         } catch (e) {
             if (keep && Object.keys(changes()).length > 0) {
@@ -1349,6 +1369,38 @@
         f.textContent = text || '';
         f.classList.toggle('is-error', !!bad);
         if (!here) f.scrollIntoView({ block: 'nearest' });
+    }
+    // loadUpdates fills the Maintenance card's updates block, and looks again
+    // while a check or an update runs. It never touches the other cards.
+    let updTimer = 0;
+    async function loadUpdates() {
+        clearTimeout(updTimer);
+        let again = 0;
+        try {
+            const resp = await fetch('/admin/engines/' + id + '/updates');
+            if (resp.status === 401) { location.href = '/'; return; }
+            if (!resp.ok) throw new Error(resp.status);
+            const html = await resp.text();
+            const box = document.getElementById('engine-updates');
+            if (!box) return;
+            if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+            if (box.querySelector('[data-busy]')) again = 3000;
+        } catch (e) {
+            const box = document.getElementById('engine-updates');
+            if (box) { box.textContent = 'Could not reach the gateway — retrying…'; box.dataset.html = ''; }
+            again = 5000;
+        }
+        clearTimeout(updTimer);
+        if (again) updTimer = setTimeout(loadUpdates, again);
+    }
+    // updateAction posts one of the block's actions and shows the block anew.
+    async function updateAction(path, fields) {
+        const res = await post(path, fields, '/updates');
+        if (!res) return;
+        say('maintenance', res.ok ? '' : res.message, !res.ok);
+        const box = document.getElementById('engine-updates');
+        if (box) box.dataset.html = '';
+        await loadUpdates();
     }
     async function post(path, fields, base) {
         const body = new FormData();
@@ -1422,7 +1474,10 @@
         if (e.target.id === 'os-find') { find(e.target.value); return; }
         count();
     });
-    root.addEventListener('change', function (e) { if (e.target.id !== 'os-find') count(); });
+    root.addEventListener('change', function (e) {
+        if (e.target.id === 'upd-daily') { updateAction('/daily', { on: e.target.checked }); return; }
+        if (e.target.id !== 'os-find') count();
+    });
     // toggle does not bubble: listen while it goes down.
     root.addEventListener('toggle', function (e) { if (e.target.matches('details.os-sec')) storeOpen(); }, true);
     root.addEventListener('click', function (e) {
@@ -1473,6 +1528,7 @@
         case 'norestore': btn.closest('tr').hidden = true; return;
         case 'restore': r = await post('/snapshots/' + sid + '/restore', {}); break;
         case 'snapdelete': if (!armed(btn)) return; r = await post('/snapshots/' + sid + '/delete', {}); break;
+        case 'update-check': btn.disabled = true; await updateAction('/check', {}); return;
         case 'reload': r = await post('/reload', {}); break;
         case 'clear-stats': if (!armed(btn)) return; r = await post('/clear-stats', {}); break;
         case 'clear-ssd-cache': {

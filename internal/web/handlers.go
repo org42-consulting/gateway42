@@ -566,6 +566,7 @@ func (ws *Server) handleRemoveEngine(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, engineSettingsPage(editID), http.StatusFound)
 		return
 	}
+	ws.forgetUpdate(editID)
 	slog.Info("Engine removed", "id", editID)
 	ws.addFlash(w, r, "success", "Engine removed")
 	// A remove form may name the engine the page was showing ("selected"):

@@ -4427,3 +4427,30 @@ label.search-label {
 .logs-card .hl-log-main .pagination {
     margin-top: 12px;
 }
+
+/* ── Engine updates (Maintenance card) ── */
+.cfg-updates {
+    margin-top: 20px;
+}
+
+.cfg-updates-h {
+    margin: 0 0 6px;
+    font-size: .9375rem;
+}
+
+.cfg-updates-line {
+    margin: 0 0 8px;
+}
+
+.cfg-updates-row {
+    align-items: center;
+    gap: 20px;
+    margin-top: 12px;
+}
+
+.cfg-updates-daily {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+}
