@@ -107,10 +107,13 @@ func (ws *Server) upgrade(id int, a *engine.OpenAICompatAdapter, spec host.Servi
 	if svc.Unread {
 		return false, "Nothing was updated: brew or launchctl did not answer, so gateway42 cannot tell how " + spec.Name + " is run on this Mac. Try again."
 	}
-	if err := host.BrewUpgrade(ctx, ws.runner, spec); err != nil {
-		return false, "The update failed; " + spec.Name + " was not restarted. Homebrew said: " + err.Error()
-	}
+	// What is installed decides, not the exit code: Homebrew also fails when
+	// the new version is in place but a later step went wrong.
+	buildErr := host.BrewUpgrade(ctx, ws.runner, spec)
 	p, err := host.BrewInfo(ctx, ws.runner, spec)
+	if buildErr != nil && (err != nil || p.Installed == from) {
+		return false, "The update failed; " + spec.Name + " was not restarted. Homebrew said: " + buildErr.Error()
+	}
 	if err != nil {
 		return false, "Homebrew finished, but did not say which version is installed now. " + spec.Name + " was not restarted."
 	}
@@ -118,6 +121,10 @@ func (ws *Server) upgrade(id int, a *engine.OpenAICompatAdapter, spec host.Servi
 		return false, "Homebrew finished, but " + spec.Name + " is still " + from + "."
 	}
 	ws.saveUpdate(id, func(u *engineUpdate) { u.Installed, u.Available, u.Err = p.Installed, "", "" })
+	if buildErr != nil {
+		return false, p.Installed + " is installed, but Homebrew reported a problem. " + spec.Name + " was not restarted and will use " +
+			p.Installed + " at its next start. Homebrew said: " + buildErr.Error()
+	}
 
 	done := "Updated to " + p.Installed
 	sup := svc.Active()
@@ -127,13 +134,19 @@ func (ws *Server) upgrade(id int, a *engine.OpenAICompatAdapter, spec host.Servi
 	case sup == nil || !sup.Loaded:
 		return true, done + ". " + spec.Name + " was stopped and stays stopped."
 	}
-	if ws.monitor != nil {
-		now := time.Now()
-		ws.monitor.RecordStarting(id, now, now.Add(ws.svcWait+90*time.Second))
+	starting := func() {
+		if ws.monitor != nil {
+			now := time.Now()
+			ws.monitor.RecordStarting(id, now, now.Add(ws.svcWait+90*time.Second))
+		}
 	}
+	starting()
 	if err := host.RunCommands(ctx, ws.runner, host.Commands(sup, "restart", svc.BrewPath, host.GUIDomain())); err != nil {
 		return false, done + ", but the restart failed: " + err.Error()
 	}
+	// Again: the monitor forgets a start once the engine answers, and the old
+	// process may have answered while the command ran.
+	starting()
 	if waitHealth(ctx, a, true, ws.svcWait, ws.svcTick) != nil {
 		return false, done + ", but " + spec.Name + " did not answer after the restart. Its log says why."
 	}

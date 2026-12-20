@@ -253,3 +253,84 @@ func TestUpgradeGuarded(t *testing.T) {
 		t.Errorf("without an admin session: %d, want 401", rec.Code)
 	}
 }
+
+// Homebrew also fails when the new version is in place but a later step, such
+// as the formula's post-install, went wrong.
+func TestUpgradeInstalledDespiteError(t *testing.T) {
+	b := sim()
+	b.failBuild, b.installAnyway = "Error: post-install step failed", true
+	ws, r, _ := brewSetup(t, b)
+	j, card := upgrade(t, ws, r)
+	const want = "0.8.8 is installed, but Homebrew reported a problem. oMLX was not restarted and will use 0.8.8 at its next start. Homebrew said: Error: post-install step failed"
+	if j.State != "failed" || !strings.Contains(card, want) || strings.Contains(card, "The update failed") {
+		t.Errorf("job %+v, card %s", j, card)
+	}
+	if u := mustUpdate(t, ws, 1); u.Installed != "0.8.8" || u.Available != "" {
+		t.Errorf("stored %+v, want the version that is installed", u)
+	}
+	if b.count("services restart") != 0 {
+		t.Error("restarted into a version Homebrew had a problem with")
+	}
+}
+
+// The old process may still answer a check while the restart command runs.
+// The slow start after it is the admin's, not an outage.
+func TestUpgradeRestartIsNotAnOutage(t *testing.T) {
+	b := sim()
+	ws, r, up := brewSetup(t, b)
+	ws.monitor = monitor.New(monitor.Options{Store: st, Interval: time.Second, Sources: monitor.Sources{
+		Engines: func() []engine.Config {
+			return []engine.Config{{ID: 1, Name: "studio", Type: engine.TypeOMLX, BaseURL: "http://127.0.0.1:1"}}
+		},
+		ReadEngine: func(context.Context, engine.Config) monitor.EngineReading {
+			if up.Load() {
+				return monitor.EngineReading{State: "running"}
+			}
+			return monitor.EngineReading{State: "down"}
+		},
+	}})
+	b.onRestart = func() {
+		ws.monitor.Tick(context.Background())
+		up.Store(false)
+	}
+	offered(t, ws)
+	if c := installCode(t, r); c != http.StatusAccepted {
+		t.Fatalf("install: %d", c)
+	}
+	for end := time.Now().Add(2 * time.Second); up.Load() && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // the command is over; the job waits for an answer
+	for range 3 {
+		ws.monitor.Tick(t.Context())
+	}
+	for _, e := range ws.monitor.Latest().Open {
+		if e.Key == "engine-down" {
+			t.Errorf("a planned restart raised %+v", e)
+		}
+	}
+	up.Store(true)
+	waitIdle(t, ws)
+}
+
+// The page looks every 3 seconds; that must not start Homebrew beside a build.
+func TestCardDoesNotAskHomebrewDuringBuild(t *testing.T) {
+	b := sim()
+	b.hold = make(chan struct{})
+	ws, r, _ := brewSetup(t, b)
+	offered(t, ws)
+	if c := installCode(t, r); c != http.StatusAccepted {
+		t.Fatalf("install: %d", c)
+	}
+	for end := time.Now().Add(2 * time.Second); b.count(" upgrade ") == 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	before := b.count("")
+	if card := updatesCard(t, r); !strings.Contains(card, "Updating to 0.8.8") {
+		t.Errorf("card: %s", card)
+	}
+	if n := b.count("") - before; n != 0 {
+		t.Errorf("the card ran %d commands during the build, want none", n)
+	}
+	close(b.hold)
+}

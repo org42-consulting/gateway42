@@ -218,6 +218,19 @@ type UpdatesView struct {
 
 func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec) UpdatesView {
 	v := UpdatesView{EngineID: id, Name: spec.Name}
+	// An update first: the page looks every 3 seconds, and must not start
+	// Homebrew beside a build each time.
+	ws.svc.mu.Lock()
+	if j := ws.svc.jobs[id]; j != nil && j.State == "running" && j.Verb == verbUpdate {
+		v.Busy = true
+		v.Line = "Updating to " + j.Version + ", started " + j.Since.Format("15:04") + ". " + spec.Name + " keeps running until the restart."
+	}
+	ws.svc.mu.Unlock()
+	if v.Busy {
+		u, err := ws.loadUpdate(id)
+		v.Controls, v.Daily = err == nil, !u.Off
+		return v
+	}
 	p, err := host.BrewInfo(ctx, ws.runner, spec)
 	if errors.Is(err, host.ErrNotBrew) {
 		v.Line = spec.Name + " was not installed with Homebrew, so gateway42 cannot check it for updates."
@@ -232,16 +245,7 @@ func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec
 	v.Controls, v.Daily = true, !u.Off
 	ws.svc.mu.Lock()
 	v.Busy = ws.svc.checking == id
-	updating := ""
-	if j := ws.svc.jobs[id]; j != nil && j.State == "running" && j.Verb == verbUpdate {
-		v.Busy = true
-		updating = "Updating to " + j.Version + ", started " + j.Since.Format("15:04") + ". " + spec.Name + " keeps running until the restart."
-	}
 	ws.svc.mu.Unlock()
-	if updating != "" {
-		v.Line = updating
-		return v
-	}
 	v.Result, v.ResultOK = u.Result, u.ResultOK
 
 	now := time.Now()

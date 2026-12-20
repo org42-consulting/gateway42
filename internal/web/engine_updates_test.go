@@ -23,21 +23,22 @@ import (
 // brewSim is a Mac whose oMLX came from Homebrew: what is installed, what the
 // package lists offer, and what goes wrong. Every command is recorded.
 type brewSim struct {
-	mu        sync.Mutex
-	ran       []string
-	installed string // "" = not installed with Homebrew
-	latest    string
-	pinned    bool
-	disabled  bool
-	mute      bool // brew gives no answer
-	offline   bool // brew update fails
-	failBuild string
-	noop      bool          // the upgrade ends well and changes nothing
-	stopped   bool          // no service runs, nothing holds the port
-	foreign   bool          // a process no service started holds the port
-	agent     bool          // com.omlx.serve runs it, not brew services
-	hold      chan struct{} // brew update and brew upgrade wait for it
-	onRestart func()
+	mu            sync.Mutex
+	ran           []string
+	installed     string // "" = not installed with Homebrew
+	latest        string
+	pinned        bool
+	disabled      bool
+	mute          bool // brew gives no answer
+	offline       bool // brew update fails
+	failBuild     string
+	installAnyway bool          // a failed build left the new version in place
+	noop          bool          // the upgrade ends well and changes nothing
+	stopped       bool          // no service runs, nothing holds the port
+	foreign       bool          // a process no service started holds the port
+	agent         bool          // com.omlx.serve runs it, not brew services
+	hold          chan struct{} // brew update and brew upgrade wait for it
+	onRestart     func()
 }
 
 func exitCode(script string) error {
@@ -115,6 +116,9 @@ func (b *brewSim) Run(_ context.Context, name string, args ...string) ([]byte, e
 	case strings.HasSuffix(k, "brew update") && b.offline:
 		return []byte("fatal: unable to access GitHub.\n"), exitCode("exit 1")
 	case strings.Contains(k, " upgrade ") && b.failBuild != "":
+		if b.installAnyway {
+			b.installed = b.latest
+		}
 		return []byte(b.failBuild), exitCode("exit 1")
 	case strings.Contains(k, " upgrade ") && !b.noop:
 		b.installed = b.latest

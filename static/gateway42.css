@@ -4442,6 +4442,10 @@ label.search-label {
     margin: 0 0 8px;
 }
 
+.cfg-updates .btn + .cfg-note {
+    margin-top: 10px;
+}
+
 /* Homebrew's own output keeps its lines. */
 .cfg-updates-result {
     margin: 0 0 8px;
