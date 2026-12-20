@@ -44,27 +44,31 @@
     </div>
     <p id="svc-flash" class="models-flash eh-flash" role="status" aria-live="polite"></p>
     <div id="svc-confirm" class="svc-confirm" hidden></div>
-    <nav class="view-tabs" aria-label="Engine views">
-        {{if .Engine.HasTab "overview"}}<a href="/admin/engines?engine={{.Selected}}" class="view-tab"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>{{end}}
-        {{if .Engine.HasTab "models"}}<a href="/admin/engines/models?engine={{.Selected}}" class="view-tab"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>{{end}}
-        {{if .Engine.HasTab "usage"}}<a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>{{end}}
-        <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab"{{if eq .Tab "config"}} aria-current="page"{{end}}>Settings</a>
-        {{if .Engine.HasTab "service"}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
-    </nav>
+    <div class="eng-tabs-row">
+        <nav class="view-tabs" aria-label="Engine views">
+            {{if .Engine.HasTab "overview"}}<a href="/admin/engines?engine={{.Selected}}" class="view-tab"{{if eq .Tab "overview"}} aria-current="page"{{end}}>Overview</a>{{end}}
+            {{if .Engine.HasTab "models"}}<a href="/admin/engines/models?engine={{.Selected}}" class="view-tab"{{if eq .Tab "models"}} aria-current="page"{{end}}>Models</a>{{end}}
+            {{if .Engine.HasTab "usage"}}<a href="/admin/engines/usage?engine={{.Selected}}" class="view-tab"{{if eq .Tab "usage"}} aria-current="page"{{end}}>Usage</a>{{end}}
+            <a href="/admin/engines/config?engine={{.Selected}}" class="view-tab"{{if eq .Tab "config"}} aria-current="page"{{end}}>Settings</a>
+            {{if .Engine.HasTab "service"}}<a href="/admin/engines/service?engine={{.Selected}}" class="view-tab"{{if eq .Tab "service"}} aria-current="page"{{end}}>Host &amp; logs</a>{{end}}
+        </nav>
+        {{if eq .Tab "overview"}}
+        <div class="toolbar-row ov-toolbar">
+            <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
+            <select id="overview-refresh-interval" class="select-sm">
+                <option value="0">Off</option>
+                <option value="5000" selected>5s</option>
+                <option value="10000">10s</option>
+                <option value="30000">30s</option>
+                <option value="60000">60s</option>
+            </select>
+            <span id="overview-updated" class="text-hint" aria-live="polite"></span>
+        </div>
+        {{end}}
+    </div>
 </section>
 {{if eq .Tab "service"}}{{template "service-tab" .}}
 {{else if eq .Tab "overview"}}
-<div class="toolbar-row ov-toolbar">
-        <label class="inline" for="overview-refresh-interval">Auto-refresh:</label>
-        <select id="overview-refresh-interval" class="select-sm">
-            <option value="0">Off</option>
-            <option value="5000" selected>5s</option>
-            <option value="10000">10s</option>
-            <option value="30000">30s</option>
-            <option value="60000">60s</option>
-        </select>
-        <span id="overview-updated" class="text-hint" aria-live="polite"></span>
-</div>
 <div id="engine-overview" data-engine-id="{{.Selected}}">
     {{with .Overview}}{{template "engine-overview" .}}{{end}}
 </div>

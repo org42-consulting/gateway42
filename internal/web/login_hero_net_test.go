@@ -29,33 +29,20 @@ func TestLoginPageHasHeroNet(t *testing.T) {
 	assertHeroNetEmbedded(t)
 }
 
-// The dashboard carries the same animation as the login page, in the lower
-// right of the screen. hero-net.js sizes the canvas to its parent and centres
-// the network low and right within it, so the parent must be the fixed,
-// screen-sized .hero-backdrop — outside .app-shell, not inside the header.
-func TestDashboardHasHeroNet(t *testing.T) {
+// The animation belongs to the login page only: the dashboard must neither
+// draw the canvas nor load the script.
+func TestDashboardHasNoHeroNet(t *testing.T) {
 	initTemplates()
 	var sb strings.Builder
 	data := DashboardData{BaseData: BaseData{CurrentPath: "/admin/panel"}}
 	if err := tmpls["dashboard"].ExecuteTemplate(&sb, "base.html", data); err != nil {
 		t.Fatalf("render dashboard: %v", err)
 	}
-	out := sb.String()
-	backdrop := strings.Index(out, `<div class="hero-backdrop" aria-hidden="true"><canvas class="hero-net" id="heroNet"></canvas></div>`)
-	shell := strings.Index(out, `class="app-shell"`)
-	if backdrop < 0 {
-		t.Fatal("dashboard missing the heroNet canvas as the only child of .hero-backdrop")
+	for _, gone := range []string{"heroNet", "hero-net", "hero-backdrop"} {
+		if strings.Contains(sb.String(), gone) {
+			t.Errorf("dashboard still contains %q", gone)
+		}
 	}
-	if shell < 0 || backdrop > shell {
-		t.Error(".hero-backdrop must come before .app-shell, directly in body")
-	}
-	if strings.Count(out, `id="heroNet"`) != 1 {
-		t.Error("dashboard must have exactly one heroNet canvas")
-	}
-	if !strings.Contains(out, `src="/static/js/hero-net.js"`) {
-		t.Error("dashboard does not load hero-net.js")
-	}
-	assertHeroNetEmbedded(t)
 }
 
 func assertHeroNetEmbedded(t *testing.T) {

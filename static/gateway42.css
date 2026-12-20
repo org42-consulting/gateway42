@@ -1236,19 +1236,6 @@ body.login-page {
     margin: 8px 0 28px;
 }
 
-/* The dashboard's hero-net animation (dashboard.html "backdrop" block): a
-   fixed, screen-sized layer, so the script centres the network in the lower
-   right of the screen as on the login page, and it stays put while the page
-   scrolls. The canvas inside is the site's .hero-net (absolute, inset 0,
-   20% opacity, hidden below 920px). Layers: body::before's colour fields
-   (-1), this (0), the page (1). */
-.hero-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-}
-
 .app-shell {
     position: relative;
     z-index: 1;
@@ -1312,12 +1299,11 @@ html {
     flex-direction: column;
     gap: 6px;
     padding: 22px 24px;
-    border-radius: var(--shape-md);
+    border-radius: var(--shape-lg);
     min-width: 0;
     container-type: inline-size;
     background: var(--md-surface-container-highest);
-    /*
-    */
+    box-shadow: var(--md-elevation);
 }
 
 .kpi-label {
@@ -2383,7 +2369,7 @@ label.search-label {
 
 .eng-chip[aria-current] {
     border-color: transparent;
-    background: var(--md-primary-container);
+    background: var(--md-tertiary-container);
     color: var(--md-on-primary-container);
 }
 
@@ -2457,7 +2443,8 @@ label.search-label {
     padding: 0;
     margin-bottom: 16px;
     overflow: hidden;
-    background: var(--md-surface-container-highest); /* as the dashboard's key figures */
+    background: none;
+    box-shadow: none;
     color: var(--md-on-surface);
 }
 
@@ -2727,9 +2714,37 @@ label.search-label {
     display: none;
 }
 
+/* The tabs with Overview's auto-refresh at the end of the same row. The row
+   draws the line above both; on a narrow screen the refresh goes below. */
+.eng-tabs-row {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid color-mix(in srgb, var(--md-on-surface) 18%, transparent);
+}
+
+.eng-tabs-row .view-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-top: 0;
+}
+
 .ov-toolbar {
-    justify-content: flex-end;
-    margin-bottom: 16px;
+    flex: none;
+    padding-right: 28px;
+}
+
+@media (max-width: 760px) {
+    .eng-tabs-row {
+        flex-wrap: wrap;
+    }
+
+    .eng-tabs-row .view-tabs {
+        flex-basis: 100%;
+    }
+
+    .ov-toolbar {
+        padding: 8px 28px;
+    }
 }
 
 /* ── Host & logs tab: the supervisor above the log ── */
