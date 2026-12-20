@@ -10,8 +10,8 @@ import (
 )
 
 // fakeRunner answers commands from a table keyed by the joined command line,
-// or fails them with the error in fail; anything else fails like a missing
-// tool. Only the tools in path are installed, and no file exists. Run calls
+// or fails them with the error in fail (with both, it fails having said
+// something); anything else fails like a missing tool. Only the tools in path are installed, and no file exists. Run calls
 // are recorded.
 type fakeRunner struct {
 	path  []string
@@ -34,7 +34,7 @@ func (f *fakeRunner) Output(_ context.Context, name string, args ...string) ([]b
 	k := strings.Join(append([]string{name}, args...), " ")
 	f.asked = append(f.asked, k)
 	if o, ok := f.out[k]; ok {
-		return []byte(o), nil
+		return []byte(o), f.fail[k]
 	}
 	if err, ok := f.fail[k]; ok {
 		return nil, err
@@ -43,8 +43,9 @@ func (f *fakeRunner) Output(_ context.Context, name string, args ...string) ([]b
 }
 
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
-	f.ran = append(f.ran, strings.Join(append([]string{name}, args...), " "))
-	return nil, nil
+	k := strings.Join(append([]string{name}, args...), " ")
+	f.ran = append(f.ran, k)
+	return []byte(f.out[k]), f.fail[k]
 }
 
 func TestProbeBrew(t *testing.T) {
