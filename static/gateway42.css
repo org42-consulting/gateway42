@@ -4442,6 +4442,17 @@ label.search-label {
     margin: 0 0 8px;
 }
 
+/* Homebrew's own output keeps its lines. */
+.cfg-updates-result {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cfg-updates-result.is-error {
+    color: var(--md-error);
+}
+
 .cfg-updates-row {
     align-items: center;
     gap: 20px;

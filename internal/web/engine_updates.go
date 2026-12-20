@@ -38,6 +38,9 @@ type engineUpdate struct {
 	Installed string    `json:"installed,omitempty"`
 	Available string    `json:"available,omitempty"` // "" = up to date at CheckedAt
 	Err       string    `json:"err,omitempty"`       // why the last attempt failed
+	// Result is how the last update ended, shown until the next good check.
+	Result   string `json:"result,omitempty"`
+	ResultOK bool   `json:"result_ok,omitempty"`
 }
 
 func updateKey(id int) string { return "engine_update:" + strconv.Itoa(id) }
@@ -149,6 +152,7 @@ func (ws *Server) runCheck(ctx context.Context, id int, spec host.ServiceSpec, n
 			return
 		}
 		u.CheckedAt, u.Installed, u.Available, u.Err = now, p.Installed, p.Available, ""
+		u.Result, u.ResultOK = "", false
 	})
 }
 
@@ -206,7 +210,10 @@ type UpdatesView struct {
 	Offered  string // the version the card offers; "" = none
 	Controls bool   // the switch and Check now
 	Daily    bool
-	Busy     bool // a check runs: the page looks again soon
+	Busy     bool // a check or an update runs: the page looks again soon
+	Update   bool // the Update button
+	Result   string
+	ResultOK bool
 }
 
 func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec) UpdatesView {
@@ -225,7 +232,17 @@ func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec
 	v.Controls, v.Daily = true, !u.Off
 	ws.svc.mu.Lock()
 	v.Busy = ws.svc.checking == id
+	updating := ""
+	if j := ws.svc.jobs[id]; j != nil && j.State == "running" && j.Verb == verbUpdate {
+		v.Busy = true
+		updating = "Updating to " + j.Version + ", started " + j.Since.Format("15:04") + ". " + spec.Name + " keeps running until the restart."
+	}
 	ws.svc.mu.Unlock()
+	if updating != "" {
+		v.Line = updating
+		return v
+	}
+	v.Result, v.ResultOK = u.Result, u.ResultOK
 
 	now := time.Now()
 	have := spec.Name + " " + p.Installed
@@ -237,10 +254,11 @@ func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec
 		v.Line = have + " · checking…"
 	case u.CheckedAt.IsZero():
 		v.Line = have + " · not checked yet"
-	case u.Available != "" && u.Available != p.Installed && u.Installed == p.Installed:
+	case offeredVersion(u, p) != "":
 		v.Offered = u.Available
 		v.Line = have + " → " + u.Available + " available" + checked
 		v.Blocked = blockedReason(p)
+		v.Update = v.Blocked == ""
 	case u.Installed == p.Installed || u.Available == p.Installed:
 		v.Line = have + " · up to date" + checked
 	default: // installed outside gateway42, at a version no check saw

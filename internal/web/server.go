@@ -231,6 +231,7 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/config/{act:reload|clear-stats|clear-ssd-cache}", ws.handleConfigAction).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates", ws.handleUpdates).Methods("GET")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates/check", ws.handleUpdateCheck).Methods("POST")
+	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates/install", ws.handleUpdateInstall).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/updates/daily", ws.handleUpdateDaily).Methods("POST")
 	r.HandleFunc("/admin/engines/{id:[0-9]+}/subkeys", ws.handleCreateSubKey).Methods("POST")
 	r.HandleFunc("/admin/engines/service", ws.handleServiceTab).Methods("GET")
