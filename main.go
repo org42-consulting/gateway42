@@ -313,6 +313,12 @@ func main() {
 		defer close(monDone)
 		mon.Run(monCtx)
 	}()
+	// The daily look for engine updates ends with the monitor.
+	updDone := make(chan struct{})
+	go func() {
+		defer close(updDone)
+		webSrv.RunUpdateChecks(monCtx)
+	}()
 
 	// Router
 	router := setupRouter(apiSrv, webSrv, cfg.MetricsToken)
@@ -354,6 +360,9 @@ func main() {
 		monCancel()
 		if !waitAtMost(monDone, 5*time.Second) {
 			slog.Warn("monitor: the last check did not stop in time")
+		}
+		if !waitAtMost(updDone, 5*time.Second) {
+			slog.Warn("engine updates: the last check did not stop in time")
 		}
 		// Stop log writers and wait for them to drain in-flight batches.
 		writersCancel()

@@ -15,9 +15,13 @@ import (
 // not answered by then, the action answers at once and a job watches the
 // start in the background; the header and the dashboard say how it goes.
 
+// verbUpdate is the job that updates an engine through Homebrew.
+const verbUpdate = "update"
+
 // serviceJob is a service action that outlives its request.
 type serviceJob struct {
 	Verb, Model, Previous string // Model and Previous: a model switch (Task 8)
+	Version               string // what an update installs
 	Since                 time.Time
 	State                 string // "running", "done" or "failed"
 	Message               string
@@ -30,6 +34,9 @@ const jobShown = time.Minute
 
 // busy is what another action on the engine answers while job runs.
 func (j *serviceJob) busy(spec host.ServiceSpec) string {
+	if j.Verb == verbUpdate {
+		return spec.Name + " is still updating"
+	}
 	if j.Model != "" {
 		return spec.Name + " is still switching to " + j.Model
 	}
