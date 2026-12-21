@@ -31,6 +31,9 @@
         <path d="M10.5 11.5c-1 0-1.5.5-1.5 1.25S8.5 14 8 14c.5 0 1 .5 1 1.25s.5 1.25 1.5 1.25"/>
         <path d="M13.5 11.5c1 0 1.5.5 1.5 1.25S15.5 14 16 14c-.5 0-1 .5-1 1.25s-.5 1.25-1.5 1.25"/>
     </symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24">
+        <rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/>
+    </symbol>
     <symbol id="i-file-table" viewBox="0 0 24 24">
         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>
         <path d="M8.5 11.5h7v6h-7zM8.5 14.5h7M12 11.5v6"/>
@@ -100,6 +103,8 @@
                         </form>
                         <a href="/admin/opencode-config/{{.ID}}" class="btn btn-small btn-icon{{if not .HasStoredKey}} btn-icon-muted{{end}}" aria-label="OpenCode config for {{.Name}}"
                            title="{{if .HasStoredKey}}OpenCode config: download opencode.json with this client's API key and every model the engines serve{{else}}OpenCode config: this key was issued before Gateway42 kept keys, so issue a new API key first{{end}}"><svg aria-hidden="true"><use href="#i-file-code"/></svg></a>
+                        <a href="/admin/desktop-config/{{.ID}}" class="btn btn-small btn-icon{{if not .HasStoredKey}} btn-icon-muted{{end}}" aria-label="Claude Desktop config for {{.Name}}"
+                           title="{{if .HasStoredKey}}Claude Desktop (3P) config: download the JSON to import in Developer → Configure Third-Party Inference…{{else}}Claude Desktop config: this key was issued before Gateway42 kept keys, so issue a new API key first{{end}}"><svg aria-hidden="true"><use href="#i-desktop"/></svg></a>
                         <a href="/export/{{.ID}}" class="btn btn-small btn-icon" aria-label="Export CSV for {{.Name}}" title="Export CSV: download this client's prompts and responses"><svg aria-hidden="true"><use href="#i-file-table"/></svg></a>
                         <a href="/confirm-delete/{{.ID}}" class="btn btn-small btn-icon btn-danger" aria-label="Delete {{.Name}}" title="Delete client"><svg aria-hidden="true"><use href="#i-trash"/></svg></a>
                     </div>
@@ -149,6 +154,7 @@
         {{end}}
     </ul>
     <p class="section-desc">Claude Code and the Anthropic SDKs: set <code>ANTHROPIC_BASE_URL</code> to <code>{{$base}}</code> and <code>ANTHROPIC_AUTH_TOKEN</code> to the client's API key. Full details on the <a href="/admin/help">Help</a> page.</p>
+    <p class="section-desc">Claude Desktop on 3P: download the config for a client from its row (the desktop icon), then load it with <strong>Import configuration…</strong> under Developer → Configure Third-Party Inference…</p>
 </div>
 {{end}}
 </div>

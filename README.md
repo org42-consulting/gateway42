@@ -548,6 +548,14 @@ auth scheme works) and list the local model IDs in `inferenceModels`. Model auto
 shows Claude model IDs, so local models must be listed explicitly; set `behavesAs` on an entry to
 choose the context window the app assumes.
 
+The Clients page generates that configuration for you: the desktop-icon action on a client's row
+downloads a JSON config for that client — `inferenceProvider: gateway`, the gateway's address,
+the client's own API key, and an `inferenceModels` list mapping every engine model to a Claude
+model (the tier oMLX labels a model with wins; failing that, a model with a ≥200K context window
+maps to `claude-sonnet-5`, smaller ones to `claude-haiku-5`). The user loads it in Claude Desktop
+with **Developer → Configure Third-Party Inference… → Import configuration…** (the same JSON the
+configuration window exports).
+
 ### Parameters
 
 Every engine speaks the OpenAI API, so the body is forwarded through an allow-list that

@@ -112,6 +112,15 @@
                 Downloads all AI interaction log entries for this user as a CSV file. This export is also
                 required before the user can be deleted.
             </td></tr>
+            <tr><td>OpenCode config</td><td>
+                Downloads an <code>opencode.json</code> with this client's API key and every model the
+                engines serve. <em>More under <a class="link" href="#help-connect">Connecting clients</a>.</em>
+            </td></tr>
+            <tr><td>Claude Desktop config</td><td>
+                Downloads the JSON configuration for Claude Desktop on 3P. <em>More under
+                <a class="link" href="#help-connect">Connecting clients</a>.</em>
+                (A key issued before Gateway42 kept keys needs a new key first.)
+            </td></tr>
             <tr><td>Delete</td><td>
                 Permanently removes the user and all their log entries. You must export the user's CSV first.
                 A confirmation page is shown before the deletion is committed.
@@ -124,6 +133,68 @@
         Enter a client name and click <em>Register Client</em>. A unique API key is generated automatically
         and displayed on the next page. The user starts in <strong>DISABLED</strong> status — activate them
         manually once you have shared their API key securely.
+    </p>
+</div>
+
+<!-- Connecting clients: how each kind of client is pointed at the gateway -->
+<div class="card help-section" id="help-connect">
+    <h2>Connecting clients</h2>
+    <p>
+        Every client authenticates with its own API key from the <strong>Clients</strong> page. The
+        <em>How clients connect</em> card there lists the gateway's addresses on this machine's
+        network. What follows is how to configure each kind of client, and the one-click config files
+        each client's row on the Clients page can generate.
+    </p>
+
+    <h3>OpenCode</h3>
+    <p>
+        Click the <strong>OpenCode config</strong> icon on the client's row to download an
+        <code>opencode.json</code>: this gateway as OpenCode's only provider, with the client's own
+        API key, every model the reachable engines serve, and the first model as the default.
+        The user drops the file into their OpenCode project (<code>~/.config/opencode/</code> for a
+        machine-wide install, or the project directory) — no further setup.
+    </p>
+
+    <h3>Claude Desktop (3P)</h3>
+    <p>
+        Click the <strong>Claude Desktop config</strong> icon on the client's row to download the
+        JSON configuration for Claude Desktop running in third-party mode: the gateway as the
+        inference provider, the client's own API key, and an <code>inferenceModels</code> list.
+        Local model IDs are not Claude-recognizable, so the picker would fill itself from nothing —
+        the config maps every engine model to a Claude model with <code>behavesAs</code>, which is
+        what gives each one its effort controls and context window. An engine that labels a model
+        with the Claude tier it stands in for (oMLX does for its Claude Desktop aliases) wins;
+        failing that, a model with a 200K-or-larger context window is treated as a
+        <code>claude-sonnet-5</code> and a smaller one as a <code>claude-haiku-5</code>.
+    </p>
+    <p>
+        The user opens Claude Desktop, chooses third-party mode at the login screen if asked, and
+        loads the file with <strong>Developer → Configure Third-Party Inference… → Import
+        configuration…</strong>, then restarts the app. For a fleet, the same keys can go out as an
+        MDM profile instead; <a class="link" href="https://claude.com/docs/third-party/claude-desktop/gateway" target="_blank" rel="noopener">Anthropic's gateway guide</a>
+        covers both.
+    </p>
+
+    <h3>Claude Code, Cowork and the Anthropic SDKs</h3>
+    <p>
+        No file needed: point the client at the gateway with two environment variables —
+        <code>ANTHROPIC_BASE_URL</code> to the address on the <em>How clients connect</em> card
+        (no path) and <code>ANTHROPIC_AUTH_TOKEN</code> to the client's API key. The gateway speaks
+        the Anthropic Messages API on <code>/v1/messages</code>, with streaming, tool use and
+        prompt caching.
+    </p>
+
+    <h3>Any other OpenAI-compatible client</h3>
+    <p>
+        Set the base URL to the address from the <em>How clients connect</em> card plus
+        <code>/v1</code>, and the client's API key as the Bearer token. Anything built for the
+        OpenAI API works unmodified.
+    </p>
+
+    <p class="section-desc">
+        A config file embeds the client's API key, so it needs a key Gateway42 stores: one issued
+        before the gateway kept keys cannot be exported — click <em>New API Key</em> on the row
+        first. Reissuing the key revokes it at once, so regenerate the config file afterwards.
     </p>
 </div>
 
