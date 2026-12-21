@@ -43,7 +43,15 @@ type engineUpdate struct {
 	ResultOK bool   `json:"result_ok,omitempty"`
 }
 
-func updateKey(id int) string { return "engine_update:" + strconv.Itoa(id) }
+// updateKey is the settings key of engine id, or of its helper with that
+// formula ("" = the engine itself).
+func updateKey(id int, helper string) string {
+	k := "engine_update:" + strconv.Itoa(id)
+	if helper != "" {
+		k += ":" + helper
+	}
+	return k
+}
 
 // checkDue reports whether the daily check should run. A last attempt in the
 // future means that the clock was set back: that is due too.
@@ -52,9 +60,12 @@ func checkDue(u engineUpdate, now time.Time) bool {
 	return !u.Off && (since >= updateEvery || since < 0)
 }
 
-func (ws *Server) loadUpdate(id int) (engineUpdate, error) {
+// loadUpdate is what is stored for the engine itself.
+func (ws *Server) loadUpdate(id int) (engineUpdate, error) { return ws.loadUpdateOf(id, "") }
+
+func (ws *Server) loadUpdateOf(id int, helper string) (engineUpdate, error) {
 	var u engineUpdate
-	raw, ok, err := ws.store.Setting(updateKey(id))
+	raw, ok, err := ws.store.Setting(updateKey(id, helper))
 	if err != nil || !ok || raw == "" {
 		return u, err
 	}
@@ -62,11 +73,15 @@ func (ws *Server) loadUpdate(id int) (engineUpdate, error) {
 	return u, err
 }
 
-// editUpdate changes what is stored for engine id.
+// editUpdate changes what is stored for the engine itself.
 func (ws *Server) editUpdate(id int, fn func(*engineUpdate)) error {
+	return ws.editUpdateOf(id, "", fn)
+}
+
+func (ws *Server) editUpdateOf(id int, helper string, fn func(*engineUpdate)) error {
 	ws.updMu.Lock()
 	defer ws.updMu.Unlock()
-	u, err := ws.loadUpdate(id)
+	u, err := ws.loadUpdateOf(id, helper)
 	if err != nil {
 		return err
 	}
@@ -75,27 +90,37 @@ func (ws *Server) editUpdate(id int, fn func(*engineUpdate)) error {
 	if err != nil {
 		return err
 	}
-	return ws.store.SetSetting(updateKey(id), string(raw))
+	return ws.store.SetSetting(updateKey(id, helper), string(raw))
 }
 
-// forgetUpdate drops what is stored for a removed engine: its id may be used
-// again.
+// forgetUpdate drops what is stored for a removed engine and its helpers: its
+// id may be used again.
 func (ws *Server) forgetUpdate(id int) {
 	ws.updMu.Lock()
 	defer ws.updMu.Unlock()
-	if err := ws.store.SetSetting(updateKey(id), ""); err != nil {
-		slog.Error("engine updates: forget", "engine", id, "err", err)
+	helpers := []string{""}
+	for _, k := range engine.Kinds() {
+		if k.Service != nil {
+			for _, h := range k.Service.Helpers {
+				helpers = append(helpers, h.BrewFormula)
+			}
+		}
+	}
+	for _, h := range helpers {
+		if err := ws.store.SetSetting(updateKey(id, h), ""); err != nil {
+			slog.Error("engine updates: forget", "engine", id, "helper", h, "err", err)
+		}
 	}
 }
 
-// saveUpdate is editUpdate for background work: it leaves an engine alone
+// saveUpdate is editUpdateOf for background work: it leaves an engine alone
 // that was removed meanwhile, and logs a failure.
-func (ws *Server) saveUpdate(id int, fn func(*engineUpdate)) {
+func (ws *Server) saveUpdate(id int, helper string, fn func(*engineUpdate)) {
 	if ws.engineAdapter(id) == nil {
 		return
 	}
-	if err := ws.editUpdate(id, fn); err != nil {
-		slog.Error("engine updates: save", "engine", id, "err", err)
+	if err := ws.editUpdateOf(id, helper, fn); err != nil {
+		slog.Error("engine updates: save", "engine", id, "helper", helper, "err", err)
 	}
 }
 
@@ -137,15 +162,30 @@ func (ws *Server) startCheck(id int, spec host.ServiceSpec) bool {
 	return true
 }
 
-// runCheck asks Homebrew and stores the answer as of now. An engine Homebrew
-// did not install has nothing to store, nor has a check cut off by a shutdown.
+// runCheck asks Homebrew about engine id and its helpers. The lists are
+// fetched once, for the engine; when that fails there is nothing new to read
+// for the helpers.
 func (ws *Server) runCheck(ctx context.Context, id int, spec host.ServiceSpec, now time.Time) {
 	p, err := host.CheckBrewUpdate(ctx, ws.runner, spec)
+	ws.keepCheck(ctx, id, "", spec, p, err, now)
+	if err != nil {
+		return
+	}
+	for _, h := range spec.Helpers {
+		p, err := host.ReadBrewUpdate(ctx, ws.runner, h)
+		ws.keepCheck(ctx, id, h.BrewFormula, h, p, err, now)
+	}
+}
+
+// keepCheck stores Homebrew's answer about one package as of now. One that
+// Homebrew did not install has nothing to store, nor has a check cut off by a
+// shutdown.
+func (ws *Server) keepCheck(ctx context.Context, id int, helper string, spec host.ServiceSpec, p host.BrewPackage, err error, now time.Time) {
 	if errors.Is(err, host.ErrNotBrew) || errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	slog.Info("engine update check", "engine", id, "kind", spec.Name, "installed", p.Installed, "available", p.Available, "err", err)
-	ws.saveUpdate(id, func(u *engineUpdate) {
+	ws.saveUpdate(id, helper, func(u *engineUpdate) {
 		u.TriedAt = now
 		if err != nil {
 			u.Err = shortReason(err)
@@ -203,27 +243,38 @@ func (ws *Server) lookForUpdates(ctx context.Context, now time.Time) {
 // UpdatesView is the Maintenance card's updates block.
 type UpdatesView struct {
 	EngineID int
+	Packages []PackageView // the engine, then the helpers Homebrew installed
+	Controls bool          // the switch and Check now
+	Daily    bool
+	Busy     bool // a check or an update runs: the page looks again soon
+}
+
+// PackageView is one package in the updates block.
+type PackageView struct {
+	Engine   string // the engine's name
 	Name     string
+	Helper   string // the helper's formula; "" = the engine itself
 	Line     string // the state in one line
 	Failed   string // the last attempt failed: when and why
 	Blocked  string // why the available version cannot be installed
-	Offered  string // the version the card offers; "" = none
-	Controls bool   // the switch and Check now
-	Daily    bool
-	Busy     bool // a check or an update runs: the page looks again soon
-	Update   bool // the Update button
-	Result   string
+	Update   bool   // the Update button
+	Result   string // how the last update ended
 	ResultOK bool
 }
 
+// updatesNote is a block that only says why there is nothing to check.
+func updatesNote(id int, line string) UpdatesView {
+	return UpdatesView{EngineID: id, Packages: []PackageView{{Line: line}}}
+}
+
 func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec) UpdatesView {
-	v := UpdatesView{EngineID: id, Name: spec.Name}
+	v := UpdatesView{EngineID: id}
 	// An update first: the page looks every 3 seconds, and must not start
 	// Homebrew beside a build each time.
 	ws.svc.mu.Lock()
 	if j := ws.svc.jobs[id]; j != nil && j.State == "running" && j.Verb == verbUpdate {
 		v.Busy = true
-		v.Line = "Updating to " + j.Version + ", started " + j.Since.Format("15:04") + ". " + spec.Name + " keeps running until the restart."
+		v.Packages = []PackageView{{Line: j.Updating(spec.Name)}}
 	}
 	ws.svc.mu.Unlock()
 	if v.Busy {
@@ -233,33 +284,60 @@ func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec
 	}
 	p, err := host.BrewInfo(ctx, ws.runner, spec)
 	if errors.Is(err, host.ErrNotBrew) {
-		v.Line = spec.Name + " was not installed with Homebrew, so gateway42 cannot check it for updates."
-		return v
+		return updatesNote(id, spec.Name+" was not installed with Homebrew, so gateway42 cannot check it for updates.")
 	}
 	u, uerr := ws.loadUpdate(id)
 	if uerr != nil {
 		slog.Error("engine updates: read", "engine", id, "err", uerr)
-		v.Line = "Couldn't read what the last check found."
-		return v
+		return updatesNote(id, "Couldn't read what the last check found.")
 	}
 	v.Controls, v.Daily = true, !u.Off
 	ws.svc.mu.Lock()
 	v.Busy = ws.svc.checking == id
 	ws.svc.mu.Unlock()
-	v.Result, v.ResultOK = u.Result, u.ResultOK
-
 	now := time.Now()
+	v.Packages = []PackageView{packageView(spec, u, p, err, v.Busy, now)}
+	v.Packages[0].Engine = spec.Name
+	if err != nil {
+		return v // Homebrew does not answer: it would not about the helpers either
+	}
+	for _, h := range spec.Helpers {
+		p, err := host.BrewInfo(ctx, ws.runner, h)
+		if errors.Is(err, host.ErrNotBrew) {
+			continue
+		}
+		hu, uerr := ws.loadUpdateOf(id, h.BrewFormula)
+		if uerr != nil {
+			slog.Error("engine updates: read", "engine", id, "helper", h.BrewFormula, "err", uerr)
+			v.Packages = append(v.Packages, PackageView{Line: "Couldn't read what the last check found about " + h.Name + "."})
+			continue
+		}
+		pv := packageView(h, hu, p, err, v.Busy, now)
+		if u.Err != "" && !v.Busy && err == nil && !pv.Update && pv.Blocked == "" {
+			pv.Line = h.Name + " " + p.Installed // the lists could not be fetched, as the engine's lines say
+		}
+		pv.Engine, pv.Helper = spec.Name, h.BrewFormula
+		v.Packages = append(v.Packages, pv)
+	}
+	return v
+}
+
+// packageView is the state of one package: what is installed now (p, or err
+// when Homebrew did not say) beside what the last check found.
+func packageView(spec host.ServiceSpec, u engineUpdate, p host.BrewPackage, err error, busy bool, now time.Time) PackageView {
+	v := PackageView{Name: spec.Name, Result: u.Result, ResultOK: u.ResultOK}
+	offered := false
 	have := spec.Name + " " + p.Installed
 	checked := " · checked " + when(u.CheckedAt, now, time.Local)
 	switch {
 	case err != nil:
 		v.Line = "Couldn't ask Homebrew about " + spec.Name + "."
-	case v.Busy:
+	case busy:
 		v.Line = have + " · checking…"
 	case u.CheckedAt.IsZero():
 		v.Line = have + " · not checked yet"
 	case offeredVersion(u, p) != "":
-		v.Offered = u.Available
+		offered = true
 		v.Line = have + " → " + u.Available + " available" + checked
 		v.Blocked = blockedReason(p)
 		v.Update = v.Blocked == ""
@@ -268,12 +346,12 @@ func (ws *Server) updatesView(ctx context.Context, id int, spec host.ServiceSpec
 	default: // installed outside gateway42, at a version no check saw
 		v.Line = have + " · not checked yet"
 	}
-	if u.Err != "" && !v.Busy {
+	if u.Err != "" && !busy {
 		v.Failed = "Couldn't check at " + when(u.TriedAt, now, time.Local) + ": " + u.Err + "."
 		if !u.CheckedAt.IsZero() {
 			v.Failed += " Last good check: " + when(u.CheckedAt, now, time.Local) + "."
 		}
-		if v.Offered == "" && err == nil {
+		if !offered && err == nil {
 			v.Line = have // "up to date" is not known any more
 		}
 	}
@@ -297,8 +375,7 @@ func (ws *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	if ws.IsAdmin(r) {
 		id, _ := strconv.Atoi(mux.Vars(r)["id"])
 		if a := ws.engineAdapter(id); a != nil && !host.IsLocalURL(a.Config().BaseURL) {
-			ws.renderFragment(w, "engine-updates", UpdatesView{EngineID: id,
-				Line: "This engine is not on this Mac, so gateway42 cannot check it for updates."})
+			ws.renderFragment(w, "engine-updates", updatesNote(id, "This engine is not on this Mac, so gateway42 cannot check it for updates."))
 			return
 		}
 	}

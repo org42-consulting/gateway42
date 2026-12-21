@@ -4454,6 +4454,11 @@ label.search-label {
     font-size: .9375rem;
 }
 
+/* One package: the engine, and under it a helper such as Splash. */
+.cfg-updates-pkg + .cfg-updates-pkg {
+    margin-top: 14px;
+}
+
 .cfg-updates-line {
     margin: 0 0 8px;
 }

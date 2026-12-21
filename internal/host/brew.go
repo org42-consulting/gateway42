@@ -87,10 +87,17 @@ func CheckBrewUpdate(ctx context.Context, r Runner, spec ServiceSpec) (BrewPacka
 	if err := runBrew(ctx, r, brewRefreshTimeout, "brew update", brew, "update"); err != nil {
 		return BrewPackage{}, err
 	}
+	return ReadBrewUpdate(ctx, r, spec)
+}
+
+// ReadBrewUpdate reports whether the lists as last fetched have a newer
+// version: CheckBrewUpdate for one more package, without fetching again.
+func ReadBrewUpdate(ctx context.Context, r Runner, spec ServiceSpec) (BrewPackage, error) {
 	p, err := BrewInfo(ctx, r, spec)
 	if err != nil {
 		return BrewPackage{}, err
 	}
+	brew := findBrew(r)
 	ctx, cancel := context.WithTimeout(ctx, serviceTimeout)
 	defer cancel()
 	var old struct {

@@ -39,6 +39,8 @@ type brewSim struct {
 	agent         bool          // com.omlx.serve runs it, not brew services
 	hold          chan struct{} // brew update and brew upgrade wait for it
 	onRestart     func()
+	splash        string // the installed Splash; "" = not from Homebrew
+	splashLatest  string
 }
 
 func exitCode(script string) error {
@@ -68,6 +70,18 @@ func (b *brewSim) Output(_ context.Context, name string, args ...string) ([]byte
 		return nil, context.DeadlineExceeded
 	}
 	switch {
+	case strings.HasSuffix(k, "list --versions splash"):
+		if b.splash == "" {
+			return nil, exitCode("exit 1")
+		}
+		return []byte("splash " + b.splash + "\n"), nil
+	case strings.HasSuffix(k, "info --json=v2 splash"):
+		return fmt.Appendf(nil, `{"formulae":[{"linked_keg":%q,"installed":[{"version":%q}]}]}`, b.splash, b.splash), nil
+	case strings.HasSuffix(k, "outdated --json=v2 splash"):
+		if b.splashLatest == b.splash {
+			return []byte(`{"formulae":[]}`), nil
+		}
+		return fmt.Appendf(nil, `{"formulae":[{"current_version":%q}]}`, b.splashLatest), exitCode("exit 1")
 	case strings.HasSuffix(k, "list --versions omlx"):
 		if b.installed == "" {
 			return nil, exitCode("exit 1")
@@ -120,6 +134,8 @@ func (b *brewSim) Run(_ context.Context, name string, args ...string) ([]byte, e
 			b.installed = b.latest
 		}
 		return []byte(b.failBuild), exitCode("exit 1")
+	case strings.HasSuffix(k, " upgrade --yes --formula splash"):
+		b.splash = b.splashLatest
 	case strings.Contains(k, " upgrade ") && !b.noop:
 		b.installed = b.latest
 	case strings.Contains(k, "services restart") || strings.Contains(k, "kickstart"):

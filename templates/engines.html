@@ -185,7 +185,7 @@
 {{end}}{{end}}
 {{if eq .O.State "auth"}}<p class="eh-warn eh-key-note">The engine rejects its API key. <a href="/admin/engines/config?engine={{.O.EngineID}}#set-connection">Check it in Settings</a>.</p>{{end}}
 {{if .Local}}
-{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note" data-job="running">{{if .Version}}Updating to {{.Version}}, started {{.Since.Format "15:04"}}. {{$.Svc.Spec.Name}} keeps running until the restart.{{else}}{{if .Back}}Putting {{.Previous}} back…{{else if .Model}}Switching to {{.Model}}…{{else}}Starting…{{end}} since {{.Since.Format "15:04"}}{{end}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
+{{with .Svc.Job}}{{if eq .State "running"}}<p class="eh-note" data-job="running">{{if .Version}}{{.Updating $.Svc.Spec.Name}}{{else}}{{if .Back}}Putting {{.Previous}} back…{{else if .Model}}Switching to {{.Model}}…{{else}}Starting…{{end}} since {{.Since.Format "15:04"}}{{end}}</p>{{else}}<p class="{{if eq .State "failed"}}eh-warn{{else}}eh-note{{end}}">{{.Message}}</p>{{end}}{{end}}
 {{if .Svc.Svc.Conflict}}<p class="eh-warn">{{if .Svc.Svc.Brew.Loaded}}Both the Homebrew service and the com.omlx.serve agent{{else}}Both {{.Svc.Svc.ConflictNames}}{{end}} are loaded: they fight over the port. Unload one of them.</p>{{end}}
 {{if .Svc.Svc.ForeignPort}}<p class="eh-warn">Port {{.Port}} is held by {{.Svc.Svc.PortOwner}} (pid {{.Svc.Svc.PortPID}}), which neither supervisor started.</p>{{end}}
 {{end}}
@@ -794,13 +794,17 @@
 {{define "engine-updates"}}
 <div{{if .Busy}} data-busy{{end}}>
     <h3 class="cfg-updates-h">Updates</h3>
+    {{range .Packages}}{{$p := .}}
+    <div class="cfg-updates-pkg">
     <p class="cfg-updates-line">{{.Line}}</p>
-    {{with .Result}}<p class="cfg-updates-result{{if not $.ResultOK}} is-error{{end}}">{{.}}</p>{{end}}
+    {{with .Result}}<p class="cfg-updates-result{{if not $p.ResultOK}} is-error{{end}}">{{.}}</p>{{end}}
     {{with .Failed}}<p class="text-hint wraps">{{.}}</p>{{end}}
     {{with .Blocked}}<p class="text-hint wraps">{{.}}</p>{{end}}
     {{if .Update}}
-    <button type="button" class="btn btn-small" data-cact="update-install" data-confirm="Update and restart?">Update</button>
-    <p class="text-hint wraps cfg-note">The update can take a while. At the end {{.Name}} restarts: running requests are cut off and its models leave memory. Homebrew may also upgrade packages {{.Name}} uses or that depend on it.</p>
+    <button type="button" class="btn btn-small" data-cact="update-install" data-package="{{.Helper}}" data-confirm="{{if .Helper}}Update now?{{else}}Update and restart?{{end}}">Update {{.Name}}</button>
+    <p class="text-hint wraps cfg-note">The update can take a while. {{if .Helper}}{{.Engine}} is not restarted: models {{.Name}} already serves keep the old version until they are next loaded.{{else}}At the end {{.Name}} restarts: running requests are cut off and its models leave memory.{{end}} Homebrew may also upgrade packages {{.Name}} uses or that depend on it.</p>
+    {{end}}
+    </div>
     {{end}}
     {{if .Controls}}
     <div class="flex-row cfg-updates-row">
@@ -1537,7 +1541,7 @@
         case 'norestore': btn.closest('tr').hidden = true; return;
         case 'restore': r = await post('/snapshots/' + sid + '/restore', {}); break;
         case 'snapdelete': if (!armed(btn)) return; r = await post('/snapshots/' + sid + '/delete', {}); break;
-        case 'update-install': if (!armed(btn)) return; btn.disabled = true; await updateAction('/install', {}); return;
+        case 'update-install': if (!armed(btn)) return; btn.disabled = true; await updateAction('/install', { package: btn.dataset.package }); return;
         case 'update-check': btn.disabled = true; await updateAction('/check', {}); return;
         case 'reload': r = await post('/reload', {}); break;
         case 'clear-stats': if (!armed(btn)) return; r = await post('/clear-stats', {}); break;

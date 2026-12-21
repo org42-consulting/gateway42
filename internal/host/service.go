@@ -87,10 +87,15 @@ type ServiceSpec struct {
 	LogPath     string         // when launchd does not name one; "~" is the home folder
 	StartWait   time.Duration  // how long a start may take; 0 = the action's own wait
 	Quiet       *regexp.Regexp // log entries left out of the view (see DropQuiet); nil = none
+	// Helpers are programs the engine starts and stops by itself. They have no
+	// service: only Name and BrewFormula are set, for their updates.
+	Helpers []ServiceSpec
 }
 
-// OMLXService is oMLX: Homebrew's service, or the hand-written agent.
-var OMLXService = ServiceSpec{Name: "oMLX", BrewFormula: "omlx", Agents: []string{agentLabel}}
+// OMLXService is oMLX: Homebrew's service, or the hand-written agent. It runs
+// some models through Splash, which is a formula of its own.
+var OMLXService = ServiceSpec{Name: "oMLX", BrewFormula: "omlx", Agents: []string{agentLabel},
+	Helpers: []ServiceSpec{{Name: "Splash", BrewFormula: "splash"}}}
 
 // MfluxibleService is mfluxible under the installer's agent. A first start
 // downloads and quantizes the model: the installer waits 30 minutes for it.

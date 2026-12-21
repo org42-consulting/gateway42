@@ -250,17 +250,19 @@ translation. On top of that the gateway uses oMLX's own API for:
   tab: **sub-keys** (a new key is shown once, then only its last characters; rotate creates the new
   key before deleting the old one), *Reload model list* and *Clear live stats*.
 - **Updates**, in the same tab's Maintenance card, for an engine on this Mac that Homebrew installed
-  (oMLX). Once a day gateway42 runs `brew update` and `brew outdated` and shows whether there is a
-  newer version; *Check now* does it at once, and the switch turns the daily check off. It is on by
-  default and needs internet: without it the card says that the check failed, nothing raises an
-  alert, and the next attempt is a day later. `brew update` refreshes the package lists of the whole
+  (oMLX), and for Splash, which oMLX runs some models with, when Homebrew installed that too. Once a
+  day gateway42 runs `brew update` and `brew outdated` and shows whether there is a newer version;
+  *Check now* does it at once, and the switch turns the daily check off. It is on by default and
+  needs internet: without it the card says that the check failed, nothing raises an alert, and the
+  next attempt is a day later. `brew update` refreshes the package lists of the whole
   Mac but upgrades nothing. **Update** runs `brew upgrade` in the background, with the options the
   engine was installed with, while the old version keeps serving; it can take a while, since oMLX is
   built from source, and Homebrew may also upgrade packages that oMLX uses or that depend on it.
   Then the engine restarts, which cuts off running requests and unloads its models, and the card says
   whether it answers. If the build fails, the engine is not restarted and the card shows what
   Homebrew said. A stopped engine stays stopped. A formula that is pinned or disabled in Homebrew has
-  no button, and the card says why.
+  no button, and the card says why. Splash has its own **Update**, which does not restart oMLX: models
+  that Splash already serves keep the old version until they are next loaded.
 - **Service** on the **Host & logs** tab (`/admin/engines/service`), only for an engine on this Mac:
   which supervisor runs oMLX (`brew services` or a `com.omlx.serve` launchd agent, detected), its
   pid, port, plist and log; **Start / Stop / Restart** in the engine's header, each waiting up to a
@@ -1256,7 +1258,7 @@ The race detector works without a C toolchain because the SQLite driver is pure 
 | `tmpl_render_check_test.go` | Every template renders against its real data shape, so a typo in an admin page is caught at test time rather than in the browser. Also checks that an engine's API key never reaches the settings page, that the header bar carries the brand and the logout exactly once with the sidebar keeping navigation and engine status, and that the stylesheet still defines the classes that markup uses. |
 | `engine_config_test.go` | The migration of saved Ollama engines (URL assembly as the old adapter did it), the oMLX engine type, engine-edit merging (a blank key keeps the stored one), and oMLX engine selection for downloads and model actions. |
 | `omlx_test.go` | oMLX model management against a fake oMLX admin API: load state on the settings page, Hugging Face search, download progress streamed from oMLX's task list (and its failures), load, unload and delete, and invalid actions never reaching the engine. |
-| `brew_test.go` (`internal/host`), `engine_updates_test.go`, `engine_upgrade_test.go` | Engine updates against a fake Homebrew: the daily check and its 24 hours, every state of the card, a box without internet, and an update that builds, restarts only what ran, and refuses what would get in its way. |
+| `brew_test.go` (`internal/host`), `engine_updates_test.go`, `engine_upgrade_test.go`, `engine_helpers_test.go` | Engine updates against a fake Homebrew: the daily check and its 24 hours, every state of the card, a box without internet, and an update that builds, restarts only what ran, and refuses what would get in its way. |
 | `logging_test.go` | `LOG_LEVEL` parsing and `LOG_FILE` output, including not double-writing when stderr is already that file. |
 | `tools_test.go` | Message fields kept through sanitising (tool calls, tool results, truncation only when `GW42_MAX_INPUT_LENGTH` is set). |
 | `download_csrf_test.go` | A model download — a GET, so outside the CSRF middleware — is refused without the session's token; the old Ollama admin routes no longer route. |

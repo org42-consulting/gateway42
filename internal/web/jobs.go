@@ -22,6 +22,7 @@ const verbUpdate = "update"
 type serviceJob struct {
 	Verb, Model, Previous string // Model and Previous: a model switch (Task 8)
 	Version               string // what an update installs
+	Helper                string // the engine's helper it updates, "Splash"; "" = the engine itself
 	Since                 time.Time
 	State                 string // "running", "done" or "failed"
 	Message               string
@@ -35,12 +36,25 @@ const jobShown = time.Minute
 // busy is what another action on the engine answers while job runs.
 func (j *serviceJob) busy(spec host.ServiceSpec) string {
 	if j.Verb == verbUpdate {
+		if j.Helper != "" {
+			return j.Helper + " is still updating"
+		}
 		return spec.Name + " is still updating"
 	}
 	if j.Model != "" {
 		return spec.Name + " is still switching to " + j.Model
 	}
 	return spec.Name + " is still starting"
+}
+
+// Updating is what the card and the header say of a running update; engine is
+// the engine's name.
+func (j serviceJob) Updating(engine string) string {
+	since := ", started " + j.Since.Format("15:04") + ". " + engine + " keeps running"
+	if j.Helper != "" {
+		return "Updating " + j.Helper + " to " + j.Version + since + "."
+	}
+	return "Updating to " + j.Version + since + " until the restart."
 }
 
 // afterCommand is launchd's agent as it stands after a command, so a later
