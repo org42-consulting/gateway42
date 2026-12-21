@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"slices"
 )
 
 // oMLX client helpers: the calls the admin console's model management makes
@@ -100,6 +102,8 @@ type OMLXModelStatus struct {
 	Loaded        bool   `json:"loaded"`
 	IsLoading     bool   `json:"is_loading"`
 	EstimatedSize int64  `json:"estimated_size"`
+	Alias         string `json:"model_alias"`
+	Hidden        bool   `json:"is_hidden"`
 }
 
 // OMLXModelStatuses reads which of an engine's models are loaded.
@@ -115,6 +119,26 @@ func OMLXModelStatuses(ctx context.Context, a *OpenAICompatAdapter) (map[string]
 		out[m.ID] = m
 	}
 	return out, nil
+}
+
+// omlxOwnIDs returns the own IDs of the models an oMLX engine lists under an
+// alias. /v1/models names such a model by its alias alone, but oMLX answers to
+// both, and its own ID is the name oMLX's settings and the admin console use,
+// so a client may well ask for it. Models oMLX leaves out of its listing are
+// left out here too. Without a status answer there are none.
+func omlxOwnIDs(ctx context.Context, a *OpenAICompatAdapter, listed []string) []string {
+	statuses, err := OMLXModelStatuses(ctx, a)
+	if err != nil {
+		slog.Debug("routing: own IDs of aliased models unknown", "engine", a.Name(), "err", err)
+		return nil
+	}
+	var ids []string
+	for id, s := range statuses {
+		if s.Alias != "" && !s.Hidden && slices.Contains(listed, s.Alias) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // WithOMLXStatus marks each model detail of an oMLX engine as manageable and

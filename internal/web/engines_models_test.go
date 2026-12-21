@@ -33,7 +33,7 @@ type modelsOMLX struct {
 }
 
 const modelsStatus = `{"final_ceiling":54000000000,"current_model_memory":27000000000,"load_seconds_per_gb_estimate":2.0,"models":[
-	{"id":"zeta","loaded":false,"estimated_size":4000000000,"is_favorite":true},
+	{"id":"zeta","loaded":false,"estimated_size":4000000000,"is_favorite":true,"model_alias":"chat"},
 	{"id":"alpha","loaded":false,"estimated_size":2000000000},
 	{"id":"mlx-community/Qwen3-8B-4bit","loaded":true,"estimated_size":18000000000,"pinned":true,"model_context_length":40960},
 	{"id":"hidden-one","loaded":false,"is_hidden":true,"estimated_size":1000000000}]}`
@@ -158,10 +158,13 @@ func TestModelsTabRenders(t *testing.T) {
 	// The list itself arrives as a fragment, so a slow oMLX never holds up the page.
 	frag := serveEngines(t, adminGet(t, "/admin/engines/1/models"))
 	body := frag.Body.String()
-	for _, want := range []string{"zeta", "alpha", "mlx-community/Qwen3-8B-4bit", "Show hidden (1)", "27.0 GB / 54.0 GB", "2.0 s/GiB"} {
+	for _, want := range []string{"zeta", "alpha", "mlx-community/Qwen3-8B-4bit", "Show hidden (1)", "27.0 GB / 54.0 GB", "2.0 s/GiB", "clients see: chat"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Models list lacks %q", want)
 		}
+	}
+	if n := strings.Count(body, "clients see:"); n != 1 {
+		t.Errorf("client name shown on %d rows, want only the aliased one", n)
 	}
 	if strings.Contains(body, "hidden-one") {
 		t.Error("hidden model shown without Show hidden")

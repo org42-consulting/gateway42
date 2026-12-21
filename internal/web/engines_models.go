@@ -29,6 +29,7 @@ const loadTimeout = 10 * time.Minute
 // ModelRow is one model on the Models tab.
 type ModelRow struct {
 	ID, Size, Context, LastUsed, LoadErr, LoadingFor  string
+	Alias                                             string // the name clients see instead of ID; "" = ID itself
 	Loaded, Loading, Pinned, Favorite, Hidden, Helper bool
 	LoadText, LoadWarn                                string // what the Load button asks first; "" once loaded
 }
@@ -74,7 +75,7 @@ func buildModelsView(engineID int, ms omlx.ModelsStatus, showHidden bool, loadEr
 		if size == 0 {
 			size = max(m.ActualSize, m.ResidentEstimated)
 		}
-		row := ModelRow{ID: m.ID, Size: engine.FormatBytes(size),
+		row := ModelRow{ID: m.ID, Alias: m.ModelAlias, Size: engine.FormatBytes(size),
 			Context: contextLabel(cmp.Or(m.MaxContextWindow, m.ModelContextLength)),
 			Loaded:  m.Loaded, Loading: m.IsLoading, Pinned: m.Pinned, Favorite: m.IsFavorite,
 			Hidden: m.IsHidden, Helper: m.IsHelper, LoadErr: loadErrs[m.ID]}

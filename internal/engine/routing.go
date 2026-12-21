@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -33,6 +34,11 @@ import (
 // against a stale index is re-checked against a fresh build before it can
 // become a 404 (see SelectEngine).
 const routeIndexTTL = 60 * time.Second
+
+// ownIDsTimeout bounds the extra call that finds the own IDs of aliased oMLX
+// models. It is below the 2 seconds a model miss waits for a rebuild, so a
+// slow answer costs that request only the extra names, not its whole index.
+const ownIDsTimeout = time.Second
 
 type routeIndex struct {
 	// byModel maps a model name to the IDs of the engines serving it, in
@@ -82,6 +88,9 @@ func (reg *Registry) buildRouteIndex(ctx context.Context) *routeIndex {
 	// a map keyed by ID: the slice carries the ordering in the probe results
 	// themselves, so the assembly pass below is a plain ordered walk.
 	modelsByPos := make([][]string, len(engines))
+	// ownIDsByPos[i] holds the further names engines[i] answers to without
+	// listing them: see omlxOwnIDs.
+	ownIDsByPos := make([][]string, len(engines))
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -101,6 +110,17 @@ func (reg *Registry) buildRouteIndex(ctx context.Context) *routeIndex {
 			idx.probed = true
 			modelsByPos[pos] = pd.Models
 			mu.Unlock()
+
+			// After the listed names are in, so that a slow or failing
+			// answer here never costs them their route.
+			if a, ok := ad.(*OpenAICompatAdapter); ok && IsOMLX(a) {
+				idCtx, cancel := context.WithTimeout(ctx, ownIDsTimeout)
+				ids := omlxOwnIDs(idCtx, a, pd.Models)
+				cancel()
+				mu.Lock()
+				ownIDsByPos[pos] = ids
+				mu.Unlock()
+			}
 		}(pos, e.ID, adapter)
 	}
 
@@ -122,7 +142,7 @@ func (reg *Registry) buildRouteIndex(ctx context.Context) *routeIndex {
 			continue
 		}
 		id := engines[pos].ID
-		for _, name := range models {
+		for _, name := range slices.Concat(models, ownIDsByPos[pos]) {
 			if hasEngine(idx.byModel[name], id) {
 				// The same engine twice for one model — a duplicated entry in
 				// an upstream ListModels response. Keep only the first

@@ -275,6 +275,7 @@
         {{range .Models}}
         <li>
             <span class="ov-model-id">{{.ID}}</span>
+            {{with .Alias}}<span class="model-tag" title="Clients see this model under this name. Requests may use either name.">clients see: {{.}}</span>{{end}}
             <span class="ov-model-state is-{{.Doing}}">{{if .Listed}}Served{{else if and $compat .Active}}Serving {{.Active}}{{else}}{{template "model-doing" .}}{{end}}</span>
             {{if .ResidentBytes}}<span class="text-hint">{{bytes .ResidentBytes}}</span>{{end}}
             {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}
@@ -470,6 +471,7 @@
             <div class="ml-main">
                 <span class="ml-state{{if .Loaded}} is-loaded{{else if .Loading}} is-loading{{end}}" title="{{if .Loaded}}Loaded{{else if .Loading}}Loading{{else}}Not loaded{{end}}" aria-hidden="true">{{if .Loaded}}●{{else if .Loading}}◐{{else}}○{{end}}</span>
                 <span class="ov-model-id">{{.ID}}</span>
+                {{with .Alias}}<span class="model-tag" title="Clients see this model under this name. Requests may use either name.">clients see: {{.}}</span>{{end}}
                 {{if .Size}}<span class="text-hint">{{.Size}}</span>{{end}}
                 {{if .Context}}<span class="text-hint">{{.Context}}</span>{{end}}
                 {{if .Pinned}}<span class="model-tag">pinned</span>{{end}}

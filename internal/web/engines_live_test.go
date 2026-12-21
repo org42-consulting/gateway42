@@ -79,7 +79,7 @@ func splashOverview(t *testing.T, settings string) string {
 		"/health":                    `{}`,
 		"/v1/models":                 `{"data":[]}`,
 		"/api/status":                `{"version":"0.8.6"}`,
-		"/v1/models/status":          `{"models":[{"id":"Qwen4-35B","loaded":true,"external_engine":"splash"}]}`,
+		"/v1/models/status":          `{"models":[{"id":"Qwen4-35B","model_alias":"chat","loaded":true,"external_engine":"splash"}]}`,
 		"/admin/api/activity":        `{"active_models":{"models":[]}}`,
 		"/admin/api/global-settings": settings,
 	}))
@@ -94,6 +94,9 @@ func TestSplashPanel(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("splash card lacks %q in: %s", want, got)
 		}
+	}
+	if !strings.Contains(between(body, `id="ov-models-h"`, "</section>"), "clients see: chat") {
+		t.Error("the Overview does not name the alias clients see")
 	}
 	if strings.Contains(body, "main-secret") {
 		t.Error("the Overview shows oMLX's key")

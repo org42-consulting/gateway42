@@ -54,6 +54,7 @@ type LoadedModel struct {
 	LiveTPS       float64 `json:"live_tps"`     // of the requests generating now, together; -1 = not reported
 	PrefillPct    int     `json:"prefill_pct"`  // of the prompts being read, together; -1 = not reported
 	Splash        bool    `json:"splash,omitempty"`
+	Alias         string  `json:"alias,omitempty"` // the name clients see instead of ID; "" = ID itself
 	// Listed is set for a model the engine lists in /v1/models without
 	// saying what it is doing (OpenAI-compatible engines).
 	Listed bool `json:"listed,omitempty"`
@@ -289,7 +290,7 @@ func Snapshot(ctx context.Context, id int, name string, a *engine.OpenAICompatAd
 			if !m.Loaded && !m.IsLoading || m.SourceModelID != "" {
 				continue
 			}
-			lm := LoadedModel{ID: m.ID, ResidentBytes: residentSize(m), Pinned: m.Pinned, Loading: m.IsLoading,
+			lm := LoadedModel{ID: m.ID, Alias: m.ModelAlias, ResidentBytes: residentSize(m), Pinned: m.Pinned, Loading: m.IsLoading,
 				Splash: m.ExternalEngine == "splash", IdleSeconds: -1, LiveTPS: -1, PrefillPct: -1}
 			if m.IsLoading && m.LoadingStartedAt != nil {
 				lm.LoadingForSec = now - *m.LoadingStartedAt
