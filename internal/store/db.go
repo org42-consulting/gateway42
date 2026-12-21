@@ -942,7 +942,7 @@ func (s *Store) UsageByClient(since string) ([]UsageRow, error) {
 			a.streamed, a.unreported, u.id, u.status
 		FROM (
 			SELECT user_name,
-				COALESCE(NULLIF(model_served,''), NULLIF(model_requested,''), '(unknown)') AS model,
+				`+usageModel+` AS model,
 				COUNT(*) AS requests,
 				SUM(in_tokens) AS in_tokens,
 				SUM(out_tokens) AS out_tokens,

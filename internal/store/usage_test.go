@@ -216,3 +216,34 @@ func TestOldestRequestLog(t *testing.T) {
 		t.Fatalf("oldest = %v %v %v, want %v", at, ok, err, hour9)
 	}
 }
+
+// A request refused before an engine was picked is logged with the model it
+// asked for, but that name is only what the client typed: it must not become
+// a model of its own in the usage figures.
+func TestUsageLeavesOutNamesNoEngineHad(t *testing.T) {
+	withTestDB(t)
+	at := hour9.Add(5 * time.Minute)
+	seed(t, reqRow{ts: at, user: "a", requested: "typo", status: 404})
+	seed(t, reqRow{ts: at, user: "a", requested: "real", engine: "e", status: 502, upstream: "refused"})
+
+	hours, err := st.UsageHours(hour9, hour9.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients, err := st.UsageByClient(hour9.Format(time.RFC3339))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byHour, byClient := map[string]int{}, map[string]int{}
+	for _, r := range hours {
+		byHour[r.Model] += r.Requests
+	}
+	for _, r := range clients {
+		byClient[r.Model] += r.Requests
+	}
+	for name, got := range map[string]map[string]int{"UsageHours": byHour, "UsageByClient": byClient} {
+		if len(got) != 2 || got["(unknown)"] != 1 || got["real"] != 1 {
+			t.Errorf("%s models = %v, want (unknown) and real once each", name, got)
+		}
+	}
+}

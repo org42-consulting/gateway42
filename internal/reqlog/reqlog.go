@@ -99,6 +99,18 @@ func FromContext(r *http.Request) *Detail {
 	return d
 }
 
+// maxModelLen caps a stored model name: until an engine is found to hold it,
+// it is whatever text the client sent.
+const maxModelLen = 256
+
+// SetRequested records the model a client asked for, before routing, so that
+// a request no engine can serve still says what it wanted.
+func (d *Detail) SetRequested(model string) {
+	if d != nil {
+		d.ModelRequested = TruncateTo(model, maxModelLen)
+	}
+}
+
 func (d *Detail) SetRouted(engineName, engineType, modelRequested string) {
 	if d == nil {
 		return

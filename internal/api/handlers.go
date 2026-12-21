@@ -216,12 +216,14 @@ func (srv *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request)
 	// model, primary first, and each engine's TryAcquire takes a concurrency
 	// slot — so a busy or down primary falls through to its failover targets
 	// instead of the client seeing a 503.
+	reqlog.FromContext(r).SetRequested(model)
 	engines := srv.engines.RouteModel(model)
 	if len(engines) == 0 {
 		// nil: nothing is configured, or no engine could be probed at all;
 		// empty: engines were probed and none holds the model. Either way no
 		// reachable engine serves it, so the client gets the same 404 it
 		// always got for a model the fleet does not have.
+		logModelNotFound(r, model)
 		httpx.JSON(w, 404, openaiError(
 			fmt.Sprintf("Model '%s' is not available on any configured engine", model),
 			"invalid_request_error"))
@@ -812,6 +814,21 @@ func (srv *Server) decodeAPIBody(w http.ResponseWriter, r *http.Request, writeEr
 	return data, true
 }
 
+// logModelNotFound names the model of a request that is answered 404 because
+// no engine serves it, with the request ID that finds its request log row.
+func logModelNotFound(r *http.Request, model string) {
+	var id string
+	if d := reqlog.FromContext(r); d != nil {
+		id = d.ID
+	}
+	var user int
+	if u := userFromContext(r); u != nil {
+		user = u.ID
+	}
+	slog.Warn("model not available on any engine",
+		"model", reqlog.TruncateTo(model, 256), "path", r.URL.Path, "user", user, "request_id", id)
+}
+
 // acquireEngine routes model to an engine and takes one of its concurrency
 // slots. On success the caller must defer release; on failure the error has
 // already been written.
@@ -826,6 +843,7 @@ func (srv *Server) decodeAPIBody(w http.ResponseWriter, r *http.Request, writeEr
 func (srv *Server) acquireEngine(w http.ResponseWriter, r *http.Request, model string,
 	writeErr apiErrorWriter) (adapter engine.Engine, release func(), ok bool) {
 
+	reqlog.FromContext(r).SetRequested(model)
 	candidates := srv.engines.RouteModel(model)
 	if len(candidates) == 0 {
 		fallback, rerr := srv.engines.SelectEngine(model)
@@ -834,6 +852,7 @@ func (srv *Server) acquireEngine(w http.ResponseWriter, r *http.Request, model s
 			writeErr(w, 502, "No engines configured", "api_error")
 			return nil, nil, false
 		case engine.RouteModelNotFound:
+			logModelNotFound(r, model)
 			writeErr(w, 404,
 				fmt.Sprintf("Model '%s' is not available on any configured engine", model),
 				"invalid_request_error")

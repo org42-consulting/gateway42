@@ -51,8 +51,11 @@ type SpeedSample struct {
 }
 
 // usageModel is the model a row is counted under, the same expression
-// UsageByClient groups by.
-const usageModel = `COALESCE(NULLIF(model_served,''), NULLIF(model_requested,''), '(unknown)')`
+// UsageByClient groups by. The requested name of a request refused before an
+// engine was picked is left out: it is only what the client typed, and every
+// typo would become a model of its own.
+const usageModel = `COALESCE(NULLIF(model_served,''),
+	CASE WHEN engine_name = '' AND status_code >= 400 THEN NULL ELSE NULLIF(model_requested,'') END, '(unknown)')`
 
 // usageOutcome sorts a row into one outcome; the first rule that matches wins.
 // An engine's own failure always carries upstream_error (an engine 429

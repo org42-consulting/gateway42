@@ -1101,7 +1101,7 @@ Readings are kept for 7 days and alerts for 90. *Reset System* leaves both alone
 
 Gateway42. maintains two layers of logs:
 
-**HTTP request log** — every API request to `/v1/` is recorded with: timestamp, client name, IP address, HTTP method, path, and response status code. Color-coded status badges make it easy to spot errors at a glance. This is what the main **Logs** page shows.
+**HTTP request log** — every API request to `/v1/` is recorded with: timestamp, client name, IP address, HTTP method, path, response status code, and the model asked for (also when the answer is a `404` because no engine has it). Color-coded status badges make it easy to spot errors at a glance. This is what the main **Logs** page shows.
 
 **AI interaction log** — the prompt and response for each chat completion, stored per user. Accessible via the per-user **Export CSV** button on the Users page. For a streamed completion the response is what the client actually received — the content, plus each tool call as `[tool_call name] arguments` — and a stream that did not finish normally ends with `[stream interrupted]` or `[client disconnected]`.
 
