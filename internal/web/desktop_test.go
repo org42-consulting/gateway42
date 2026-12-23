@@ -184,7 +184,7 @@ func TestClientsPageHasDesktopButton(t *testing.T) {
 		t.Error("the Claude Desktop action has no aria-label")
 	}
 	// The icon it references must be defined on the page.
-	if !strings.Contains(body, `<symbol id="i-desktop"`) {
-		t.Error("icon i-desktop is not defined on the page")
+	if !strings.Contains(body, `<symbol id="i-claude"`) {
+		t.Error("icon i-claude is not defined on the page")
 	}
 }
