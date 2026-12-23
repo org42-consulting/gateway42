@@ -14,6 +14,7 @@ import (
 	"embed"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,10 +24,12 @@ import (
 
 	"gateway42/internal/api"
 	"gateway42/internal/auth"
+	"gateway42/internal/boxtls"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/host"
 	"gateway42/internal/httpx"
+	"gateway42/internal/listen"
 	"gateway42/internal/logging"
 	"gateway42/internal/metrics"
 	"gateway42/internal/monitor"
@@ -194,7 +197,8 @@ func setupRouter(apiSrv *api.Server, webSrv *web.Server, metricsToken string) *m
 // label counts fixed at compile time, so the exposure is small and the process
 // still survives; keep it that way.
 //
-// Below those: cors, then auth (so logging can read the user from context),
+// Next, the plain-HTTP policy: a redirect to HTTPS must happen before auth
+// can answer 401 over plain HTTP. Below that: cors, then auth (so logging can read the user from context),
 // then rate limiting (which needs the same user from context to know whose
 // bucket to draw from), then CSRF (which must reject before any handler
 // mutates state), then logging.
@@ -202,6 +206,7 @@ func middlewareChain(apiSrv *api.Server, webSrv *web.Server) []mux.MiddlewareFun
 	return []mux.MiddlewareFunc{
 		metrics.Middleware,
 		httpx.Recovery(func(r *http.Request) { metrics.Panics.WithLabelValues(metrics.PathBucket(r.URL.Path)).Inc() }),
+		webSrv.PlainHTTPPolicy,
 		api.CORS,
 		apiSrv.Auth,
 		apiSrv.RateLimit,
@@ -273,6 +278,26 @@ func main() {
 	st.OnUserLimitsChanged = apiSrv.DropUserLimiter
 	st.OnReset = apiSrv.ResetLimiters
 
+	// HTTPS. Loaded before anything listens, so a TLS_CERT/TLS_KEY pair that
+	// does not load (or a box CA that cannot be written) exits here with a
+	// readable error instead of a crash loop after "listening".
+	var tlsMgr *boxtls.Manager
+	if cfg.TLS() {
+		tlsMgr = boxtls.New(boxtls.Options{
+			Dir:      cfg.TLSDir,
+			EnvCert:  cfg.TLSCert,
+			EnvKey:   cfg.TLSKey,
+			Settings: st,
+		})
+		if err := tlsMgr.Load(); err != nil {
+			slog.Error("HTTPS certificate unavailable", "err", err, "dir", cfg.TLSDir)
+			os.Exit(1)
+		}
+		ts := tlsMgr.Status()
+		slog.Info("HTTPS certificate loaded", "source", ts.Source, "names", ts.DNSNames, "ips", ts.IPs,
+			"valid_until", ts.NotAfter.Format(time.DateOnly), "fingerprint", ts.Fingerprint)
+	}
+
 	// The monitor reads the engines and the Mac in the background for the
 	// dashboard and the System page. It shares the oMLX overview cache with
 	// the console, so a page and a tick never read oMLX twice in a row.
@@ -296,6 +321,7 @@ func main() {
 		DevDir:    os.Getenv("GW42_DEV_DIR"),
 		OMLX:      omlxCache,
 		Monitor:   mon,
+		TLS:       tlsMgr,
 	})
 
 	// Background tasks
@@ -323,23 +349,41 @@ func main() {
 	// Router
 	router := setupRouter(apiSrv, webSrv, cfg.MetricsToken)
 
-	addr := "0.0.0.0:" + cfg.Port
 	srv := &http.Server{
-		Addr:              addr,
+		Addr:              "0.0.0.0:" + cfg.Port,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1 MiB
 		// No WriteTimeout: SSE streaming responses can legitimately exceed any fixed bound.
 	}
+	if tlsMgr != nil {
+		// Set for net/http's benefit: with TLSConfig advertising h2, Serve
+		// enables HTTP/2 on the TLS connections the dual listener hands it.
+		srv.TLSConfig = tlsMgr.TLSConfig()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		slog.Error("cannot listen", "addr", srv.Addr, "err", err)
+		os.Exit(1)
+	}
+	if tlsMgr != nil {
+		// HTTPS and plain HTTP on one port: the listener tells them apart by
+		// the first byte (see internal/listen).
+		ln = listen.Dual(ln, srv.TLSConfig)
+		go tlsMgr.Maintain(ctx)
+	}
+	listen.LogPlain(srv.Addr, tlsMgr != nil)
+
 	serverErr := make(chan error, 1)
 	go func() {
-		slog.Info("Gateway42 listening (HTTP)", "addr", addr)
-		serverErr <- srv.ListenAndServe()
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErr <- err
+		}
 	}()
 
 	select {

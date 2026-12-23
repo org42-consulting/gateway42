@@ -165,6 +165,10 @@ fi
 
 PORT_SET="$(plist_env PORT 4200)"
 LOG_SET="$(plist_env LOG_FILE "${LOG_DIR}/gateway.log")"
+# HTTPS is on unless the plist switches it off; plain HTTP answers on the
+# same port either way.
+SCHEME=https
+[[ "$(plist_env GW42_TLS on)" == "off" ]] && SCHEME=http
 info "  DB    → $(plist_env GW42_DB_PATH "${DB_DIR}/gateway.db")"
 info "  Logs  → ${LOG_SET}"
 
@@ -176,7 +180,7 @@ ok "Service loaded"
 echo ""
 echo "────────────────────────────────────────"
 echo " gateway42 is running on port ${PORT_SET}"
-echo " Admin panel: http://localhost:${PORT_SET}"
+echo " Admin panel: ${SCHEME}://localhost:${PORT_SET}"
 echo ""
 echo " Manage the service:"
 echo "   Status:  launchctl print ${DOMAIN}/${LABEL}"

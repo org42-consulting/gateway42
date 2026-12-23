@@ -34,10 +34,10 @@ type desktopModel struct {
 // context window on the gateway, and the family default where an engine
 // declared one (oMLX labels its Claude Desktop aliases with the tier).
 type desktopConfig struct {
-	InferenceProvider      string         `json:"inferenceProvider"`
+	InferenceProvider       string         `json:"inferenceProvider"`
 	InferenceGatewayBaseURL string         `json:"inferenceGatewayBaseUrl"`
-	InferenceGatewayApiKey string         `json:"inferenceGatewayApiKey"`
-	InferenceModels        []desktopModel `json:"inferenceModels"`
+	InferenceGatewayApiKey  string         `json:"inferenceGatewayApiKey"`
+	InferenceModels         []desktopModel `json:"inferenceModels"`
 }
 
 // handleDesktopConfig downloads a Claude Desktop 3P configuration for one

@@ -885,6 +885,44 @@ Three things to be aware of:
   stateless, so there is no ambient browser credential to abuse. The admin UI is cookie-authenticated
   and is protected. Do not put a `/v1` route behind the session cookie, or the two models collide.
 
+### HTTPS
+
+HTTPS is on by default, and plain HTTP keeps working: both answer on the same port (`PORT`,
+default 4200). The gateway tells them apart by the first byte a client sends, so
+`https://box:4200` and `http://box:4200` are the same service. Set `GW42_TLS=off` to serve plain
+HTTP only.
+
+The certificate comes from one of three places, chosen in **Settings → HTTPS**:
+
+- **The box certificate (default).** On first start the gateway creates its own certificate
+  authority in `GW42_TLS_DIR` and issues a server certificate for `localhost`, its mDNS name and
+  its private addresses. It renews that certificate automatically, also when the box's address
+  changes. Devices trust the box once through the public page **`http://<box>:<port>/trust`**
+  (QR code in Settings → HTTPS): a one-tap profile for iPhone, iPad and Mac, a certificate for
+  Windows, Android and Linux, and instructions per platform. Nothing needs internet access. The
+  CA is name-constrained to `.local`, `.lan`, `.internal`, `.home.arpa`, `localhost` and private
+  address ranges, so even a stolen CA key cannot impersonate a public website.
+- **An organisation certificate.** For customers with their own CA, whose root their managed
+  devices already trust: the dashboard creates a signing request (the key stays on the box) and
+  installs the signed certificate, or takes a certificate and key made elsewhere. No per-device
+  steps.
+- **`TLS_CERT` and `TLS_KEY`.** An operator-managed pair that overrides the dashboard. Replaced
+  files are picked up within the hour.
+
+Certificates are swapped without a restart. Chains may be in any order: the gateway serves the
+certificate that matches the key first, followed by its intermediates. A certificate that cannot
+be loaded is reported at startup instead of surfacing mid-serve; an organisation certificate that
+stops loading falls back to the box certificate, with the reason shown in Settings.
+
+**Plain HTTP on the network** can be switched off in Settings → HTTPS. Other devices are then
+redirected to HTTPS (308, which keeps the method), except for the trust page; requests from the
+gateway machine itself always pass. The admin session cookie is marked `Secure` only on HTTPS
+requests, so logging in works on either scheme.
+
+Claude Desktop 3P accepts a gateway URL over HTTPS, or plain HTTP only on a loopback address;
+the HTTPS address (and a device that has trusted the box) is what the rest of the fleet uses.
+
+See [HTTPS_SETUP.md](HTTPS_SETUP.md) for the details per device and for organisations.
 
 ## Storage and data handling
 
@@ -1195,6 +1233,10 @@ All configuration is via environment variables. No variables are strictly requir
 | `GW42_MAX_REQUEST_BYTES` | `33554432` | Maximum API request body (32 MiB, the Anthropic API's own limit). Claude Desktop, Cowork and Claude Code resend the whole session, screenshots included, on every turn, so this bounds the usable conversation, not a single message. Larger bodies get `413`. |
 | `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARN` (or `WARNING`), `ERROR`. An unrecognised value falls back to `INFO` with a warning. |
 | `LOG_FILE` | `./logs/gateway.log` | Application log file, written in addition to stderr; the directory is created if needed. Set it empty to log to stderr only. When stderr is already redirected to this same file (as `install.sh` does under launchd) it is written once, not twice. |
+| `GW42_TLS` | `on` | HTTPS and plain HTTP on the same port. `off` serves plain HTTP only. See [HTTPS](#https). |
+| `GW42_TLS_DIR` | `tls` beside the database directory | Holds the box CA and the certificates managed in Settings → HTTPS (`~/.gateway42/tls` for an `install.sh` service). Keys are written `0600`. |
+| `TLS_CERT` | _(empty)_ | Certificate (chain) file. With `TLS_KEY`, overrides the certificate chosen in the dashboard. |
+| `TLS_KEY` | _(empty)_ | Private key file for `TLS_CERT`. |
 | `GW42_UPSTREAM_CONCURRENCY` | `8` | Maximum simultaneous in-flight requests per engine. Requests beyond this are rejected with `503` and a `Retry-After` header rather than queued. |
 | `GW42_METRICS_TOKEN` | _(empty)_ | Bearer token a Prometheus scraper can use for `/metrics`. Unset means only an admin session can read it. |
 | `GW42_LOG_RETENTION_DAYS` | `30` | Age after which interaction and request-log rows are deleted. A sweep runs at startup and hourly thereafter. Set to `0` to keep everything — note that interaction logs hold full prompts and responses, so an unbounded table grows with traffic and retains user content indefinitely. |
