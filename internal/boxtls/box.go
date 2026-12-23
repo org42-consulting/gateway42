@@ -235,6 +235,10 @@ func (m *Manager) ensureLeaf(ca caPair) (tls.Certificate, *x509.Certificate, err
 	if c, leaf, err := loadPairFiles(m.path(fileBoxCert), m.path(fileBoxKey)); err == nil {
 		fresh := m.opts.Now().Add(renewBefore).Before(leaf.NotAfter)
 		if leaf.CheckSignatureFrom(ca.cert) == nil && fresh && sameNames(leaf, want) {
+			// box-cert.pem on disk is the leaf alone; the wire gets
+			// leaf + CA so a client that lacks the CA still sees its
+			// issuer.
+			c.Certificate = append(c.Certificate, ca.cert.Raw)
 			return c, leaf, nil
 		}
 	}
@@ -280,7 +284,10 @@ func (m *Manager) issueLeaf(ca caPair, want Names) (tls.Certificate, *x509.Certi
 	if err := writeFileAtomic(m.path(fileBoxCert), certPEM, 0o644); err != nil {
 		return tls.Certificate{}, nil, err
 	}
-	return loadPair(certPEM, keyPEM)
+	// Serve the chain leaf → CA: orderChain drops nothing now, and a client
+	// that lacks the CA in its store still cannot build the chain from the
+	// leaf alone.
+	return loadPair(append(certPEM, pemCert(ca.cert.Raw)...), keyPEM)
 }
 
 func randomSerial() *big.Int {

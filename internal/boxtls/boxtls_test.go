@@ -540,6 +540,18 @@ func TestHandshakeAndHotSwap(t *testing.T) {
 	if first != m.Status().Fingerprint {
 		t.Error("served certificate is not the live one")
 	}
+	// The wire chain, leaf first: a client that receives only the leaf
+	// cannot see its issuer, and Claude Desktop's agent then reports
+	// UNABLE_TO_VERIFY_LEAF_SIGNATURE.
+	c, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{RootCAs: caPool(t, m), ServerName: "localhost"})
+	if err != nil {
+		t.Fatalf("chain handshake: %v", err)
+	}
+	n := len(c.ConnectionState().PeerCertificates)
+	c.Close()
+	if n < 2 {
+		t.Errorf("served chain has %d certificates, want leaf + box CA", n)
+	}
 	f.names.IPs = append(f.names.IPs, net.ParseIP("10.9.9.9"))
 	m.Refresh()
 	if second := dial(); second == first {
