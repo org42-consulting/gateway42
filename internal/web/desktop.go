@@ -15,12 +15,28 @@ import (
 	"time"
 )
 
-// desktopModel is one entry of inferenceModels in a Claude Desktop 3P config:
-// the model ID the gateway expects, and the Claude model the app treats it as
-// so the picker gets that model's effort controls and context window.
+// desktopRoute names a local model under a Claude-shaped route ID: Claude
+// Desktop drops every inferenceModels entry whose name references no
+// Anthropic model, so a local model gets a route that carries its Claude
+// tier — gw42-sonnet-qwen4 — and the local model ID rides along as the
+// entry's labelOverride, so the picker still shows the local name. The
+// route must also stay distinct per local model.
+func desktopRoute(name, tier string) string {
+	return "gw42-" + tier + "-" + name
+}
+
+// desktopModel is one entry of inferenceModels in a Claude Desktop 3P config.
 type desktopModel struct {
-	Name      string `json:"name"`
+	// Name is the route the gateway expects: Claude-shaped (the app
+	// rejects anything else) and stable across the app's own name checks.
+	Name string `json:"name"`
+	// BehavesAs names the Claude model behind the route so the picker gets
+	// that model's effort controls and context window.
 	BehavesAs string `json:"behavesAs"`
+	// LabelOverride is the local model ID the picker shows: without it the
+	// app labels the route after the Claude model it names, and the picker
+	// would claim to serve Claude when it serves a local model.
+	LabelOverride string `json:"labelOverride,omitempty"`
 }
 
 // desktopConfig is the JSON form Claude Desktop 3P takes: the export of the
@@ -30,9 +46,13 @@ type desktopModel struct {
 //
 // inferenceModels is listed rather than discovered: the picker fills itself
 // from GET /v1/models only with Claude-recognizable IDs, and these local model
-// IDs are not, so each entry names a Claude model to behave as — the largest
-// context window on the gateway, and the family default where an engine
-// declared one (oMLX labels its Claude Desktop aliases with the tier).
+// IDs are not — the app drops an entry whose name references no Anthropic
+// model outright — so every local model gets a Claude-shaped route that
+// carries its tier (gw42-sonnet-qwen4), the local ID shows through as the
+// entry's labelOverride, and behavesAs names the Claude model whose effort
+// controls and context window the entry borrows: the family the engine
+// declared, and failing that the tier of the largest context window on the
+// gateway.
 type desktopConfig struct {
 	InferenceProvider       string         `json:"inferenceProvider"`
 	InferenceGatewayBaseURL string         `json:"inferenceGatewayBaseUrl"`
@@ -89,7 +109,16 @@ func (ws *Server) handleDesktopConfig(w http.ResponseWriter, r *http.Request) {
 
 	models := make([]desktopModel, 0, len(names))
 	for i, name := range names {
-		models = append(models, desktopModel{Name: name, BehavesAs: desktopBehavesAs(raws[i])})
+		behaves := desktopBehavesAs(raws[i])
+		// Tier from the behavesAs ID (claude-sonnet-5 → sonnet): the route
+		// carries the tier so the app's label derives from it, and the
+		// local model ID rides along as the picker label.
+		tier := strings.TrimSuffix(strings.TrimPrefix(behaves, "claude-"), "-5")
+		models = append(models, desktopModel{
+			Name:          desktopRoute(name, tier),
+			BehavesAs:     behaves,
+			LabelOverride: name,
+		})
 	}
 
 	cfg := desktopConfig{

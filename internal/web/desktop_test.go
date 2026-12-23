@@ -80,13 +80,15 @@ func TestDesktopConfigExport(t *testing.T) {
 		t.Errorf("apiKey = %q, want the client's key", got.InferenceGatewayApiKey)
 	}
 	// First entry is the default model; the tier label beats the heuristic.
+	// The route name is Claude-shaped (the app rejects other names), the
+	// local model ID rides along as the picker label.
 	if len(got.InferenceModels) != 2 {
 		t.Fatalf("models = %+v, want two", got.InferenceModels)
 	}
-	if got.InferenceModels[0] != (desktopModel{Name: "big-model", BehavesAs: "claude-sonnet-5"}) {
-		t.Errorf("big-model entry = %+v, want sonnet mapping", got.InferenceModels[0])
+	if got.InferenceModels[0] != (desktopModel{Name: "gw42-sonnet-big-model", BehavesAs: "claude-sonnet-5", LabelOverride: "big-model"}) {
+		t.Errorf("big-model entry = %+v, want a sonnet route labelled big-model", got.InferenceModels[0])
 	}
-	if got.InferenceModels[1] != (desktopModel{Name: "small-model", BehavesAs: "claude-haiku-5"}) {
+	if got.InferenceModels[1] != (desktopModel{Name: "gw42-haiku-small-model", BehavesAs: "claude-haiku-5", LabelOverride: "small-model"}) {
 		t.Errorf("small-model entry = %+v, want the engine's tier", got.InferenceModels[1])
 	}
 }
