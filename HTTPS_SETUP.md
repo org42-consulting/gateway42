@@ -1,11 +1,11 @@
 # HTTPS for a Gateway42 box
 
-A Gateway42 box serves **HTTPS and plain HTTP on the same port** (7000 by default), on the
+A Gateway42 box serves **HTTPS and plain HTTP on the same port** (4200 by default), on the
 customer's own network, with or without an internet connection:
 
 ```
-https://<box>:7000/v1     encrypted
-http://<box>:7000/v1      plain, still available
+https://<box>:4200/v1     encrypted
+http://<box>:4200/v1      plain, still available
 ```
 
 Nothing has to be installed on the box. On first start it creates its own certificate authority
@@ -30,7 +30,7 @@ so even a stolen CA key cannot be used to impersonate a public website.
 Open the **trust page** on the device, over plain HTTP:
 
 ```
-http://<box>:7000/trust
+http://<box>:4200/trust
 ```
 
 Settings → HTTPS in the dashboard shows the address and a QR code for phones. The page opens the
@@ -67,6 +67,9 @@ because the CA stays the same.
 If the network's DNS gives the box another name, add it under Settings → HTTPS → *Extra names*.
 It must end in `.local`, `.lan`, `.internal` or `.home.arpa`; for other names, use a certificate
 from your organisation.
+
+If an older install still runs on port 7000, see
+[Upgrading from port 7000](README_SERVICE.md#upgrading-from-port-7000).
 
 ## Certificate from your organisation
 

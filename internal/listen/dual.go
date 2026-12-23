@@ -3,7 +3,7 @@
 // The first byte a client sends tells the two apart: a TLS connection opens
 // with a handshake record, content type 22 (0x16), and no HTTP request
 // starts with that byte — a method name is printable ASCII. So one port
-// answers both https://box:7000 and http://box:7000, and nobody has to know
+// answers both https://box:4200 and http://box:4200, and nobody has to know
 // which port means what.
 package listen
 
