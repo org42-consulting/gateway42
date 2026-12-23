@@ -62,6 +62,7 @@ type SettingsData struct {
 	BaseData
 	Alerts     []AlertField // the Alerts card's thresholds
 	CheckEvery string       // how often the monitor looks: "15 s"
+	HTTPS      *HTTPSView
 }
 
 // ClientsData holds data for the Clients page: the registered clients and the
@@ -117,6 +118,9 @@ const sessionName = "gw42_session"
 
 func (ws *Server) getSession(r *http.Request) *sessions.Session {
 	sess, _ := ws.sessions.Get(r, sessionName)
+	// HTTPS and plain HTTP share a port: mark the cookie Secure only when
+	// this request came over HTTPS, or a plain-HTTP login would never stick.
+	sess.Options.Secure = requestIsHTTPS(r)
 	return sess
 }
 
@@ -215,6 +219,10 @@ var templateFuncs = template.FuncMap{
 	"omlxSections": omlxSectionLinks,
 }
 
+// standalonePages render without base.html: the login page, and the public
+// trust page, which must work on a device with no internet (no CDN assets).
+var standalonePages = map[string]bool{"login": true, "trust": true}
+
 // pageTemplates is every page rendered inside base.html; login is standalone.
 var pageTemplates = []string{"dashboard", "clients", "settings", "logs", "help", "confirm_delete", "api_key", "engines", "system", "usage"}
 
@@ -230,7 +238,7 @@ func (ws *Server) assetFS(embedded fs.FS) fs.FS {
 // parsePage parses one page's templates from fsys.
 func parsePage(fsys fs.FS, page string) (*template.Template, error) {
 	files := []string{"templates/base.html", "templates/" + page + ".html"}
-	if page == "login" {
+	if standalonePages[page] {
 		files = files[1:]
 	}
 	return template.New("").Funcs(templateFuncs).ParseFS(fsys, files...)
@@ -238,7 +246,7 @@ func parsePage(fsys fs.FS, page string) (*template.Template, error) {
 
 func (ws *Server) initTemplates() {
 	ws.tmpls = make(map[string]*template.Template)
-	for _, page := range append([]string{"login"}, pageTemplates...) {
+	for _, page := range append([]string{"login", "trust"}, pageTemplates...) {
 		ws.tmpls[page] = template.Must(parsePage(ws.assetFS(ws.templateFS), page))
 	}
 }
@@ -260,11 +268,9 @@ func (ws *Server) renderPage(w http.ResponseWriter, page string, data interface{
 		t = fresh
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	var name string
-	if page == "login" {
-		name = "login.html"
-	} else {
-		name = "base.html"
+	name := "base.html"
+	if standalonePages[page] {
+		name = page + ".html"
 	}
 	if err := t.ExecuteTemplate(w, name, data); err != nil {
 		slog.Error("template error", "page", page, "err", err)

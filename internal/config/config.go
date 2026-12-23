@@ -7,6 +7,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -47,10 +48,23 @@ type Config struct {
 	// figure, and the old 8 × MaxMsgLen (2 MiB) answered 413 well inside the
 	// model's context window. The default matches the Anthropic API's own
 	// 32 MB request limit, the size these clients are built to stay under.
-	MaxRequestBytes     int
-	LogLevel            string
-	LogFile             string
-	Port                string
+	MaxRequestBytes int
+	LogLevel        string
+	LogFile         string
+	Port            string
+	// TLSEnabled serves HTTPS and plain HTTP on the same port (GW42_TLS,
+	// default on; "off" serves plain HTTP only). The certificate comes from
+	// TLSCert/TLSKey when both are set, otherwise from the box's own CA or an
+	// organisation certificate managed in the dashboard (see internal/boxtls).
+	TLSEnabled bool
+	// TLSCert and TLSKey (TLS_CERT, TLS_KEY) name an operator-managed
+	// certificate that overrides the dashboard's choice.
+	TLSCert string
+	TLSKey  string
+	// TLSDir (GW42_TLS_DIR) holds the box CA and the managed certificates.
+	// Defaults to "tls" beside the database directory: ~/.gateway42/tls for
+	// an install.sh service.
+	TLSDir              string
 	UpstreamConcurrency int
 
 	// LogRetentionDays bounds how long rows stay in the logs and request_logs
@@ -90,6 +104,15 @@ type Config struct {
 	TrustedProxies []string
 }
 
+// TLS reports whether the server serves HTTPS (alongside plain HTTP).
+func (c Config) TLS() bool { return c.TLSEnabled }
+
+// defaultTLSDir is "tls" beside the database's directory: db/gateway.db
+// gives tls, ~/.gateway42/db/gateway.db gives ~/.gateway42/tls.
+func defaultTLSDir(dbPath string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(dbPath)), "tls")
+}
+
 // getEnv retrieves an environment variable or returns a fallback value
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -122,7 +145,7 @@ func Load() Config {
 			}
 		}
 	}
-	return Config{
+	cfg := Config{
 		DBPath:               getEnv("GW42_DB_PATH", "./db/gateway.db"),
 		AdminPassword:        getEnv("ADMIN_PASSWORD", ""),
 		DefaultRL:            getEnvInt("DEFAULT_RATE_LIMIT", 10),
@@ -137,6 +160,9 @@ func Load() Config {
 		LogLevel:             getEnv("LOG_LEVEL", "INFO"),
 		LogFile:              getEnv("LOG_FILE", "./logs/gateway.log"),
 		Port:                 getEnv("PORT", "4200"),
+		TLSCert:              getEnv("TLS_CERT", ""),
+		TLSKey:               getEnv("TLS_KEY", ""),
+		TLSEnabled:           !strings.EqualFold(getEnv("GW42_TLS", "on"), "off"),
 		UpstreamConcurrency:  getEnvInt("GW42_UPSTREAM_CONCURRENCY", 8),
 		LogRetentionDays:     getEnvInt("GW42_LOG_RETENTION_DAYS", 30),
 		MonitorIntervalSec:   max(getEnvInt("GW42_MONITOR_INTERVAL", 15), 5),
@@ -146,4 +172,6 @@ func Load() Config {
 		KeyEncryptionKey:     getEnv("GW42_KEY_ENCRYPTION_KEY", ""),
 		TrustedProxies:       trustedProxies,
 	}
+	cfg.TLSDir = getEnv("GW42_TLS_DIR", defaultTLSDir(cfg.DBPath))
+	return cfg
 }

@@ -274,6 +274,7 @@ func (ws *Server) handleAdminSettingsPage(w http.ResponseWriter, r *http.Request
 		BaseData:   ws.newBaseData(w, r),
 		Alerts:     alertFields(monitor.LoadThresholds(ws.store)),
 		CheckEvery: ws.checkEvery(),
+		HTTPS:      ws.httpsView(r),
 	})
 }
 

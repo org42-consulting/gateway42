@@ -93,7 +93,16 @@ launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.gateway42.service.plis
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gateway42.service.plist
 ```
 
-See the main [README.md](README.md#configuration) for all available variables, including `ADMIN_PASSWORD`, and others.
+See the main [README.md](README.md#configuration) for all available variables, including `ADMIN_PASSWORD`, `TLS_CERT`/`TLS_KEY` for HTTPS, and others.
+
+## HTTPS
+
+The installed service answers HTTPS and plain HTTP on the gateway's port out of the box, with a
+certificate from the box's own certificate authority. Devices trust it once via
+`http://<this-mac>:<port>/trust`; an organisation can install its own certificate in
+Settings → HTTPS instead.
+
+See **[HTTPS_SETUP.md](HTTPS_SETUP.md)** for the details.
 
 ---
 

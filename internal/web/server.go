@@ -15,8 +15,10 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"gateway42/internal/boxtls"
 	"gateway42/internal/config"
 	"gateway42/internal/engine"
 	"gateway42/internal/host"
@@ -57,6 +59,9 @@ type Options struct {
 
 	// Home is the folder "~" means in a service's log path; "" = the user's.
 	Home string
+
+	// TLS is the HTTPS certificate manager; nil when GW42_TLS=off.
+	TLS *boxtls.Manager
 }
 
 // Server is the admin console.
@@ -67,6 +72,11 @@ type Server struct {
 	logs     *logging.Buffer
 	sessions *sessions.CookieStore
 	login    *loginGuard
+
+	// tls is the certificate manager (nil with GW42_TLS=off); lanHTTP is
+	// the admin's "plain HTTP on the network" switch, read on every request.
+	tls     *boxtls.Manager
+	lanHTTP atomic.Bool
 
 	templateFS fs.FS
 	staticFS   fs.FS
@@ -107,6 +117,7 @@ func New(opts Options) *Server {
 		logs:       opts.Logs,
 		sessions:   newSessionStore(opts.Config),
 		login:      &loginGuard{},
+		tls:        opts.TLS,
 		templateFS: opts.Templates,
 		staticFS:   opts.Static,
 		imageFS:    opts.Images,
@@ -125,6 +136,10 @@ func New(opts Options) *Server {
 	}
 	if ws.home = opts.Home; ws.home == "" {
 		ws.home, _ = os.UserHomeDir()
+	}
+	ws.lanHTTP.Store(true)
+	if ws.store != nil {
+		ws.loadLANHTTP()
 	}
 	ws.initTemplates()
 	return ws
@@ -155,7 +170,10 @@ func newSessionStore(cfg config.Config) *sessions.CookieStore {
 	store.Options = &sessions.Options{
 		MaxAge:   cfg.SessionTTL,
 		HttpOnly: true,
-		Path:     "/",
+		// Secure is decided per request in getSession: the same port
+		// serves HTTPS and plain HTTP, and a Secure cookie set over plain
+		// HTTP would be dropped, logging the admin out on every page.
+		Path: "/",
 		// Lax, set explicitly: the zero value of http.SameSite omits the
 		// attribute entirely, which leaves the behaviour up to each browser's
 		// default. Lax stops the cookie riding along on cross-site POSTs,
@@ -209,6 +227,10 @@ func (ws *Server) Assets(r *mux.Router) {
 func (ws *Server) Routes(r *mux.Router) {
 	// Public
 	r.HandleFunc("/", ws.handleIndex).Methods("GET")
+	r.HandleFunc("/trust", ws.handleTrust).Methods("GET")
+	r.HandleFunc("/trust/gateway42-ca.pem", ws.handleTrustPEM).Methods("GET")
+	r.HandleFunc("/trust/gateway42-ca.crt", ws.handleTrustDER).Methods("GET")
+	r.HandleFunc("/trust/gateway42.mobileconfig", ws.handleTrustProfile).Methods("GET")
 	r.HandleFunc("/admin", ws.handleAdminLogin).Methods("POST")
 	r.HandleFunc("/logout", ws.handleLogout).Methods("POST")
 
@@ -255,6 +277,14 @@ func (ws *Server) Routes(r *mux.Router) {
 	r.HandleFunc("/admin/usage", ws.handleUsagePage).Methods("GET")
 	r.HandleFunc("/admin/usage.csv", ws.handleUsageCSV).Methods("GET")
 	r.HandleFunc("/admin/settings-page", ws.handleAdminSettingsPage).Methods("GET")
+	r.HandleFunc("/admin/https/lan-http", ws.httpsAction(ws.handleHTTPSLANHTTP)).Methods("POST")
+	r.HandleFunc("/admin/https/use-box", ws.httpsAction(ws.handleHTTPSUseBox)).Methods("POST")
+	r.HandleFunc("/admin/https/regenerate-ca", ws.httpsAction(ws.handleHTTPSRegenerate)).Methods("POST")
+	r.HandleFunc("/admin/https/names", ws.httpsAction(ws.handleHTTPSExtraNames)).Methods("POST")
+	r.HandleFunc("/admin/https/csr", ws.httpsAction(ws.handleHTTPSCreateCSR)).Methods("POST")
+	r.HandleFunc("/admin/https/csr", ws.handleHTTPSCSRDownload).Methods("GET")
+	r.HandleFunc("/admin/https/csr/cancel", ws.httpsAction(ws.handleHTTPSCancelCSR)).Methods("POST")
+	r.HandleFunc("/admin/https/install", ws.httpsAction(ws.handleHTTPSInstall)).Methods("POST")
 	r.HandleFunc("/admin/engine-test", ws.handleEngineTest).Methods("GET")
 	r.HandleFunc("/admin/engine-test-draft", ws.handleEngineTestDraft).Methods("POST")
 	r.HandleFunc("/admin/omlx-download-stream", ws.handleOMLXDownloadStream).Methods("GET")
