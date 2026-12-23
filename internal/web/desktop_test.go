@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -59,6 +60,21 @@ func TestDesktopConfigExport(t *testing.T) {
 	}
 	if got.InferenceGatewayBaseURL != "http://gw.example:7000" {
 		t.Errorf("baseUrl = %q, want scheme://host with no path", got.InferenceGatewayBaseURL)
+	}
+	// Claude Desktop drops a non-loopback http:// base URL, so the exported
+	// config follows the scheme the admin's browser used: https:// from the
+	// dashboard's own HTTPS, http:// only from a plain-HTTP connection.
+	r2 := requestWithSession(t, http.MethodGet, "/admin/desktop-config/1", map[interface{}]interface{}{"admin": true})
+	r2.Host = "gw.example:7000"
+	r2.TLS = &tls.ConnectionState{}
+	rec2 := httptest.NewRecorder()
+	setupRouter().ServeHTTP(rec2, r2)
+	var gotTLS desktopConfig
+	if err := json.Unmarshal(rec2.Body.Bytes(), &gotTLS); err != nil {
+		t.Fatalf("not JSON over TLS: %v", err)
+	}
+	if gotTLS.InferenceGatewayBaseURL != "https://gw.example:7000" {
+		t.Errorf("baseUrl over TLS = %q, want https://", gotTLS.InferenceGatewayBaseURL)
 	}
 	if got.InferenceGatewayApiKey != "hk_agentkey" {
 		t.Errorf("apiKey = %q, want the client's key", got.InferenceGatewayApiKey)
