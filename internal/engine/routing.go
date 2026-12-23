@@ -43,7 +43,9 @@ const ownIDsTimeout = time.Second
 type routeIndex struct {
 	// byModel maps a model name to the IDs of the engines serving it, in
 	// engine insertion order (the settings-list order): the first ID is the
-	// primary, the rest are failover targets for it.
+	// primary, the rest are failover targets for it. Route aliases (the
+	// Claude-shaped names a Claude Desktop config exports) map like a model
+	// name: look them up under engine.RouteAliasModel.
 	byModel map[string][]int
 	built   time.Time
 	// probed is true when at least one engine answered. An index that is
@@ -299,9 +301,11 @@ func (reg *Registry) RouteModel(ModelName string) []Engine {
 // enginesForModel resolves a model's ordered engine-ID list from the index to
 // live adapters, preserving priority order and dropping IDs whose adapter no
 // longer exists (an engine deleted after the index was built). Returns nil
-// when the index has no list for the model.
+// when the index has no list for the model. A route alias (a Claude Desktop
+// config entry's Claude-shaped name) resolves to the local model it names —
+// the gateway never holds the alias itself, only the model behind it.
 func (reg *Registry) enginesForModel(idx *routeIndex, ModelName string) []Engine {
-	ids := idx.byModel[ModelName]
+	ids := idx.byModel[RouteAliasModel(ModelName)]
 	if len(ids) == 0 {
 		return nil
 	}
@@ -337,7 +341,7 @@ func (reg *Registry) SelectEngine(model string) (Engine, RouteErr) {
 	}
 
 	idx := reg.currentRouteIndex()
-	if ids := idx.byModel[model]; len(ids) > 0 {
+	if ids := idx.byModel[RouteAliasModel(model)]; len(ids) > 0 {
 		for _, id := range ids {
 			if a := reg.Adapter(id); a != nil {
 				return a, RouteOK
@@ -355,7 +359,7 @@ func (reg *Registry) SelectEngine(model string) (Engine, RouteErr) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		idx = reg.rebuildRouteIndex(ctx)
 		cancel()
-		if ids := idx.byModel[model]; len(ids) > 0 {
+		if ids := idx.byModel[RouteAliasModel(model)]; len(ids) > 0 {
 			for _, id := range ids {
 				if a := reg.Adapter(id); a != nil {
 					return a, RouteOK

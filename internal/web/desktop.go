@@ -15,16 +15,6 @@ import (
 	"time"
 )
 
-// desktopRoute names a local model under a Claude-shaped route ID: Claude
-// Desktop drops every inferenceModels entry whose name references no
-// Anthropic model, so a local model gets a route that carries its Claude
-// tier — gw42-sonnet-qwen4 — and the local model ID rides along as the
-// entry's labelOverride, so the picker still shows the local name. The
-// route must also stay distinct per local model.
-func desktopRoute(name, tier string) string {
-	return "gw42-" + tier + "-" + name
-}
-
 // desktopModel is one entry of inferenceModels in a Claude Desktop 3P config.
 type desktopModel struct {
 	// Name is the route the gateway expects: Claude-shaped (the app
@@ -115,7 +105,7 @@ func (ws *Server) handleDesktopConfig(w http.ResponseWriter, r *http.Request) {
 		// local model ID rides along as the picker label.
 		tier := strings.TrimSuffix(strings.TrimPrefix(behaves, "claude-"), "-5")
 		models = append(models, desktopModel{
-			Name:          desktopRoute(name, tier),
+			Name:          engine.RouteAliasName(tier, name),
 			BehavesAs:     behaves,
 			LabelOverride: name,
 		})

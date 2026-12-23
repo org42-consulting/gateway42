@@ -93,6 +93,30 @@ func timeoutFor(sec int) time.Duration {
 	return defaultUpstreamTimeout
 }
 
+// RouteAliasPrefix marks the routes the Claude Desktop 3P config exports: the
+// app drops an entry whose name references no Anthropic model, so each local
+// model is offered under a Claude-shaped route (RouteAliasName) that carries
+// its tier. The app sends the route back on every request, so the routing
+// index and the engine request resolve it to the local model with
+// RouteAliasModel.
+const RouteAliasPrefix = "gw42-"
+
+// RouteAliasName returns the route a local model gets in a Claude Desktop
+// config, given its Claude tier (sonnet, haiku, …).
+func RouteAliasName(tier, name string) string {
+	return RouteAliasPrefix + tier + "-" + name
+}
+
+// RouteAliasModel returns the local model a route names, or the name itself
+// when it is not a route alias — the common case.
+func RouteAliasModel(name string) string {
+	parts := strings.SplitN(name, "-", 3)
+	if len(parts) == 3 && parts[0] == strings.TrimSuffix(RouteAliasPrefix, "-") {
+		return parts[2]
+	}
+	return name
+}
+
 // A stream is bounded by inactivity rather than by total duration. Measured on
 // the local engine at ~58 generated tokens/s, 120s of wall clock is only ~6.9k
 // output tokens, which a single agent completion legitimately exceeds; a wedged

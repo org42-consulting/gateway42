@@ -79,6 +79,28 @@ func TestAnthropicTopKAndThinkingBudget(t *testing.T) {
 	}
 }
 
+// ── Route aliases ────────────────────────────────────────────────────────────
+
+// A Claude Desktop config entry sends its route name (Claude-shaped, so the
+// app accepts it) on every request; the engine behind it has never heard of
+// the route, so the request it receives carries the local model ID.
+func TestMessagesRouteAliasSendsLocalModelToEngine(t *testing.T) {
+	var body map[string]interface{}
+	post := engineFixture(t, engine.TypeOpenAICompat, "qwen4", func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"model":"qwen4","usage":{"input_tokens":1,"output_tokens":1}}`))
+	})
+	rec := post("POST", "/v1/messages", "application/json",
+		`{"model":"gw42-sonnet-qwen4","max_tokens":16,"messages":[{"role":"user","content":"say ok"}]}`)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if body["model"] != "qwen4" {
+		t.Errorf("engine got model %v, want the local model behind the route", body["model"])
+	}
+}
+
 // ── Remote images ────────────────────────────────────────────────────────────
 
 func TestIsPublicAddr(t *testing.T) {

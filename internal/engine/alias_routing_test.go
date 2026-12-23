@@ -55,6 +55,39 @@ func TestRouteAliasedModelByItsOwnID(t *testing.T) {
 	}
 }
 
+// A route alias — the Claude-shaped name a Claude Desktop config exports —
+// routes to the local model it names, and only through that name: the engine
+// holds the local model, never the alias.
+func TestRouteAliasResolvesToLocalModel(t *testing.T) {
+	srv := aliasOMLX(t, `{"data":[{"id":"qwen4"}]}`, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[{"id":"qwen4"}]}`))
+	})
+	reg := withRegistry(t)
+	if err := reg.Save([]Config{{ID: 1, Name: "omlx", Type: TypeOMLX, BaseURL: srv.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	alias := RouteAliasName("sonnet", "qwen4")
+	if alias != "gw42-sonnet-qwen4" {
+		t.Fatalf("RouteAliasName = %q", alias)
+	}
+	if got := RouteAliasModel(alias); got != "qwen4" {
+		t.Errorf("RouteAliasModel(%q) = %q, want qwen4", alias, got)
+	}
+	if got := RouteAliasModel("qwen4"); got != "qwen4" {
+		t.Errorf("RouteAliasModel of a plain name = %q, want it unchanged", got)
+	}
+	if got := reg.RouteModel(alias); len(got) != 1 {
+		t.Errorf("RouteModel(%q) = %d engines, want 1", alias, len(got))
+	}
+	if _, rerr := reg.SelectEngine(alias); rerr != RouteOK {
+		t.Errorf("SelectEngine(%q) = %v, want RouteOK", alias, rerr)
+	}
+	// A route for a model the engine does not hold stays unroutable.
+	if got := reg.RouteModel(RouteAliasName("haiku", "gemma")); got == nil || len(got) != 0 {
+		t.Errorf("RouteModel of a missing model = %v, want an empty list", got)
+	}
+}
+
 // The own-ID lookup is an extra: failing or hanging, it must not cost the
 // listed models their route.
 func TestRouteListedModelsWithoutStatus(t *testing.T) {

@@ -894,6 +894,12 @@ func (srv *Server) acquireEngine(w http.ResponseWriter, r *http.Request, model s
 // when the engine is the OpenAI platform.
 func buildEngineRequest(adapter engine.Engine, data map[string]interface{}, messages []map[string]interface{}) map[string]interface{} {
 	req := openAICompatRequest(data, messages)
+	// A Claude Desktop route alias (RouteAliasModel) names the local model the
+	// engine serves under its own ID; the engine has never heard of the route,
+	// so the request carries the local ID instead.
+	if m, ok := data["model"].(string); ok {
+		req["model"] = engine.RouteAliasModel(m)
+	}
 	// chat_template_kwargs is a local-engine extension (vLLM, oMLX, LM Studio,
 	// llama.cpp); the OpenAI platform rejects unknown parameters, and the
 	// Anthropic translation sends it on every request.
