@@ -42,9 +42,14 @@ func (f *fakeOMLXAdmin) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.URL.Path == "/v1/models":
+		w.Write([]byte(`{"data":[{"id":"Qwen3-8B-4bit","size":4600000000},
+			{"id":"gemma-3-12b","size":7000000000},
+			{"id":"Draft-8B","size":1000000000}]}`))
 	case r.URL.Path == "/v1/models/status":
 		w.Write([]byte(`{"models":[{"id":"Qwen3-8B-4bit","loaded":true,"is_loading":false,"estimated_size":4600000000},
-			{"id":"gemma-3-12b","loaded":false,"is_loading":true,"estimated_size":7000000000}]}`))
+			{"id":"gemma-3-12b","loaded":false,"is_loading":true,"estimated_size":7000000000},
+			{"id":"Draft-8B","loaded":false,"is_loading":false,"is_helper":true,"estimated_size":1000000000}]}`))
 	case r.URL.Path == "/admin/api/hf/search":
 		w.Write([]byte(`{"models":[{"repo_id":"mlx-community/Qwen3-8B-4bit","name":"mlx-community/Qwen3-8B-4bit","downloads":1234,"size":4600000000,"size_formatted":"4.6 GB"}],"total":1}`))
 	case r.URL.Path == "/admin/api/hf/download" && r.Method == http.MethodPost:
@@ -84,13 +89,15 @@ func (f *fakeOMLXAdmin) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // callLog is the management calls the engine received; the probe refresh a
-// successful action triggers in the background (GET /v1/models) is left out.
+// successful action triggers in the background (GET /v1/models, and the
+// GET /v1/models/status its oMLX helper filter rides along with) is left
+// out.
 func (f *fakeOMLXAdmin) callLog() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []string
 	for _, c := range f.calls {
-		if c != "GET /v1/models" {
+		if c != "GET /v1/models" && c != "GET /v1/models/status" {
 			out = append(out, c)
 		}
 	}
@@ -129,6 +136,30 @@ func TestOMLXModelStatusOverlay(t *testing.T) {
 	got = engine.WithOMLXStatus(t.Context(), b, []engine.ModelDetail{{Name: "Qwen3-8B-4bit"}})
 	if !got[0].Manageable || got[0].Loaded {
 		t.Errorf("without status = %+v", got[0])
+	}
+}
+
+// A helper (a speculative-decoding draft) is not a model a client can use:
+// /v1/models lists it as ordinary, so the probe filters it out through
+// /v1/models/status, keeping it out of the catalogue, the config exports and
+// the route index alike.
+func TestProbeLeavesHelpersOut(t *testing.T) {
+	f := newFakeOMLXAdmin(t)
+	ec := engine.Config{ID: 1, Name: "mac", Type: engine.TypeOMLX, BaseURL: f.srv.URL, APIKey: "sk-omlx-main"}
+	a := engine.NewAdapter(ec, 2)
+	withOMLXEngine(t, f, "sk-omlx-main")
+	reg := useEngines(t, []engine.Config{ec}, map[int]engine.Engine{1: a})
+	pd := reg.Probe(1, a)
+	if !pd.Status {
+		t.Fatal("engine not reachable")
+	}
+	for _, n := range pd.Models {
+		if n == "Draft-8B" {
+			t.Error("the helper Draft-8B is listed; the probe must leave helpers out")
+		}
+	}
+	if len(pd.Models) != 2 {
+		t.Errorf("models = %v, want the two non-helpers", pd.Models)
 	}
 }
 

@@ -377,7 +377,9 @@ func TestInflightLoadShowsLoading(t *testing.T) {
 }
 
 // The Settings page links oMLX engines to the Models tab instead of listing
-// their models, so it has no reason to ask oMLX which are loaded.
+// their models, so it has no reason to ask oMLX which are loaded — and the
+// probe no longer asks either: its oMLX overlay runs only on a background
+// warm-up. Here the warm-up is what the page counts on.
 func TestSettingsPageSkipsOMLXStatus(t *testing.T) {
 	withTestDB(t)
 	withSessionStore(t)
@@ -404,8 +406,8 @@ func TestSettingsPageSkipsOMLXStatus(t *testing.T) {
 	rec := serveEngines(t, adminGet(t, "/admin/engines/add"))
 	mu.Lock()
 	defer mu.Unlock()
-	if rec.Code != 200 || statusReads != 0 {
-		t.Errorf("engine list: %d, /v1/models/status read %d times, want 0", rec.Code, statusReads)
+	if rec.Code != 200 || statusReads != 1 {
+		t.Errorf("engine list: %d, /v1/models/status read %d times, want 1 (the probe's overlay)", rec.Code, statusReads)
 	}
 }
 

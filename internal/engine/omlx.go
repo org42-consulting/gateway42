@@ -104,6 +104,11 @@ type OMLXModelStatus struct {
 	EstimatedSize int64  `json:"estimated_size"`
 	Alias         string `json:"model_alias"`
 	Hidden        bool   `json:"is_hidden"`
+	// Helper marks a model oMLX loads only to assist another one — a
+	// speculative-decoding draft, for instance. /v1/models lists helpers as
+	// ordinary models, but a helper asked for by name has no standalone
+	// weights to load, so it is not a model clients can use.
+	Helper bool `json:"is_helper"`
 }
 
 // OMLXModelStatuses reads which of an engine's models are loaded.
@@ -125,7 +130,9 @@ func OMLXModelStatuses(ctx context.Context, a *OpenAICompatAdapter) (map[string]
 // alias. /v1/models names such a model by its alias alone, but oMLX answers to
 // both, and its own ID is the name oMLX's settings and the admin console use,
 // so a client may well ask for it. Models oMLX leaves out of its listing are
-// left out here too. Without a status answer there are none.
+// left out here too, as are helpers: their alias belongs to the model they
+// assist, which the listing already carries. Without a status answer there
+// are none.
 func omlxOwnIDs(ctx context.Context, a *OpenAICompatAdapter, listed []string) []string {
 	statuses, err := OMLXModelStatuses(ctx, a)
 	if err != nil {
@@ -134,11 +141,46 @@ func omlxOwnIDs(ctx context.Context, a *OpenAICompatAdapter, listed []string) []
 	}
 	var ids []string
 	for id, s := range statuses {
-		if s.Alias != "" && !s.Hidden && slices.Contains(listed, s.Alias) {
+		if s.Alias != "" && !s.Hidden && !s.Helper && slices.Contains(listed, s.Alias) {
 			ids = append(ids, id)
 		}
 	}
 	return ids
+}
+
+// omlxStatusOverlay enriches an oMLX probe with one /v1/models/status call:
+// it marks the details loaded and manageable (so the admin console's Models
+// tab gets its tags and load/unload buttons) and leaves helpers out of the
+// probe's model list. Helpers — speculative drafts, assistant models — have
+// no standalone weights: /v1/models lists them as ordinary, but a client
+// that picks one gets a failed load back, so they must not appear in the
+// catalogue, the config exports or the route index.
+func omlxStatusOverlay(ctx context.Context, a *OpenAICompatAdapter, pd ProbeData) ProbeData {
+	statuses, err := OMLXModelStatuses(ctx, a)
+	if err != nil {
+		slog.Debug("omlx: model status overlay skipped", "engine", a.Name(), "err", err)
+		return pd
+	}
+	details := make([]ModelDetail, len(pd.Details))
+	copy(details, pd.Details)
+	for j := range details {
+		d := &details[j]
+		d.Manageable = true
+		if s, ok := statuses[d.Name]; ok {
+			d.Loaded, d.Loading = s.Loaded, s.IsLoading
+			if d.Size == "" && s.EstimatedSize > 0 {
+				d.Size = FormatBytes(s.EstimatedSize)
+			}
+		}
+	}
+	pd.Details = details
+	drop := make(map[string]bool)
+	for n, s := range statuses {
+		if s.Helper {
+			drop[n] = true
+		}
+	}
+	return filterModelNames(pd, drop)
 }
 
 // WithOMLXStatus marks each model detail of an oMLX engine as manageable and

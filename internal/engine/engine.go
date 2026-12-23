@@ -679,6 +679,15 @@ func (reg *Registry) refreshProbe(id int, e Engine, done chan struct{}, gen uint
 
 	data := probeEngineFull(e)
 
+	// oMLX probes also ask which models are loaded and which are helpers:
+	// one /v1/models/status call per probe, bounded so a slow oMLX answer
+	// only costs this refresh its overlay, not the whole probe.
+	if a, ok := e.(*OpenAICompatAdapter); ok && IsOMLX(a) {
+		ovCtx, cancel := context.WithTimeout(context.Background(), ownIDsTimeout)
+		defer cancel()
+		data = omlxStatusOverlay(ovCtx, a, data)
+	}
+
 	reg.probeMu.Lock()
 	if reg.probeGen == gen {
 		reg.probes[id] = probeEntry{
@@ -871,6 +880,35 @@ func probeEngineFull(e Engine) ProbeData {
 		details = append(details, ModelDetail{Name: n, Size: sizeStr})
 	}
 	return ProbeData{Status: true, Models: names, Details: details, Raw: models}
+}
+
+// filterModelNames drops the given names from a probe's model list, details,
+// and raw entries alike, so every reader of the probe cache (catalogue,
+// config exports, route index) sees the same set.
+func filterModelNames(pd ProbeData, drop map[string]bool) ProbeData {
+	if len(drop) == 0 {
+		return pd
+	}
+	names := make([]string, 0, len(pd.Models))
+	for _, n := range pd.Models {
+		if !drop[n] {
+			names = append(names, n)
+		}
+	}
+	details := make([]ModelDetail, 0, len(pd.Details))
+	for _, d := range pd.Details {
+		if !drop[d.Name] {
+			details = append(details, d)
+		}
+	}
+	raw := make([]map[string]interface{}, 0, len(pd.Raw))
+	for _, m := range pd.Raw {
+		if !drop[ModelName(m)] {
+			raw = append(raw, m)
+		}
+	}
+	pd.Models, pd.Details, pd.Raw = names, details, raw
+	return pd
 }
 
 // openUpstreamStream sends a streaming request and, once upstream has accepted
