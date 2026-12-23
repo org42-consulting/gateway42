@@ -57,16 +57,18 @@ func loadPair(certPEM, keyPEM []byte) (tls.Certificate, *x509.Certificate, error
 }
 
 // orderChain finds the certificate for pub and returns it with the other
-// non-root certificates, intermediates ordered from the leaf upwards.
+// certificates that sign the chain upwards — intermediates first, then the
+// root. The root goes along: a self-signed issuer is the only certificate
+// that lets a client which already trusts the root by name still verify
+// without fetching anything, and Claude Desktop's agent refuses a chain
+// whose issuer is missing (UNABLE_TO_VERIFY_LEAF_SIGNATURE) even when the
+// app itself passes the connection test.
 func orderChain(certs []*x509.Certificate, pub crypto.PublicKey) (*x509.Certificate, []*x509.Certificate, error) {
 	var leaf *x509.Certificate
 	var others []*x509.Certificate
 	for _, c := range certs {
 		if leaf == nil && publicKeysEqual(c.PublicKey, pub) {
 			leaf = c
-			continue
-		}
-		if isSelfSigned(c) {
 			continue
 		}
 		others = append(others, c)
@@ -94,10 +96,6 @@ func orderChain(certs []*x509.Certificate, pub crypto.PublicKey) (*x509.Certific
 	}
 	// Anything unplaced still goes along; a client may find a use for it.
 	return leaf, append(ordered, others...), nil
-}
-
-func isSelfSigned(c *x509.Certificate) bool {
-	return c.IsCA && c.CheckSignatureFrom(c) == nil
 }
 
 func parseCertsPEM(b []byte) ([]*x509.Certificate, error) {

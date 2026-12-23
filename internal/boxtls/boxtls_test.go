@@ -384,8 +384,8 @@ func TestOrgCertificateFromSigningRequest(t *testing.T) {
 		t.Fatalf("status after install = %+v", st)
 	}
 	c, _ := m.GetCertificate(nil)
-	if len(c.Certificate) != 2 {
-		t.Fatalf("served chain has %d certificates, want leaf + intermediate (root dropped)", len(c.Certificate))
+	if len(c.Certificate) != 3 {
+		t.Fatalf("served chain has %d certificates, want leaf + intermediate + root", len(c.Certificate))
 	}
 	inter := x509.NewCertPool()
 	inter.AddCert(org.inter)
