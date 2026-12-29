@@ -75,9 +75,9 @@ func (b *brewSim) Output(_ context.Context, name string, args ...string) ([]byte
 			return nil, exitCode("exit 1")
 		}
 		return []byte("splash " + b.splash + "\n"), nil
-	case strings.HasSuffix(k, "info --json=v2 splash"):
+	case strings.HasSuffix(k, "info --json=v2 --formula splash"):
 		return fmt.Appendf(nil, `{"formulae":[{"linked_keg":%q,"installed":[{"version":%q}]}]}`, b.splash, b.splash), nil
-	case strings.HasSuffix(k, "outdated --json=v2 splash"):
+	case strings.HasSuffix(k, "outdated --json=v2 --formula splash"):
 		if b.splashLatest == b.splash {
 			return []byte(`{"formulae":[]}`), nil
 		}
@@ -87,10 +87,10 @@ func (b *brewSim) Output(_ context.Context, name string, args ...string) ([]byte
 			return nil, exitCode("exit 1")
 		}
 		return []byte("omlx " + b.installed + "\n"), nil
-	case strings.HasSuffix(k, "info --json=v2 omlx"):
+	case strings.HasSuffix(k, "info --json=v2 --formula omlx"):
 		return fmt.Appendf(nil, `{"formulae":[{"linked_keg":%q,"pinned":%t,"disabled":%t,"installed":[{"version":%q}]}]}`,
 			b.installed, b.pinned, b.disabled, b.installed), nil
-	case strings.HasSuffix(k, "outdated --json=v2 omlx"):
+	case strings.HasSuffix(k, "outdated --json=v2 --formula omlx"):
 		if b.latest == b.installed {
 			return []byte(`{"formulae":[]}`), nil
 		}

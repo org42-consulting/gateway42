@@ -32,6 +32,12 @@ type BrewPackage struct {
 	Disabled  bool   // the formula can no longer be installed
 }
 
+// A cask can share the formula's name — Homebrew has a cask omlx beside the
+// jundot/omlx formula, and asks about the cask from a bare name — so the reads
+// pass --formula to say what they mean. `brew list --versions` reads the Cellar
+// whatever the name means, and `brew upgrade` already passes --formula.
+const brewFormulaFlag = "--formula"
+
 // BrewInfo reads what is installed, from Homebrew's local state only. It
 // answers ErrNotBrew when Homebrew did not install spec's engine; any other
 // error means that Homebrew gave no answer.
@@ -62,7 +68,7 @@ func BrewInfo(ctx context.Context, r Runner, spec ServiceSpec) (BrewPackage, err
 			} `json:"installed"`
 		} `json:"formulae"`
 	}
-	if err := brewJSON(ctx, r, &info, brew, "info", "--json=v2", spec.BrewFormula); err != nil {
+	if err := brewJSON(ctx, r, &info, brew, "info", "--json=v2", brewFormulaFlag, spec.BrewFormula); err != nil {
 		return BrewPackage{}, err
 	}
 	if len(info.Formulae) == 0 || len(info.Formulae[0].Installed) == 0 {
@@ -105,7 +111,7 @@ func ReadBrewUpdate(ctx context.Context, r Runner, spec ServiceSpec) (BrewPackag
 			Current string `json:"current_version"`
 		} `json:"formulae"`
 	}
-	if err := brewJSON(ctx, r, &old, brew, "outdated", "--json=v2", spec.BrewFormula); err != nil {
+	if err := brewJSON(ctx, r, &old, brew, "outdated", "--json=v2", brewFormulaFlag, spec.BrewFormula); err != nil {
 		return BrewPackage{}, err
 	}
 	if old.Formulae == nil {

@@ -13,9 +13,9 @@ import (
 const (
 	brewBin   = "/opt/homebrew/bin/brew"
 	brewList  = brewBin + " list --versions omlx"
-	brewInfo  = brewBin + " info --json=v2 omlx"
+	brewInfo  = brewBin + " info --json=v2 --formula omlx"
 	brewFresh = brewBin + " update"
-	brewOld   = brewBin + " outdated --json=v2 omlx"
+	brewOld   = brewBin + " outdated --json=v2 --formula omlx"
 	brewUp    = "/usr/bin/env HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_AUTO_UPDATE=1 " + brewBin + " upgrade --yes --formula omlx"
 )
 
@@ -25,13 +25,31 @@ func exitWith(script string) error {
 	return err
 }
 
-// brewMac has oMLX 0.8.7 from Homebrew, and no update.
+// brewMac has oMLX 0.8.7 from Homebrew, and no update. brew info must be
+// asked with --formula: homebrew-cask has an omlx of its own, and a bare
+// name reads the cask, which has none of the Cellar's versions.
 func brewMac() *fakeRunner {
 	return &fakeRunner{path: []string{brewBin}, fail: map[string]error{}, out: map[string]string{
 		brewList: "omlx 0.8.7\n",
 		brewInfo: `{"formulae":[{"linked_keg":"0.8.7","pinned":false,"disabled":false,"installed":[{"version":"0.8.7"}]}]}`,
 		brewOld:  `{"formulae":[],"casks":[]}`,
 	}}
+}
+
+// TestBrewInfoReadsTheFormula guards the --formula flags: a bare name hits
+// the cask, whose JSON has empty formulae and no installed version.
+func TestBrewInfoReadsTheFormula(t *testing.T) {
+	const brew = "/opt/homebrew/bin/brew"
+	f := &fakeRunner{path: []string{brew}, out: map[string]string{
+		brewList: "omlx 0.8.7\n",
+		brewInfo: `{"formulae":[],"casks":[{"token":"omlx","version":"0.8.9"}]}`,
+	}}
+	if _, err := BrewInfo(context.Background(), f, OMLXService); err == nil {
+		t.Error("the cask's answer passed as the formula's")
+	}
+	if !slices.Contains(f.asked, brew+" info --json=v2 --formula omlx") {
+		t.Errorf("asked %q, want it with --formula", f.asked)
+	}
 }
 
 func TestBrewInfo(t *testing.T) {

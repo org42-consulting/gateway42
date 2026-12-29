@@ -100,7 +100,7 @@ func TestSplashUpgradeRestartsNothing(t *testing.T) {
 		!strings.Contains(card, "Splash 1.9.1 · up to date") || !strings.Contains(card, "oMLX 0.8.7 → 0.8.8 available") || strings.Contains(card, splashButton) {
 		t.Errorf("card after: %s", card)
 	}
-	if b.count("--formula omlx") != 0 || b.count("services restart") != 0 || b.count("kickstart") != 0 {
+	if b.count("upgrade --yes --formula omlx") != 0 || b.count("services restart") != 0 || b.count("kickstart") != 0 {
 		t.Error("updating Splash touched oMLX")
 	}
 }
